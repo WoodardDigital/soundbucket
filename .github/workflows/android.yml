@@ -8,9 +8,10 @@ name: Android
 #   ANDROID_KEYSTORE_PASSWORD  the keystore password
 #   ANDROID_KEY_ALIAS          the key alias inside it
 #   ANDROID_KEY_PASSWORD       the key password
+#   SB_DEFAULT_SERVER_URL      optional: the server the app suggests at first launch and the App Links host, e.g.
+#                              https://sb.example.com. A secret, not a variable, so public run logs never show it.
+#                              Unset: no suggestion, App Links disabled.
 # Release variable (same page, Variables tab):
-#   SB_DEFAULT_SERVER_URL      optional variable: the server the app suggests at first launch and the App Links
-#                              host, e.g. https://sb.example.com. Unset: no suggestion, App Links disabled.
 #   ANDROID_CERT_SHA256        SHA-256 of the release signing certificate, 64 hex digits (colons allowed). The release
 #                              fails after signing if the APK's certificate differs, or if this is not set.
 # Release environment (repository settings > Environments): `android-release`. Put the four secrets above in it and add
@@ -118,7 +119,7 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
           # The server the login screen suggests and the App Links host (optional; empty = none).
-          SB_DEFAULT_SERVER_URL: ${{ vars.SB_DEFAULT_SERVER_URL }}
+          SB_DEFAULT_SERVER_URL: ${{ secrets.SB_DEFAULT_SERVER_URL }}
         run: >-
           ./gradlew --no-daemon testDebugUnitTest assembleRelease
           "-PversionName=$VERSION_NAME"
