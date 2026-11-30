@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: soundbucket
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+# Deliberately NOT listed: secret.yaml (copy secret.example.yaml, fill it in, apply it yourself)
+# and optional/* (ServiceMonitor, cloudflared).
+# Pin the image, e.g.:
+# images:
+#   - name: soundbucket
+#     newName: registry.example.com/soundbucket
+#     newTag: "0.1.0"

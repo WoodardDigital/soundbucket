@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit;box-sizing:border-box;outline:none}
+input::placeholder{color:#6F7682}
+input:focus{border-color:#F2F3F5 !important}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 72px 24px 24px; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <svg viewBox="0 0 40 40" style="width: 40px; height: 40px; flex: none" aria-hidden="true"><path d="M8 14h24l-2.5 20a3 3 0 0 1-3 2.5h-13a3 3 0 0 1-3-2.5z" fill="none" stroke="{{accent}}" stroke-width="2.5" stroke-linejoin="round"></path><path d="M11 14c0-5 4-8 9-8s9 3 9 8" fill="none" stroke="{{accent}}" stroke-width="2.5" stroke-linecap="round"></path><path d="M14 22v6M18 19v12M22 23v5M26 21v8" stroke="{{accent}}" stroke-width="2.5" stroke-linecap="round"></path></svg>
+      <span style="font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 700; letter-spacing: -0.02em">SoundBucket</span>
+    </div>
+    <p style="margin: 10px 0 0; font-size: 14px; color: #A7ADB8">Sign in to your server</p>
+
+    <sc-if value="{{showError}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="margin-top: 28px; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #2B1519; border: 1px solid #7A2E3A; color: #FFB4B4; font-size: 14px; font-weight: 600"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5M12 16v.01"></path></svg><span>Wrong username or password</span></div>
+    </sc-if>
+
+    <div style="margin-top: 28px">
+      <label for="user" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Username</label>
+      <input id="user" type="text" autocomplete="username" autocapitalize="none" placeholder="Username" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px; border-color: {{fieldBorder}}">
+    </div>
+    <div style="margin-top: 16px">
+      <label for="pass" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Password</label>
+      <div style="position: relative">
+        <input id="pass" type="{{pwType}}" autocomplete="current-password" placeholder="Password" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px; padding-right: 52px; border-color: {{fieldBorder}}">
+        <button onClick="{{togglePw}}" aria-label="{{pwLabel}}" style="position: absolute; right: 0; top: 2px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #A7ADB8">
+          <sc-if value="{{pwHidden}}" hint-placeholder-val="{{ true }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></sc-if>
+          <sc-if value="{{pwShown}}" hint-placeholder-val="{{ false }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A9.7 9.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.5 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg></sc-if>
+        </button>
+      </div>
+    </div>
+
+    <a href="Totp.dc.html" style="margin-top: 24px; height: 52px; border-radius: 12px; background: {{accent}}; color: #1A1206; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Sign in</a>
+    <p style="margin: 14px 0 0; font-size: 13px; line-height: 1.5; color: #A7ADB8; text-align: center">Forgot your password? Ask an admin to reset your password.</p>
+
+    <span style="flex: 1; min-height: 24px"></span>
+    <div style="display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; color: #A7ADB8">
+      <span>Have an invite?</span>
+      <a href="Invite.dc.html" style="min-height: 44px; display: flex; align-items: center; font-weight: 600; color: {{accent}}">Accept it here</a>
+    </div>
+    <button onClick="{{toggleError}}" style="margin: 4px auto 0; height: 44px; padding: 0 12px; font-size: 12px; color: #6F7682; text-decoration: underline">{{errorToggleLabel}}</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { showPw: false, error: false };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const showPw = this.state.showPw;
+    const error = this.state.error;
+    return {
+      accent,
+      showError: error,
+      fieldBorder: error ? '#7A2E3A' : '#2A2D35',
+      pwType: showPw ? 'text' : 'password',
+      pwShown: showPw,
+      pwHidden: !showPw,
+      pwLabel: showPw ? 'Hide password' : 'Show password',
+      togglePw: () => this.setState({ showPw: !showPw }),
+      errorToggleLabel: error ? 'Preview: hide error state' : 'Preview: show error state',
+      toggleError: () => this.setState({ error: !error })
+    };
+  }
+}
+</script>
+</body>
+</html>

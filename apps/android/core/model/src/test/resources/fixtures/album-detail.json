@@ -1,0 +1,12 @@
+{"kind":"album","id":"a1","libraryId":"lib-music","title":"Kind of Blue",
+ "albumArtist":{"id":"ar1","name":"Miles Davis"},"year":1959,"type":"album","trackCount":2,"durationMs":1200000,
+ "coverHash":"cov1","addedAt":1765100000000,"discCount":1,"sizeBytes":48000000,"canDownload":true,
+ "genres":[{"id":"g1","name":"Jazz"}],
+ "tracks":[
+  {"id":"t1","albumId":"a1","albumTitle":"Kind of Blue","libraryId":"lib-music","disc":1,"number":1,"title":"So What",
+   "artists":[{"id":"ar1","name":"Miles Davis"}],"albumArtist":{"id":"ar1","name":"Miles Davis"},"durationMs":562000,
+   "size":22000000,"mime":"audio/flac","coverHash":"cov1","canDownload":true,"genres":[{"id":"g1","name":"Jazz"}]},
+  {"id":"t2","albumId":"a1","albumTitle":"Kind of Blue","libraryId":"lib-music","disc":1,"number":null,"title":"Freddie Freeloader",
+   "artists":[],"albumArtist":{"id":"ar1","name":"Miles Davis"},"durationMs":589000,
+   "size":23000000,"mime":"audio/flac","coverHash":null,"canDownload":false}
+ ]}

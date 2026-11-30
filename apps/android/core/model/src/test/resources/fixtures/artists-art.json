@@ -1,0 +1,5 @@
+{"artists":[
+  {"id":"ar1","libraryId":"lib-music","name":"Miles Davis","albumCount":1,"trackCount":5,"coverAlbumId":"a1","coverHash":"cov1"},
+  {"id":"ar2","libraryId":"lib-music","name":"Various","albumCount":0,"trackCount":3,"coverAlbumId":null,"coverHash":null},
+  {"id":"ar3","libraryId":"lib-music","name":"Old Server Artist","albumCount":2,"trackCount":9}
+ ],"total":3}

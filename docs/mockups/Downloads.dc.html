@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Downloads</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+input,select{font:inherit;color:#F2F3F5}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div style="display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; flex: none">
+    <a href="Library.dc.html" aria-label="Back to Library" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.01em">Downloads</h1>
+  </div>
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding-bottom: 24px">
+
+    <div style="margin: 12px 16px 0; background: #1E2027; border-radius: 8px; padding: 16px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700">{{usedLabel}}</span>
+        <span style="font-size: 12px; color: #A7ADB8">{{quotaLine}}</span>
+      </div>
+      <div role="img" aria-label="{{barAria}}" style="height: 8px; border-radius: 4px; background: #2A2D35; margin-top: 12px; overflow: hidden"><div style="height: 8px; width: {{usedPct}}; background: {{accent}}"></div></div>
+      <p style="margin: 10px 0 0; font-size: 12px; color: #A7ADB8; line-height: 1.5">Used by SoundBucket on this phone. Downloads are stored in the browser and only play offline on this device.</p>
+    </div>
+
+    <div style="margin: 20px 16px 0; display: flex; flex-direction: column; background: #1E2027; border-radius: 8px">
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 8px 8px 16px">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Download over Wi-Fi only</span><span style="font-size: 12px; color: #A7ADB8">Mobile data is never used for downloads</span></span>
+        <button role="switch" aria-checked="{{wifiChecked}}" aria-label="Download over Wi-Fi only" onClick="{{toggleWifi}}" style="width: 56px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="{{wifiTrack}}"><span style="{{wifiKnob}}"></span></span></button>
+      </div>
+      <div style="height: 1px; background: #2A2D35; margin: 0 16px"></div>
+      <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px">
+        <label for="auto-remove" style="font-size: 15px; font-weight: 600">Remove finished podcast episodes</label>
+        <select id="auto-remove" onChange="{{setAuto}}" style="height: 44px; border-radius: 6px; border: 1px solid #2A2D35; background: #23262E; padding: 0 12px; font-size: 14px">
+          <sc-for list="{{autoOptions}}" as="o" hint-placeholder-count="4">
+            <option value="{{o.value}}" selected="{{o.selected}}">{{o.label}}</option>
+          </sc-for>
+        </select>
+        <span style="font-size: 12px; color: #A7ADB8">{{autoNote}}</span>
+      </div>
+    </div>
+
+    <sc-if value="{{hasActive}}" hint-placeholder-val="{{ true }}">
+      <h2 style="margin: 28px 16px 8px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Downloading</h2>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px">
+        <span style="width: 52px; height: 52px; flex: none; border-radius: 6px; background: #3A1418; color: #F3DADC; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.05">Dracula</span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Dracula</span>
+          <span role="progressbar" aria-label="Downloading Dracula" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{activePctNum}}" style="display: block; height: 4px; border-radius: 2px; background: #2A2D35"><span style="display: block; height: 4px; border-radius: 2px; width: {{activePct}}; background: {{accent}}"></span></span>
+          <span style="font-size: 12px; color: #A7ADB8">{{activeMeta}}</span>
+        </span>
+        <button aria-label="Cancel download of Dracula" onClick="{{cancelActive}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #D4D7DD"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+      </div>
+    </sc-if>
+
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+      <sc-if value="{{r.isHead}}" hint-placeholder-val="{{ true }}">
+        <h2 style="margin: 28px 16px 8px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700; display: flex; justify-content: space-between; align-items: baseline"><span>{{r.title}}</span><span style="font-size: 12px; font-weight: 500; color: #A7ADB8; font-family: Inter, sans-serif">{{r.total}}</span></h2>
+      </sc-if>
+      <sc-if value="{{r.isItem}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px">
+          <span style="width: 52px; height: 52px; flex: none; border-radius: 6px; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.05; padding: 4px; box-sizing: border-box">{{r.mark}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+            <span style="font-size: 12px; color: #A7ADB8">{{r.meta}}</span>
+          </span>
+          <button aria-label="{{r.label}}" onClick="{{r.remove}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #D4D7DD"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg></button>
+        </div>
+      </sc-if>
+    </sc-for>
+
+    <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 32px 16px 0; font-size: 14px; color: #A7ADB8; line-height: 1.5; text-align: center">Nothing is downloaded. Use the download icon on a book, album or episode to keep it on this phone.</p>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      wifiOnly: true,
+      auto: 'week',
+      active: true,
+      items: [
+        { id: 'b1', kind: 'book', name: 'Pride and Prejudice', meta: '11h 35m', mb: 482, mark: 'Pride & Prej.', bg: '#7A2E3A', fg: '#F8E9D8' },
+        { id: 'b2', kind: 'book', name: 'Moby-Dick', meta: '24h 10m', mb: 910, mark: 'Moby-Dick', bg: '#203A5C', fg: '#DCE7F5' },
+        { id: 'a1', kind: 'album', name: 'Nocturnes', meta: 'Chopin · 21 tracks', mb: 96, mark: 'Nocturnes', bg: '#1E2B4A', fg: '#DDE6FA' },
+        { id: 'a2', kind: 'album', name: 'Goldberg Variations', meta: 'Bach · 32 tracks', mb: 78, mark: 'Bach', bg: '#3B3F8F', fg: '#E7E8FF' },
+        { id: 'e1', kind: 'episode', name: 'Ep. 215: The lighthouse keepers', meta: 'Field Notes · 46 min', mb: 44, mark: 'Field Notes', bg: '#1F5E57', fg: '#E3F4EF' },
+        { id: 'e2', kind: 'episode', name: 'How bridges fail', meta: 'Load Path · 1 hr 4 min', mb: 61, mark: 'Load Path', bg: '#8A3B12', fg: '#FFE8D6' }
+      ]
+    };
+  }
+  fmt(mb) {
+    return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const s = this.state;
+    const activeMb = 212;
+    const quotaMb = 38 * 1024;
+    const itemsMb = s.items.reduce((n, i) => n + i.mb, 0);
+    const usedMb = itemsMb + (s.active ? activeMb : 0);
+    const pct = Math.max(2, Math.min(100, (usedMb / quotaMb) * 100));
+    const groups = [['book', 'Audiobooks'], ['album', 'Albums'], ['episode', 'Podcast episodes']];
+    const rows = [];
+    groups.forEach(([kind, title]) => {
+      const list = s.items.filter((i) => i.kind === kind);
+      if (!list.length) return;
+      rows.push({ isHead: true, isItem: false, title, total: this.fmt(list.reduce((n, i) => n + i.mb, 0)) });
+      list.forEach((i) => rows.push({
+        isHead: false, isItem: true,
+        name: i.name, meta: i.meta + ' · ' + this.fmt(i.mb), mark: i.mark, bg: i.bg, fg: i.fg,
+        label: 'Remove download: ' + i.name,
+        remove: () => this.setState({ items: this.state.items.filter((x) => x.id !== i.id) })
+      }));
+    });
+    const autoDefs = [['never', 'Never'], ['finish', 'Right after finishing'], ['day', '1 day after finishing'], ['week', '7 days after finishing']];
+    const autoNotes = {
+      never: 'Finished episodes stay on this phone until you remove them.',
+      finish: 'Finished episodes are removed from this phone as soon as they end.',
+      day: 'Finished episodes are removed 1 day after they end.',
+      week: 'Finished episodes are removed 7 days after they end.'
+    };
+    const on = s.wifiOnly;
+    return {
+      accent,
+      rows,
+      usedLabel: this.fmt(usedMb),
+      quotaLine: 'of ' + this.fmt(quotaMb) + ' browser quota',
+      usedPct: pct.toFixed(1) + '%',
+      barAria: this.fmt(usedMb) + ' used of ' + this.fmt(quotaMb),
+      isEmpty: !rows.length && !s.active,
+      hasActive: s.active,
+      activePct: '33%',
+      activePctNum: 33,
+      activeMeta: this.fmt(activeMb) + ' of 640 MB · waiting for Wi-Fi',
+      cancelActive: () => this.setState({ active: false }),
+      wifiChecked: on ? 'true' : 'false',
+      toggleWifi: () => this.setState({ wifiOnly: !on }),
+      wifiTrack: 'width: 44px; height: 26px; border-radius: 13px; display: flex; align-items: center; padding: 0 3px; box-sizing: border-box; justify-content: ' + (on ? 'flex-end' : 'flex-start') + '; background: ' + (on ? accent : '#3A3E48'),
+      wifiKnob: 'width: 20px; height: 20px; border-radius: 50%; background: ' + (on ? '#1A1206' : '#F2F3F5'),
+      autoOptions: autoDefs.map(([value, label]) => ({ value, label, selected: s.auto === value })),
+      autoNote: autoNotes[s.auto],
+      setAuto: (e) => this.setState({ auto: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>

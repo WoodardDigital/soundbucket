@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classic dark · Phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#ffa463}a:hover{color:#ffc69c}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #121212; color: #ececec; font-family: Roboto, system-ui, sans-serif; overflow: hidden;">
+  <header style="display: flex; align-items: center; gap: 8px; padding: 8px 8px 6px; background: #212121; border-bottom: 3px solid {{accent}};">
+    <button aria-label="Menu" style="width: 44px; height: 44px; border: 0; background: transparent; color: #ececec; display: flex; align-items: center; justify-content: center;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+    </button>
+    <span style="flex: 1; font-size: 20px; font-weight: 500;">Listen now</span>
+    <button aria-label="Search" style="width: 44px; height: 44px; border: 0; background: transparent; color: #ececec; display: flex; align-items: center; justify-content: center;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"></path></svg>
+    </button>
+  </header>
+
+  <main style="flex: 1; overflow: hidden; padding: 16px; display: flex; flex-direction: column; gap: 18px;">
+    <a href="#" style="display: flex; gap: 12px; background: #1e1e1e; border-radius: 2px; text-decoration: none; color: #ececec; overflow: hidden;">
+      <div style="width: 88px; height: 88px; flex: 0 0 auto; background: #4f7a63;"></div>
+      <div style="flex: 1; min-width: 0; padding: 10px 12px 10px 0; display: flex; flex-direction: column; gap: 3px;">
+        <span style="font-size: 12px; color: #b3b3b3;">Continue · Audiobook</span>
+        <span style="font-size: 15px; font-weight: 500;">The Long Way North</span>
+        <span style="flex: 1;"></span>
+        <span style="height: 4px; background: #3a3a3a; border-radius: 2px; overflow: hidden;"><span style="display: block; height: 4px; width: 46%; background: {{accent}};"></span></span>
+        <span style="font-size: 12px; color: #b3b3b3;">6 h 12 min left</span>
+      </div>
+    </a>
+
+    <h2 style="margin: 0; font-size: 15px; font-weight: 500; color: #cfcfcf;">Recent activity</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;">
+      <sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
+        <a href="Album.dc.html" style="display: flex; flex-direction: column; background: #1e1e1e; border-radius: 2px; text-decoration: none; color: #ececec; overflow: hidden;">
+          <div style="aspect-ratio: 1 / 1; background: {{c.color}};"></div>
+          <div style="padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{c.title}}</span>
+            <span style="font-size: 12px; color: #b3b3b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{c.sub}}</span>
+          </div>
+        </a>
+      </sc-for>
+    </div>
+  </main>
+
+  <div style="position: relative;">
+    <button aria-label="Shuffle all" style="position: absolute; right: 16px; top: -76px; width: 56px; height: 56px; border-radius: 50%; border: 0; background: {{accent}}; color: #1a0d03; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 8px rgba(0,0,0,.6);">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg>
+    </button>
+  </div>
+  <footer aria-label="Now playing" style="background: #212121;">
+    <div style="height: 3px; background: #3a3a3a;"><div style="height: 3px; width: 42%; background: {{accent}};"></div></div>
+    <div style="display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px;">
+      <div style="width: 48px; height: 48px; background: #5b6c8f; flex: 0 0 auto;"></div>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+        <span style="font-size: 14px; font-weight: 500;">Harbour Lights</span>
+        <span style="font-size: 12px; color: #b3b3b3;">The Low Tides</span>
+      </div>
+      <button aria-label="Pause" style="width: 44px; height: 44px; border: 0; background: transparent; color: #ececec; display: flex; align-items: center; justify-content: center;"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>
+      <button aria-label="Next" style="width: 44px; height: 44px; border: 0; background: transparent; color: #ececec; display: flex; align-items: center; justify-content: center;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"></path></svg></button>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#f08a3e","options":["#f08a3e","#ffa463","#7986cb","#4db6ac"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      accent: this.props.accent ?? '#f08a3e',
+      cards: [
+        { title: 'Night Ferry', sub: 'The Low Tides', color: '#5b6c8f' },
+        { title: 'Copper Season', sub: 'Mara Quill', color: '#a07a3c' },
+        { title: 'Road trip', sub: 'Playlist · 42 songs', color: '#7a4f6b' },
+        { title: 'Field Notes', sub: 'Podcast', color: '#6d5b8f' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classic · Music library</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#c2570c}a:hover{color:#8f3f08}
+</style>
+</helmet>
+<div style="min-height: 940px; display: flex; flex-direction: column; background: #f1f1f1; color: #212121; font-family: Roboto, system-ui, sans-serif;">
+
+  <header style="display: flex; flex-direction: column; background: {{accent}}; color: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,.25);">
+    <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 16px;">
+      <button aria-label="Menu" style="width: 44px; height: 44px; border: 0; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; border-radius: 50%;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+      </button>
+      <span style="font-size: 20px; font-weight: 500; flex: 0 0 auto; width: 188px;">Music library</span>
+      <label style="flex: 1 1 320px; max-width: 680px; display: flex; align-items: center; gap: 12px; background: #ffffff; color: #616161; border-radius: 2px; padding: 0 12px; height: 44px; box-shadow: 0 1px 2px rgba(0,0,0,.2);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"></path></svg>
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden;">Search</span>
+        <input type="search" placeholder="Search music, books and podcasts" style="flex: 1; border: 0; outline: 0; font: inherit; font-size: 16px; color: #212121; background: transparent; min-width: 0;">
+      </label>
+      <span style="flex: 1 1 0;"></span>
+      <button aria-label="Account" style="width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); background: #7a3708; color: #ffffff; font: inherit; font-weight: 500;">L</button>
+    </div>
+    <nav aria-label="Library sections" style="display: flex; gap: 4px; padding: 0 16px 0 288px; flex-wrap: wrap;">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+        <a href="#" style="{{t.style}}">{{t.label}}</a>
+      </sc-for>
+    </nav>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; flex: 1 1 auto; align-items: stretch;">
+    <nav aria-label="Main" style="flex: 1 1 240px; max-width: 256px; background: #ffffff; padding: 8px 0; box-shadow: 1px 0 0 #e0e0e0;">
+      <sc-for list="{{nav}}" as="item" hint-placeholder-count="5">
+        <a href="{{item.href}}" style="{{item.style}}">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{item.icon}}"></path></svg>
+          <span>{{item.label}}</span>
+        </a>
+      </sc-for>
+      <div style="height: 1px; background: #e0e0e0; margin: 8px 0;"></div>
+      <div style="padding: 12px 24px 4px; font-size: 13px; font-weight: 500; color: #616161;">Playlists</div>
+      <a href="#" style="display: block; padding: 10px 24px; font-size: 14px; color: #424242; text-decoration: none;">Road trip</a>
+      <a href="#" style="display: block; padding: 10px 24px; font-size: 14px; color: #424242; text-decoration: none;">Kitchen radio</a>
+      <a href="#" style="display: block; padding: 10px 24px; font-size: 14px; color: #424242; text-decoration: none;">Sleep</a>
+    </nav>
+
+    <main style="flex: 999 1 560px; min-width: 0; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 20px; position: relative;">
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <span style="font-size: 14px; color: #616161;">214 albums</span>
+        <span style="flex: 1;"></span>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: #424242;">Library
+          <select style="font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid #bdbdbd; border-radius: 2px; background: #ffffff; color: #212121;">
+            <option>All libraries</option><option>Music</option><option>Drive: Shared</option>
+          </select>
+        </label>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: #424242;">Sort
+          <select style="font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid #bdbdbd; border-radius: 2px; background: #ffffff; color: #212121;">
+            <option>Recently added</option><option>A to Z</option><option>Artist</option><option>Year</option>
+          </select>
+        </label>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 20px;">
+        <sc-for list="{{albums}}" as="c" hint-placeholder-count="12">
+          <div style="display: flex; flex-direction: column; background: #ffffff; border-radius: 2px; box-shadow: 0 1px 3px rgba(0,0,0,.18); overflow: hidden;">
+            <a href="Album.dc.html" aria-label="{{c.title}}" style="display: block; aspect-ratio: 1 / 1; background: {{c.color}};"></a>
+            <div style="display: flex; align-items: flex-start; gap: 4px; padding: 10px 4px 12px 14px;">
+              <a href="Album.dc.html" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-decoration: none; color: #212121;">
+                <span style="font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{c.title}}</span>
+                <span style="font-size: 13px; color: #616161; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{c.sub}}</span>
+              </a>
+              <button aria-label="More options" style="width: 36px; height: 44px; border: 0; background: transparent; color: #616161; display: flex; align-items: center; justify-content: center;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01"></path></svg>
+              </button>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+
+      <button aria-label="Shuffle all" style="position: absolute; right: 32px; bottom: 24px; width: 56px; height: 56px; border-radius: 50%; border: 0; background: {{accent}}; color: #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 8px rgba(0,0,0,.35);">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg>
+      </button>
+    </main>
+  </div>
+
+  <footer aria-label="Now playing" style="background: #ffffff; box-shadow: 0 -1px 4px rgba(0,0,0,.15); display: flex; flex-direction: column;">
+    <div style="height: 4px; background: #e0e0e0;"><div style="height: 4px; width: 42%; background: {{accent}};"></div></div>
+    <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 16px; min-height: 76px;">
+      <div style="display: flex; align-items: center; gap: 14px; flex: 1 1 260px; min-width: 0;">
+        <div style="width: 60px; height: 60px; background: #5b6c8f; flex: 0 0 auto;"></div>
+        <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+          <span style="font-size: 15px; font-weight: 500;">Harbour Lights</span>
+          <span style="font-size: 13px; color: #616161;">The Low Tides · Night Ferry</span>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex: 0 0 auto;">
+        <button aria-label="Previous" style="width: 44px; height: 44px; border: 0; background: transparent; color: #424242; display: flex; align-items: center; justify-content: center; border-radius: 50%;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM19 5l-10 7 10 7z"></path></svg></button>
+        <button aria-label="Pause" style="width: 56px; height: 56px; border: 0; background: {{accent}}; color: #ffffff; display: flex; align-items: center; justify-content: center; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,.3);"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>
+        <button aria-label="Next" style="width: 44px; height: 44px; border: 0; background: transparent; color: #424242; display: flex; align-items: center; justify-content: center; border-radius: 50%;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"></path></svg></button>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 260px;">
+        <span style="font-size: 13px; color: #616161;">1:42 / 4:05</span>
+        <button aria-label="Queue" style="width: 44px; height: 44px; border: 0; background: transparent; color: #616161; display: flex; align-items: center; justify-content: center; border-radius: 50%;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h9M17 15v6l5-3z"></path></svg></button>
+      </div>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#c2570c","options":["#c2570c","#b4500a","#3f51b5","#00796b"]},"$preview":{"width":1440,"height":940}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#c2570c';
+    const base = 'display: flex; align-items: center; gap: 24px; padding: 12px 24px; font-size: 14px; text-decoration: none;';
+    const items = [
+      { label: 'Listen now', href: 'Main.dc.html', icon: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
+      { label: 'Music library', href: '#', icon: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0z', on: true },
+      { label: 'Audiobooks', href: '#', icon: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5' },
+      { label: 'Podcasts', href: '#', icon: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3' },
+      { label: 'Recents', href: '#', icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2' }
+    ];
+    const tabBase = 'padding: 14px 18px 12px; font-size: 14px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; text-decoration: none; border-bottom: 3px solid ';
+    const tabs = ['Playlists', 'Artists', 'Albums', 'Songs', 'Genres'].map((l) => ({
+      label: l,
+      style: tabBase + (l === 'Albums' ? '#ffffff; color: #ffffff;' : 'transparent; color: rgba(255,255,255,.82);')
+    }));
+    const palette = ['#5b6c8f', '#a07a3c', '#8f5b5b', '#3f6f7a', '#7a4f6b', '#556b2f', '#6d5b8f', '#4f7a63'];
+    const names = [
+      ['Night Ferry', 'The Low Tides'], ['Copper Season', 'Mara Quill'], ['Lanterns', 'Ossie & the Pines'],
+      ['Slow Weather', 'Juniper Hall'], ['Blue Hour', 'Teodor Lind'], ['Paper Moons', 'The Low Tides'],
+      ['Tidewater', 'Hale & Rowe'], ['Small Hours', 'Mara Quill'], ['Field Recordings', 'Juniper Hall'],
+      ['Glasshouse', 'Wren Avenue'], ['Northbound', 'Teodor Lind'], ['After the Rain', 'Ossie & the Pines']
+    ];
+    return {
+      accent,
+      tabs,
+      nav: items.map((i) => ({ ...i, style: base + (i.on ? ' background: #eeeeee; color: ' + accent + '; font-weight: 500;' : ' color: #424242;') })),
+      albums: names.map((n, i) => ({ title: n[0], sub: n[1], color: palette[i % palette.length] }))
+    };
+  }
+}
+</script>
+</body>
+</html>

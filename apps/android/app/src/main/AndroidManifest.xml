@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name=".SoundBucketApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SoundBucket">
+
+        <!-- WorkManager starts on demand from SoundBucketApp (Configuration.Provider), so Hilt can build the workers. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- soundbucket://invite/<code>[?server=<origin>] -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="invite" android:scheme="soundbucket" />
+            </intent-filter>
+
+            <!-- soundbucket://drive/connected?connection=<id>&result=<pending|error|denied>&confirm=<code>&reason=<code>: the return from Google Drive sign-in. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="drive" android:path="/connected" android:scheme="soundbucket" />
+            </intent-filter>
+
+            <!--
+                App Links for the default server (autoVerify: the server's /.well-known/assetlinks.json, built from SB_ANDROID_CERT_SHA256):
+                the invite and password reset links the admin screen shows, and the return from Google Drive sign-in (S5).
+                Other hosts cannot be verified from here; they open in the browser, and a pasted code still works.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${appLinkHost}" />
+                <data android:pathPrefix="/invite/" />
+                <data android:pathPrefix="/reset/" />
+                <data android:path="/app/drive/connected" />
+            </intent-filter>
+
+            <!-- soundbucket://reset/<token>[?server=<origin>], for servers other than the default one. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="reset" android:scheme="soundbucket" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

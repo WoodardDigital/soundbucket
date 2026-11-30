@@ -1,0 +1,10 @@
+{"podcasts":[
+ {"kind":"podcast","id":"pod1","libraryId":"lib-pods","title":"Hardcore History","author":"Dan Carlin","coverHash":"ph",
+  "storageMode":"stream","episodeCount":70,"unplayedCount":3,"latestEpisodeAt":1765200000000,"followed":true,
+  "feedStatus":"ok","lastPolledAt":1766000000000,"addedAt":1700000000000},
+ {"kind":"podcast","id":"pod2","libraryId":"lib-pods","title":"New Show","author":null,"coverHash":null,
+  "storageMode":"preserve","episodeCount":0,"unplayedCount":0,"latestEpisodeAt":null,"followed":false,
+  "feedStatus":"pending","lastPolledAt":null,"addedAt":1766000000000}
+],"total":2,
+"capabilities":{"enabled":true,"preserve":false,"preserveReason":"no_allowance",
+                "storage":{"usedBytes":1000,"maxBytes":5000},"discovery":true}}

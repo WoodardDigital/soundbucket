@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audiobook detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div class="scroll" style="flex: 1; overflow-y: auto">
+    <div style="background: #4A1D25; padding: 8px 8px 24px; display: flex; flex-direction: column; align-items: center">
+      <div style="align-self: stretch; display: flex; justify-content: space-between">
+        <a href="Main.dc.html" aria-label="Back" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+        <button aria-label="More options" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 22px; height: 22px" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"></circle><circle cx="12" cy="12" r="2" fill="currentColor"></circle><circle cx="19" cy="12" r="2" fill="currentColor"></circle></svg></button>
+      </div>
+      <div style="width: 220px; height: 220px; margin-top: 4px; border-radius: 6px; background: #7A2E3A; color: #F8E9D8; display: flex; flex-direction: column; justify-content: flex-end; padding: 20px; box-sizing: border-box; box-shadow: 0 16px 40px rgba(0,0,0,0.45)">
+        <span style="font-family: Fraunces, serif; font-size: 30px; font-weight: 600; line-height: 1.05">Pride and Prejudice</span>
+        <span style="font-size: 13px; margin-top: 8px; opacity: 0.85">Jane Austen</span>
+      </div>
+    </div>
+
+    <div style="padding: 20px 16px 0">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -0.01em">Pride and Prejudice</h1>
+      <p style="margin: 6px 0 0; font-size: 14px; color: #D4D7DD">Jane Austen · read by [Narrator]</p>
+      <p style="margin: 4px 0 0; font-size: 13px; color: #A7ADB8">11h 35m · 61 chapters · Classics</p>
+
+      <div style="margin-top: 18px">
+        <div style="display: flex; justify-content: space-between; font-size: 12px; color: #A7ADB8; margin-bottom: 6px"><span>62% · Chapter 34</span><span>6h 12m left</span></div>
+        <div style="height: 4px; border-radius: 2px; background: #2A2D35"><div style="height: 4px; border-radius: 2px; width: 62%; background: {{accent}}"></div></div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 8px; margin-top: 18px">
+        <button onClick="{{toggleDl}}" aria-label="{{dlLabel}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: {{dlColor}}">
+          <sc-if value="{{downloaded}}" hint-placeholder-val="{{ true }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></sc-if>
+          <sc-if value="{{notDownloaded}}" hint-placeholder-val="{{ false }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v8M8.5 11.5L12 15l3.5-3.5"></path></svg></sc-if>
+        </button>
+        <button aria-label="Bookmarks (3)" style="height: 44px; padding: 0 10px; display: flex; align-items: center; gap: 6px; color: #D4D7DD; font-size: 13px; font-weight: 600"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"></path></svg>3</button>
+        <button aria-label="Mark as finished" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #D4D7DD"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></button>
+        <span style="flex: 1"></span>
+        <a href="PlayerBook.dc.html" aria-label="Resume" style="width: 56px; height: 56px; border-radius: 50%; background: {{accent}}; color: #1A1206; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 26px; height: 26px; margin-left: 3px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></a>
+      </div>
+      <p style="margin: 6px 0 0; font-size: 12px; color: #A7ADB8">{{dlNote}}</p>
+
+      <p style="margin: 18px 0 0; font-size: 14px; line-height: 1.55; color: #D4D7DD">[Description from the book's metadata. Shown clamped to four lines with a "More" link.]</p>
+
+      <div style="display: flex; gap: 0; margin-top: 22px; border-bottom: 1px solid #2A2D35">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
+          <button onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <sc-if value="{{showChapters}}" hint-placeholder-val="{{ true }}">
+      <ol style="list-style: none; margin: 0; padding: 4px 0 24px">
+        <sc-for list="{{chapters}}" as="ch" hint-placeholder-count="6">
+          <li style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: {{ch.bg}}">
+            <span style="width: 28px; font-size: 13px; color: #A7ADB8; text-align: right; flex: none">{{ch.n}}</span>
+            <span style="flex: 1; font-size: 14px; font-weight: {{ch.weight}}; color: {{ch.color}}">{{ch.name}}</span>
+            <span style="font-size: 12px; color: #A7ADB8">{{ch.len}}</span>
+          </li>
+        </sc-for>
+      </ol>
+    </sc-if>
+    <sc-if value="{{showBookmarks}}" hint-placeholder-val="{{ false }}">
+      <ul style="list-style: none; margin: 0; padding: 4px 0 24px">
+        <sc-for list="{{bookmarks}}" as="b" hint-placeholder-count="3">
+          <li style="display: flex; align-items: center; gap: 12px; padding: 12px 16px">
+            <svg class="ic sm" viewBox="0 0 24 24" style="color: {{accent}}" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"></path></svg>
+            <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">{{b.note}}</span><span style="font-size: 12px; color: #A7ADB8">{{b.where}}</span></span>
+            <button aria-label="Play from bookmark" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 18px; height: 18px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></button>
+          </li>
+        </sc-for>
+      </ul>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'chapters', downloaded: true };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const tab = this.state.tab;
+    const tabs = [['chapters', 'Chapters'], ['bookmarks', 'Bookmarks']].map(([id, label]) => ({
+      label,
+      pick: () => this.setState({ tab: id }),
+      style: 'height: 44px; padding: 0 16px 0 0; margin-right: 16px; font-size: 14px; font-weight: 700; border-bottom: 2px solid ' +
+        (tab === id ? accent + '; color: #F2F3F5' : 'transparent; color: #A7ADB8')
+    }));
+    const names = ['Chapter 31', 'Chapter 32', 'Chapter 33', 'Chapter 34', 'Chapter 35', 'Chapter 36', 'Chapter 37'];
+    const lens = ['14:02', '12:47', '15:30', '18:11', '9:58', '16:20', '13:05'];
+    const chapters = names.map((name, i) => {
+      const current = i === 3;
+      const done = i < 3;
+      return {
+        n: 31 + i,
+        name: current ? name + ' · playing' : name,
+        len: lens[i],
+        weight: current ? 700 : 500,
+        color: current ? accent : (done ? '#8A909B' : '#F2F3F5'),
+        bg: current ? '#1A1C22' : 'transparent'
+      };
+    });
+    const bookmarks = [
+      { note: 'The letter', where: 'Chapter 35 · 4:12' },
+      { note: 'Pemberley', where: 'Chapter 43 · 0:48' },
+      { note: 'Bookmark', where: 'Chapter 12 · 9:30' }
+    ];
+    const downloaded = this.state.downloaded;
+    return {
+      accent,
+      tabs,
+      chapters,
+      bookmarks,
+      showChapters: tab === 'chapters',
+      showBookmarks: tab === 'bookmarks',
+      downloaded,
+      notDownloaded: !downloaded,
+      dlLabel: downloaded ? 'Remove download' : 'Download for offline',
+      dlColor: downloaded ? accent : '#D4D7DD',
+      dlNote: downloaded ? 'Downloaded · 482 MB on this phone' : 'Streams from the server · tap the download icon to keep it offline',
+      toggleDl: () => this.setState({ downloaded: !downloaded })
+    };
+  }
+}
+</script>
+</body>
+</html>

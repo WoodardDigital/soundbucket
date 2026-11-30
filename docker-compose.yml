@@ -1,0 +1,39 @@
+# Production example: just the SoundBucket server. Configure it via .env (see .env.example).
+services:
+  soundbucket:
+    image: soundbucket:latest
+    build: .
+    restart: unless-stopped
+    # Shutdown waits up to 20 s for a running backup before closing the database.
+    stop_grace_period: 30s
+    env_file: .env
+    # Rotate the container log (Docker keeps it unbounded by default).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    environment:
+      SB_DATA_DIR: /data
+      # Required: the server refuses to start without it. Set it in .env.
+      SB_PUBLIC_URL: ${SB_PUBLIC_URL:?set SB_PUBLIC_URL in .env, e.g. https://sb.example.com}
+    # Repeated from the Dockerfile because Podman's OCI image format drops HEALTHCHECK.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    ports:
+      - "8080:8080"
+    volumes:
+      # Local disk only (SQLite WAL). The directory must be writable by uid 1000 in the container.
+      # Rootless Podman maps your host uid to container root, so also set `userns_mode: keep-id`
+      # (Podman only) or run `podman unshare chown 1000:1000 ./data` once. See docs/SETUP.md.
+      - ./data:/data

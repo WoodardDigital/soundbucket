@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+# Toolchain only needed if better-sqlite3 has no prebuilt binary for the platform.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY packages/api/package.json packages/api/
+RUN npm ci
+COPY packages/api packages/api
+COPY apps/server apps/server
+# Files keep their host modes, so a checkout made under umask 077 would be unreadable to the runtime
+# `node` user: normalise to world-readable here, before anything is copied into the runtime stage.
+RUN chmod -R a+rX /app
+RUN npm run build -w @soundbucket/api && npm run build -w @soundbucket/server
+
+# PWA (phase 2b): static SvelteKit build, served by the server from /app/web.
+FROM build AS web-build
+COPY apps/web apps/web
+RUN chmod -R a+rX apps/web
+RUN npm run build -w @soundbucket/web
+
+FROM build AS prod-deps
+RUN npm ci --omit=dev -w @soundbucket/server
+
+FROM node:24-bookworm-slim AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg tini \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /data \
+ && chown node:node /data
+# The PWA is static read-only files, so the read-only root filesystem keeps working.
+ENV NODE_ENV=production \
+    SB_DATA_DIR=/data \
+    SB_WEB_DIR=/app/web
+WORKDIR /app/apps/server
+COPY --from=prod-deps /app/node_modules /app/node_modules
+COPY --from=build /app/packages/api/package.json /app/packages/api/package.json
+COPY --from=build /app/packages/api/dist /app/packages/api/dist
+COPY --from=build /app/apps/server/dist ./dist
+COPY --from=build /app/apps/server/drizzle ./drizzle
+COPY --from=build /app/apps/server/package.json ./package.json
+COPY --from=web-build /app/apps/web/build /app/web
+USER node
+VOLUME /data
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.SB_PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["tini", "--", "node", "dist/index.js"]
+CMD ["serve"]

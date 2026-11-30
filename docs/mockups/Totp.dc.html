@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two-factor sign-in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit;box-sizing:border-box;outline:none}
+input::placeholder{color:#6F7682}
+input:focus{border-color:#F2F3F5 !important}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 8px 24px 24px; display: flex; flex-direction: column">
+    <a href="Login.dc.html" aria-label="Back to sign in" style="margin-left: -16px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 16px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: -0.01em">Two-factor sign-in</h1>
+    <p style="margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: #D4D7DD">{{prompt}}</p>
+
+    <sc-if value="{{locked}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="margin-top: 24px; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #2B1519; border: 1px solid #7A2E3A; color: #FFB4B4; font-size: 14px; font-weight: 600; line-height: 1.4"><span style="padding-top: 1px"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5M12 16v.01"></path></svg></span><span>Too many attempts, try again in 12 min</span></div>
+    </sc-if>
+
+    <div style="margin-top: 24px">
+      <sc-if value="{{showCode}}" hint-placeholder-val="{{ true }}">
+        <label for="code" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">6-digit code</label>
+        <div style="position: relative; height: 56px">
+          <div style="position: absolute; inset: 0; display: flex; gap: 8px" aria-hidden="true">
+            <sc-for list="{{boxes}}" as="b" hint-placeholder-count="6">
+              <div style="flex: 1; border-radius: 10px; border: 1px solid {{b.border}}; background: #1A1C22; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; opacity: {{b.opacity}}" class="mono">{{b.ch}}</div>
+            </sc-for>
+          </div>
+          <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="" style="position: absolute; inset: 0; width: 100%; height: 56px; opacity: 0; font-size: 16px; cursor: text">
+        </div>
+        <p style="margin: 8px 0 0; font-size: 12px; color: #A7ADB8">From your authenticator app. It changes every 30 seconds.</p>
+      </sc-if>
+      <sc-if value="{{showRecovery}}" hint-placeholder-val="{{ false }}">
+        <label for="recovery" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Recovery code</label>
+        <input id="recovery" type="text" autocomplete="off" autocapitalize="none" placeholder="xxxx-xxxx-xxxx" class="mono" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+        <p style="margin: 8px 0 0; font-size: 12px; color: #A7ADB8">Each recovery code works once.</p>
+      </sc-if>
+    </div>
+
+    <a href="Main.dc.html" style="margin-top: 24px; opacity: {{verifyOpacity}}; height: 52px; border-radius: 12px; background: {{accent}}; color: #1A1206; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Verify</a>
+    <button onClick="{{toggleRecovery}}" style="margin-top: 8px; height: 48px; font-size: 14px; font-weight: 600; color: {{accent}}">{{recoveryLabel}}</button>
+
+    <span style="flex: 1; min-height: 24px"></span>
+    <button onClick="{{toggleLocked}}" style="margin: 4px auto 0; height: 44px; padding: 0 12px; font-size: 12px; color: #6F7682; text-decoration: underline">{{lockToggleLabel}}</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { recovery: false, locked: false };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const recovery = this.state.recovery;
+    const locked = this.state.locked;
+    const digits = ['4', '8', '1', '', '', ''];
+    const boxes = digits.map((ch, i) => ({
+      ch,
+      border: locked ? '#7A2E3A' : (i === 3 ? accent : '#2A2D35'),
+      opacity: locked ? 0.5 : 1
+    }));
+    return {
+      accent,
+      boxes,
+      locked,
+      showCode: !recovery,
+      showRecovery: recovery,
+      verifyOpacity: locked ? 0.4 : 1,
+      prompt: recovery ? 'Enter one of the recovery codes you saved when you set up two-factor sign-in.' : 'Enter the 6-digit code from your authenticator app.',
+      recoveryLabel: recovery ? 'Use authenticator code instead' : 'Use a recovery code instead',
+      toggleRecovery: () => this.setState({ recovery: !recovery }),
+      lockToggleLabel: locked ? 'Preview: hide locked-out state' : 'Preview: show locked-out state',
+      toggleLocked: () => this.setState({ locked: !locked })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+{"artist":{"id":"ar1","libraryId":"lib-music","name":"Miles Davis","albumCount":1,"trackCount":5},
+ "albums":[{"kind":"album","id":"a1","libraryId":"lib-music","title":"Kind of Blue","albumArtist":{"id":"ar1","name":"Miles Davis"},
+   "year":1959,"type":"album","trackCount":5,"durationMs":2724000,"coverHash":"cov1","addedAt":1765100000000}],
+ "appearsOn":[{"kind":"album","id":"a2","libraryId":"lib-music","title":"Jazz Giants","albumArtist":{"id":"ar9","name":"Various Artists"},
+   "year":null,"type":"compilation","trackCount":12,"durationMs":3000000,"coverHash":null,"addedAt":1765100000001}]}

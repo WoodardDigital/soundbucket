@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Refuses a commit message that names something private (see private-terms.sh).
+set -euo pipefail
+"$(dirname "$0")/private-terms.sh" --message "$1" || {
+  echo "Reword the commit message without the private detail and commit again." >&2
+  exit 1
+}

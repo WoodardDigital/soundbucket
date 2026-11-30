@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: soundbucket
+  labels:
+    app.kubernetes.io/name: soundbucket
+spec:
+  # SQLite means exactly one writer: never scale this, and never roll with overlap.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: soundbucket
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: soundbucket
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The server waits up to 20 s for an in-flight backup on SIGTERM.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: soundbucket
+          # Build and push your own image (see docs/SETUP.md); pin a tag or digest.
+          image: soundbucket:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: soundbucket-config
+            - secretRef:
+                name: soundbucket-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            capabilities:
+              drop:
+                - ALL
+          # Auto-restore and migrations run before the port opens: allow up to 30 x 10 s = 300 s.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 5
+          # Liveness never checks dependencies.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # 503 only if the DB or ffprobe is broken; a bucket outage is "degraded" (still 200).
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: soundbucket-data
+        - name: tmp
+          emptyDir: {}

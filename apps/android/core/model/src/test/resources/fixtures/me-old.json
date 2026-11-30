@@ -1,0 +1,2 @@
+{"id":"u1","username":"alice","displayName":null,"isAdmin":true,"totpEnabled":false,"mfaSetupRequired":false,
+ "libraries":[{"id":"l","name":"Books","kind":"book","role":"listener","canDownload":true}],"quota":null}

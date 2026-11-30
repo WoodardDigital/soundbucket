@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First-run setup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit;box-sizing:border-box;outline:none}
+input::placeholder{color:#6F7682}
+input:focus{border-color:#F2F3F5 !important}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 24px 24px 16px">
+    <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #A7ADB8">First-run setup</p>
+    <h1 style="margin: 6px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: -0.01em">{{title}}</h1>
+    <ol style="list-style: none; margin: 18px 0 0; padding: 0; display: flex; gap: 8px" aria-label="Setup progress">
+      <sc-for list="{{steps}}" as="s" hint-placeholder-count="3">
+        <li style="flex: 1; display: flex; flex-direction: column; gap: 6px">
+          <span style="height: 4px; border-radius: 2px; background: {{s.bar}}"></span>
+          <span style="font-size: 12px; font-weight: {{s.weight}}; color: {{s.color}}">{{s.label}}</span>
+        </li>
+      </sc-for>
+    </ol>
+
+    <sc-if value="{{step1}}" hint-placeholder-val="{{ true }}">
+      <div style="margin-top: 28px">
+        <label for="token" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Setup token</label>
+        <input id="token" type="text" autocomplete="off" autocapitalize="none" placeholder="Paste the token" class="mono" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+        <p style="margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: #A7ADB8">The server prints a one-time setup token in its logs when it first starts. Find it with:</p>
+        <div class="mono" style="margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: #1A1C22; border: 1px solid #2A2D35; font-size: 13px; line-height: 1.7; color: #D4D7DD"><div>docker compose logs soundbucket</div><div style="color: #A7ADB8">kubectl logs deploy/soundbucket</div></div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{step2}}" hint-placeholder-val="{{ false }}">
+      <div style="margin-top: 28px">
+        <label for="admin" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Admin username</label>
+        <input id="admin" type="text" autocomplete="username" autocapitalize="none" placeholder="admin" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+      </div>
+      <div style="margin-top: 16px">
+        <label for="pw1" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Password</label>
+        <input id="pw1" type="password" autocomplete="new-password" placeholder="Password" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+        <div style="display: flex; gap: 4px; margin-top: 10px" aria-hidden="true"><span style="flex: 1; height: 4px; border-radius: 2px; background: {{accent}}"></span><span style="flex: 1; height: 4px; border-radius: 2px; background: {{accent}}"></span><span style="flex: 1; height: 4px; border-radius: 2px; background: {{accent}}"></span><span style="flex: 1; height: 4px; border-radius: 2px; background: #2A2D35"></span></div>
+        <p style="margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: #A7ADB8">Strength: good. Use at least 12 characters. A few random words works well.</p>
+      </div>
+      <div style="margin-top: 16px">
+        <label for="pw2" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Confirm password</label>
+        <input id="pw2" type="password" autocomplete="new-password" placeholder="Confirm password" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+      </div>
+    </sc-if>
+
+    <sc-if value="{{step3}}" hint-placeholder-val="{{ false }}">
+      <div style="margin-top: 28px">
+        <label for="libname" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Library name</label>
+        <input id="libname" type="text" placeholder="Audiobooks" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+      </div>
+      <div style="margin-top: 16px" role="radiogroup" aria-label="Library type">
+        <span style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Type</span>
+        <div style="display: flex; gap: 8px">
+          <sc-for list="{{types}}" as="t" hint-placeholder-count="3">
+            <button onClick="{{t.pick}}" role="radio" aria-checked="{{t.checked}}" style="{{t.style}}">{{t.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div style="margin-top: 16px">
+        <label for="prefix" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Bucket prefix</label>
+        <input id="prefix" type="text" autocapitalize="none" placeholder="audiobooks/" class="mono" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+        <p style="margin: 8px 0 0; font-size: 12px; color: #A7ADB8">Folder in your bucket, e.g. audiobooks/</p>
+      </div>
+    </sc-if>
+  </div>
+  <div style="padding: 12px 24px 24px; display: flex; gap: 12px; border-top: 1px solid #2A2D35">
+    <sc-if value="{{canBack}}" hint-placeholder-val="{{ true }}">
+      <button onClick="{{back}}" style="height: 52px; padding: 0 20px; border-radius: 12px; border: 1px solid #2A2D35; color: #F2F3F5; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">Back</button>
+    </sc-if>
+    <sc-if value="{{canNext}}" hint-placeholder-val="{{ true }}">
+      <button onClick="{{next}}" style="flex: 1; height: 52px; border-radius: 12px; background: {{accent}}; color: #1A1206; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Next</button>
+    </sc-if>
+    <sc-if value="{{isLast}}" hint-placeholder-val="{{ false }}">
+      <a href="Enrol.dc.html" style="flex: 1; height: 52px; border-radius: 12px; background: {{accent}}; color: #1A1206; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Create library</a>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 1, type: 'audiobooks' };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const step = this.state.step;
+    const type = this.state.type;
+    const titles = ['Enter your setup token', 'Create the admin account', 'Create your first library'];
+    const steps = ['Token', 'Admin', 'Library'].map((label, i) => ({
+      label,
+      bar: i + 1 <= step ? accent : '#2A2D35',
+      weight: i + 1 === step ? 700 : 500,
+      color: i + 1 === step ? '#F2F3F5' : '#A7ADB8'
+    }));
+    const types = [['audiobooks', 'Audiobooks'], ['music', 'Music'], ['podcasts', 'Podcasts']].map(([id, label]) => ({
+      label,
+      checked: type === id,
+      pick: () => this.setState({ type: id }),
+      style: 'flex: 1; height: 48px; border-radius: 10px; font-size: 14px; font-weight: 600; border: 1px solid ' +
+        (type === id ? accent + '; background: #1A1C22; color: ' + accent : '#2A2D35; background: transparent; color: #D4D7DD')
+    }));
+    return {
+      accent,
+      title: titles[step - 1],
+      steps,
+      types,
+      step1: step === 1,
+      step2: step === 2,
+      step3: step === 3,
+      canBack: step > 1,
+      canNext: step < 3,
+      isLast: step === 3,
+      back: () => this.setState({ step: Math.max(1, step - 1) }),
+      next: () => this.setState({ step: Math.min(3, step + 1) })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+.soundbucket_key
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+data/
+*.sqlite
+*.sqlite-*
+coverage/
+.DS_Store
+
+# Kubernetes secret with real values
+deploy/k8s/secret.yaml
+
+# PWA build output
+apps/web/build/
+apps/web/.svelte-kit/
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Android app (apps/android): Gradle outputs, local SDK path, signing material
+!apps/android/**/data/
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/.idea/
+apps/android/build/
+apps/android/**/build/
+apps/android/local.properties
+apps/android/**/*.jks
+apps/android/**/*.keystore
+
+# Local test bed state (fixtures cache, CA, credentials)
+testbed/.state/
+testbed/fakes/node_modules/
+
+# Private notes, specs and agent instructions: kept on disk, never committed.
+/private/
+/CLAUDE.md
+/TASKBOARD.md
+/.claude/

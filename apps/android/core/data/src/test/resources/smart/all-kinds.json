@@ -1,0 +1,18 @@
+{
+  "match": "any",
+  "rules": [
+    { "field": "genre", "op": "contains", "value": "rock" },
+    { "field": "artist", "op": "isNot", "value": "Various Artists" },
+    { "field": "year", "op": "between", "value": [1990, 1999] },
+    { "field": "plays", "op": "gt", "value": 4 },
+    { "field": "durationSec", "op": "lt", "value": 300 },
+    { "field": "added", "op": "inLastDays", "value": 30 },
+    { "field": "lastPlayed", "op": "notInLastDays", "value": 180 },
+    { "field": "lastPlayed", "op": "never" },
+    { "field": "liked", "op": "is", "value": true },
+    { "field": "library", "op": "is", "value": "lib-1" },
+    { "field": "albumType", "op": "isNot", "value": "single" }
+  ],
+  "sort": { "field": "random", "order": "asc" },
+  "limit": 250
+}

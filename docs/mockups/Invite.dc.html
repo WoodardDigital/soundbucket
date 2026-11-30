@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Accept invite</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit;box-sizing:border-box;outline:none}
+input::placeholder{color:#6F7682}
+input:focus{border-color:#F2F3F5 !important}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 56px 24px 24px; display: flex; flex-direction: column">
+    <sc-if value="{{valid}}" hint-placeholder-val="{{ true }}">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15">You're invited to SoundBucket</h1>
+      <p style="margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: #D4D7DD">An admin shared these libraries with you:</p>
+      <ul style="list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-for list="{{libs}}" as="l" hint-placeholder-count="2">
+          <li style="padding: 8px 14px; border-radius: 999px; background: #1A1C22; border: 1px solid #2A2D35; font-size: 13px; font-weight: 600">{{l}}</li>
+        </sc-for>
+      </ul>
+
+      <div style="margin-top: 28px">
+        <label for="newuser" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Username</label>
+        <input id="newuser" type="text" autocomplete="username" autocapitalize="none" placeholder="Choose a username" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+      </div>
+      <div style="margin-top: 16px">
+        <label for="newpw" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Password</label>
+        <input id="newpw" type="password" autocomplete="new-password" placeholder="Password" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+      </div>
+      <div style="margin-top: 16px">
+        <label for="newpw2" style="display: block; font-size: 13px; font-weight: 600; color: #D4D7DD; margin: 0 0 6px">Confirm password</label>
+        <input id="newpw2" type="password" autocomplete="new-password" placeholder="Confirm password" style="height: 48px; width: 100%; padding: 0 14px; border-radius: 10px; border: 1px solid #2A2D35; background: #1A1C22; color: #F2F3F5; font-size: 16px">
+      </div>
+      <a href="Login.dc.html" style="margin-top: 24px; height: 52px; border-radius: 12px; background: {{accent}}; color: #1A1206; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Create account</a>
+    </sc-if>
+
+    <sc-if value="{{expired}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="display: flex; flex-direction: column; gap: 12px">
+        <svg class="ic" viewBox="0 0 24 24" style="width: 40px; height: 40px; color: #FFB4B4" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15">This invite has expired</h1>
+        <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #D4D7DD">Invite links stop working after a while, and each one can be used once. Ask an admin to send you a new link.</p>
+      </div>
+      <a href="Login.dc.html" style="margin-top: 28px; height: 52px; padding: 0 20px; border-radius: 12px; border: 1px solid #2A2D35; color: #F2F3F5; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">Back to sign in</a>
+    </sc-if>
+
+    <span style="flex: 1; min-height: 24px"></span>
+    <button onClick="{{toggleExpired}}" style="margin: 4px auto 0; height: 44px; padding: 0 12px; font-size: 12px; color: #6F7682; text-decoration: underline">{{toggleLabel}}</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { expired: false };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const expired = this.state.expired;
+    return {
+      accent,
+      valid: !expired,
+      expired,
+      libs: ['Audiobooks · listener', 'Family music · library admin'],
+      toggleLabel: expired ? 'Preview: show valid invite' : 'Preview: show expired invite',
+      toggleExpired: () => this.setState({ expired: !expired })
+    };
+  }
+}
+</script>
+</body>
+</html>

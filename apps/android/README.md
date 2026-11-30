@@ -1,0 +1,205 @@
+# SoundBucket for Android
+
+A native Android client for SoundBucket (Kotlin, Jetpack Compose, Media3, Room, WorkManager).
+**This is phase A6** (Android Auto, widget, App Links, release; A5: Library, account, admin) (A4: music and podcast writes; A5: Library, account, admin, uploads, Drive, requests; A3, on top of A0: build, design system, sign-in, enrolment, invites; and A1: the offline-first
+data layer and the read-only browse screens). A2 adds the player: one Media3 `MediaLibraryService` for books, music and
+podcasts, a mini player and full players, a stream cache, chapters, bookmarks, speed, sleep timer, a music queue with
+radio and autoplay, and progress and play reporting through the outbox. A3 adds downloads (a worker per file with resume), offline mode, a Downloads screen and auto-download rules. A4 adds the music and podcast writes (likes, playlists, smart playlists, radio and autoplay settings, podcast add/follow/manage/pin). Account/admin (A5) is separate; the Library root, account and admin are placeholders (Library links to Downloads).
+
+The Gradle project has no `package.json`, so npm workspaces, Biome and the server Dockerfile ignore it.
+
+## Build
+
+You need JDK 21 and the Android SDK. Gradle 9 does not run on the system JDK 27, so use the pinned one:
+
+```sh
+cd apps/android
+mise install                         # installs Temurin 21 from mise.toml
+export JAVA_HOME=$(mise where java)  # or: eval "$(mise env)" (any JDK 21 works)
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # git-ignored
+./gradlew assembleDebug              # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The SDK needs platform `android-36` and build-tools 36. The wrapper downloads Gradle 9.9.2 on first run.
+
+| Command | What it does |
+| --- | --- |
+| `./gradlew assembleDebug testDebugUnitTest lint verifyRoborazziDebug` | The check CI runs on every pull request |
+| `./gradlew recordRoborazziDebug` | Re-record screenshots (`app/src/test/screenshots`) after an intended UI change |
+| `./gradlew testDebugUnitTest` | Unit tests only (plain JVM, MockWebServer, no emulator) |
+| `./gradlew :core:network:testDebugUnitTest` | One module |
+| `./gradlew assembleRelease` | R8-minified release APK. Unsigned unless the `SB_KEYSTORE_*` variables are set |
+| `./gradlew installDebug` | Install on a connected device |
+
+## Run
+
+Install the debug APK on a phone or emulator. The first screen asks for the server address (prefilled
+from `SB_DEFAULT_SERVER_URL` at build time, empty otherwise) and checks `GET /api/version` before going on.
+
+- **Debug builds allow plain `http://`** so you can reach the dev stack (`docker-compose.dev.yml`). From the Android
+  emulator the host machine is `http://10.0.2.2:<port>`. Release builds are HTTPS only
+  (`app/src/main/res/xml/network_security_config.xml`, replaced in `app/src/debug/`).
+- The app signs in as a device (`client: "device"`, name `"<Build.MODEL> (Android)"`) and keeps the bearer token
+  encrypted with an Android Keystore key.
+- Invite links open the app: `soundbucket://invite/<code>[?server=<origin>]`, and
+  `https://<default server>/invite/<code>`. You can also paste a code or link on the invite screen.
+
+## Where things live
+
+```
+apps/android/
+  settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml   version catalog: every version is here
+  app/                    Application, MainActivity, nav/, shell/ (bottom bar, rail), screens + view models: auth/, home/, books/, music/, podcasts/, search/, player/ (mini + full players, sheets); Hilt wiring (di/)
+  core/model/             Wire types (kotlinx.serialization), written by hand from packages/api
+  core/network/           OkHttp + Retrofit, auth interceptor, error mapping, Keystore token store, device id, server URL
+  core/data/              Offline-first repositories (Room Flow out, TTL refresh), sync engine, outbox writer, SyncWorker
+  core/designsystem/      Themes (Modern, Classic light/dark/system), tokens, typography, shared components
+  core/database/          Room (schemas in core/database/schemas): entities, DAOs, outbox, sync_state
+  core/player/            Media3 service (PlaybackService), PlaybackEngine, data sources + stream cache, StreamResolver, BookTimeline, SleepTimer, trackers, radio, MediaController client
+  core/upload/            Upload engine (sized part PUTs, resume), foreground worker (dataSync), manifests, progress tracker
+  core/download/          Download engine (a CoroutineWorker per file), manager, auto-download rules, DownloadedFiles lookup
+  widget/                 Glance home-screen widget (4x1, 4x2), pushed to by the player service
+```
+
+Key files:
+
+- `core/network/Interceptors.kt`: the bearer token goes only to the configured server's host (never to a presigned
+  bucket URL). 401 on an authenticated call clears the token and signals sign-out; 403 `mfa_setup_required` signals
+  enrolment. `ErrorMappingInterceptor` turns every failure into an `ApiException` with the server's error `code`.
+- `core/network/ErrorMessages.kt`: user-facing sentences, the same wording as `apps/web/src/lib/api/messages.ts`.
+- `core/designsystem/Tokens.kt`: colour tokens copied from `apps/web/src/app.css`. Keep the two in step.
+- `app/.../nav/AppRoot.kt`: the navigation graph and the 401/403 handling.
+
+## Tests
+
+Unit tests run on the JVM with MockWebServer. The token store tests use a software AES key because a plain JVM has no
+Android Keystore; the Keystore-backed cipher is exercised on a device.
+
+- `core/network`: auth interceptor, error mapping, token storage, device id, server URL normalisation
+- `core/data`: invite link parsing
+- `core/designsystem`: theme resolution and token spot checks
+- `app`: `LoginViewModel` and `AuthRepository` against MockWebServer
+- `core/player` (81 tests, Robolectric + MockWebServer + Media3 test utils, tiny MP3 fixtures in `src/test/resources`): URI
+  resolution and expiry refresh, bearer-origin scoping, cache replay, a real ExoPlayer through the data source chain (403
+  refresh, unavailable skipping, book as one timeline, radio and autoplay triggers), sleep timer, progress cadence, play
+  threshold, resume rules, recovery and battery policy
+- `app/player`: mini and full player wiring tests
+
+## Android Auto, widget, links, About (A6)
+
+- **Android Auto**: `core/player/auto/` builds the browse tree from Room only (works offline): four root tabs (Continue listening with a
+  Downloads folder first, Books, Music, Podcasts). Search is `onSearch`/`onGetSearchResult` over cached data, and voice "play X" plays the
+  best match. Artwork is a `content://<package>.covers/cover/<id>?s=thumb|full&v=<hash>` URI served by `CoverProvider` (exported, read-only,
+  one URI shape, covers fetched through Coil's cache). Declared: `automotive_app_desc`, the media service intent filters. Test with the
+  Desktop Head Unit.
+- **Cover prefetch**: when a download group completes, its thumb and full covers (and every track's album) go into Coil's disk cache.
+- **Widget** (`widget/`): Glance 4x1 and 4x2, no `updatePeriodMillis`. The player service pushes a `WidgetState` on play/pause, item change,
+  seek and metadata change (never on a timer); idle shows Continue listening from Room; the buttons send media keys to the service.
+- **App Links** (host = the build's `SB_DEFAULT_SERVER_URL`): `https://<host>/invite/*`, `/reset/*` and `/app/drive/connected` (autoVerify), plus `soundbucket://invite/<code>[?server=]`
+  and `soundbucket://reset/<token>[?server=]`. A reset link opens "Set your password" (`POST /api/password-resets/:token`).
+- **About** (Account): app version, `GET /api/version`, and a banner when the server's major.minor is newer than `MAX_TESTED_SERVER_VERSION`
+  (`app/.../account/About.kt`; bump it when you test against a newer server).
+
+## Release
+
+CI (`.github/workflows/android.yml`) builds and tests on pull requests that touch `apps/android/`. Pushing a tag
+`android-v1.2.3` builds a signed APK (`soundbucket-1.2.3.apk`, `versionCode` 10203) and attaches it to the GitHub
+release. It needs four repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -w0 release.jks`),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. To sign locally, export `SB_KEYSTORE_FILE`,
+`SB_KEYSTORE_PASSWORD`, `SB_KEY_ALIAS` and `SB_KEY_PASSWORD` and run `./gradlew assembleRelease`. Pass
+`-PversionName=1.2.3 -PversionCode=10203` to set the version.
+
+## Screenshot tests
+
+Roborazzi + Robolectric render every A1 screen and the A2 players (mini player, book, music and episode players, sheets)
+from fake state in Modern (dark), Classic light and dark, in loading, empty, offline, error and content states, plus
+tablet width for the main lists. 216 PNGs are committed in `app/src/test/screenshots`; `verifyRoborazziDebug` compares
+them (tolerance 0.5%). No emulator is needed.
+
+## Player (A2)
+
+- `PlaybackService` (`core/player`) owns one ExoPlayer and a MediaSession. The app talks to it through a `MediaController`
+  (`MediaControllerPlayerClient`, behind the `PlayerClient` interface that screens use through `LocalPlayerUi`).
+- Media items are `sb://track/<id>`, `sb://book/<itemId>` (all files, one timeline) and `sb://episode/<id>`. The data
+  source turns them into a downloaded file (`LocalMediaLookup`, empty until A3) or a fresh presigned URL, behind an LRU
+  stream cache (1 GiB by default) keyed on the `sb://` URI. The bearer token goes to the server's origin only.
+- Battery: offload with the screen off at 1x (gapless required for music only), `WAKE_MODE_LOCAL` for downloads and
+  `WAKE_MODE_NETWORK` only while streaming, a 2 to 4 minute read-ahead, no timers while paused except the 10 minute
+  service stop.
+- Settings are device-local in `PlayerSettings` (skip intervals, cache size, speed, shuffle and repeat). There is no screen for
+  them yet (A5).
+
+## Known gaps in A2
+
+- Not run on a device: notification layout and button slots, audio focus and Bluetooth, offload and gapless on real hardware,
+  the Android 13 notification prompt, foreground-service start rules. No battery audit (A6).
+- `GET /api/me` does not send `playMinSeconds` yet (S3); the player reads it when present and assumes 30 s otherwise.
+- Library/account/admin are placeholders (A5). Android Auto's browse tree and the widget come in A6.
+
+## Downloads (A3)
+
+- Whole files under `filesDir/media` (or the app's external folder, a setting), one `CoroutineWorker` per file, `Range` + `If-Range`
+  resume, 2 at a time, Wi-Fi only by default, storage-not-low. A download you start is expedited and foreground (`dataSync`) with one
+  grouped notification. 429 `Retry-After`, 409 `stale_item` (stale), 403 `download_forbidden` and 404 (gone) are handled; a video
+  episode asks the server for audio first (`POST /api/episodes/:id/audio`) and backs off instead of looping while it prepares.
+- You can download books, albums, playlists (smart ones frozen at that moment), Liked songs and episodes where the account may
+  (`canDownload`). Controls are on book detail, album, playlist, Liked and episode rows; the **Downloads** screen (Library tab) shows
+  groups, sizes, progress, retry, remove, update, storage used/limit, Wi-Fi only, charging, storage limit, remove-finished and the rules.
+- Downloaded media plays from disk with `streamed: false`; offline, Books shows downloads (and a Downloaded chip), Music shows downloaded
+  albums, songs and a virtual "Downloaded" playlist, a show lists its downloaded episodes, and the outbox flushes when you are back online.
+- Auto-download rules (podcast: newest N unplayed and delete played after X days; Liked songs; a playlist) run in one periodic job
+  (12 h, flex 4 h, unmetered, battery not low, charging by setting) and when the app opens on Wi-Fi. They never pass the storage cap and
+  never fetch what you removed by hand.
+- Tests: `core:download` (MockWebServer resume/If-Range/429/409/403, engine, manager, rules, WorkManager test driver), DAO and
+  migration tests, the player's local lookup, and Downloads view model, UI and screenshot tests.
+
+
+## Library, account, admin, uploads, Drive, requests (A5)
+
+- **Library tab**: role pill, Downloads, Playlists, My requests and the approver queue (only when `GET /api/requests/config` says so),
+  Google Drive, Upload (on, or off with the reason for admins), Account, the storage summary and Sign out. Every row follows the
+  server's feature flags: unmounted routes (404) hide the row.
+- **Account & security** (`account/`): theme and appearance, default views, autoplay, change password, two-factor (set up with QR,
+  turn off, regenerate recovery codes), libraries and storage, sessions (this device marked, others revocable). Each preference saves
+  at once with `PATCH /api/me/preferences`; writes need a connection.
+- **Admin tab** (`admin/`, server admins only): Users (detail, limits, requests mode, library access, reset password link, revoke
+  sessions, reset two-factor, disable), Invites, Libraries (create, rename, rescan, access, delete with the remove/purge flow and its
+  progress, uploads in progress), Bandwidth, Requests (Lidarr card and the approver queue) and Audit (action and person filters).
+- **Uploads** (`upload/`, `core/upload`): pick files with the system document picker, checks as the web, a session per upload,
+  `PUT .../parts/:n` with an exact `Content-Length` from a foreground WorkManager worker, resume from `GET /api/uploads/:id`.
+- **Drive** (`drive/`): status, connections, connect (service-account key, own Google app, quick connect), folder check, library
+  creation, rescans, sharing, disconnect. OAuth modes open a Custom Tab and return through `soundbucket://drive/connected`.
+- **Album requests** (`requests/`): My requests, search and request, and the approver queue.
+
+Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link parsing, 21 screenshot tests) and `core:upload`
+(MockWebServer: part sizes, no chunked bodies, resume, retries).
+
+## Music and podcast writes (A4)
+
+- **Outbox**: likes, playlist edits, follows, pins and the autoplay preference are `WriteOp`s (`core/data/WriteOps.kt`), applied to
+  Room first and replayed oldest first by `RoomOpFlusher` (a transient failure stops the run so nothing overtakes it; a 4xx drops
+  the op and the other waiting edits of that playlist, puts the state back from the server and says why through `WriteEvents`).
+  A playlist made offline has a `local-...` id that is swapped for the real one when its create is sent. Playlist lists are not
+  pulled over unsent edits, and `GET /api/likes/ids` is reconciled with unsent likes.
+- **Needs the server** (`LibraryOnline`): the smart-rules preview, freeze, reshuffle, cover album search, discover, add/change/remove
+  a podcast, refresh, clear saved copies. Screens reach everything through `LocalLibraryUi` (`music/LibraryUi.kt`).
+- **UI**: hearts and a More menu on every song row, add to playlist (song, album, queue), playlist menu (rename, cover, delete, smart
+  rules, reshuffle, save as playlist), drag-to-reorder, Start radio (track, album, artist, genre, Liked), autoplay switch in the
+  player's More menu, Add podcast, show menu, mode sheet and episode pin, gated by `PodcastGating`.
+- **Artwork fix**: the session uses `CoilBitmapLoader`, so notification and lock-screen covers go through the app's Coil/OkHttp stack.
+
+## RELEASING
+
+1. **Keystore (once)**: `keytool -genkeypair -v -keystore release.jks -alias soundbucket -keyalg RSA -keysize 4096 -validity 36500`.
+   Android only updates an app signed with the same key, so store `release.jks`, both passwords and the alias in a password manager (with
+   the file attached) and never commit it.
+2. **Secrets**: in the repository's Actions secrets set `ANDROID_KEYSTORE_BASE64` (`base64 -w0 release.jks`), `ANDROID_KEYSTORE_PASSWORD`,
+   `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The release job fails with "ANDROID_KEYSTORE_BASE64 is not set" if the keystore secret is
+   missing; it never publishes an unsigned APK. (Local `./gradlew :app:assembleRelease` without the `SB_KEYSTORE_*` variables builds an unsigned APK, fine for checking R8.)
+3. **Tag**: `git tag android-v1.2.3 && git push origin android-v1.2.3`. CI sets versionName 1.2.3 and versionCode 10203, tests, builds with R8,
+   signs, verifies with `apksigner` and attaches `soundbucket-1.2.3.apk` to the GitHub release (`-rc1` style suffixes make a pre-release).
+4. **Obtainium**: add the app with the repository URL (`https://github.com/<owner>/<repo>`), source GitHub, and under filters keep the release
+   tag matching `android-v` (the release also holds server tags if you cut them from the same repo). Obtainium then installs and updates the signed APK.
+5. **App Links**: run the server with `SB_ANDROID_CERT_SHA256` set to the release key's SHA-256 (`keytool -list -v -keystore release.jks -alias soundbucket`,
+   the "SHA256" line, colon separated). The server (change S6, not built yet) serves it in `/.well-known/assetlinks.json`, which Android reads to verify `autoVerify` links
+   (check with `adb shell pm get-app-links com.woodarddigital.soundbucket`).

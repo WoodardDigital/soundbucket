@@ -1,0 +1,6 @@
+{
+  "match": "all",
+  "rules": [ { "field": "plays", "op": "gt", "value": 4 } ],
+  "sort": { "field": "plays", "order": "desc" },
+  "limit": 100
+}

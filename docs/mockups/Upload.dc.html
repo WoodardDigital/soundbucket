@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Upload</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+input,select{font:inherit;color:#F2F3F5}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div style="display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; flex: none">
+    <a href="Library.dc.html" aria-label="Back to Library" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.01em">Upload</h1>
+  </div>
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding-bottom: 24px">
+
+    <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 0">
+      <label for="up-lib" style="font-size: 13px; font-weight: 600; color: #D4D7DD">Upload to library</label>
+      <select id="up-lib" onChange="{{setLib}}" style="height: 48px; border-radius: 6px; border: 1px solid #2A2D35; background: #23262E; padding: 0 12px; font-size: 15px">
+        <sc-for list="{{libOptions}}" as="o" hint-placeholder-count="3">
+          <option value="{{o.value}}" selected="{{o.selected}}">{{o.label}}</option>
+        </sc-for>
+      </select>
+      <span style="font-size: 12px; color: #A7ADB8">{{libNote}}</span>
+    </div>
+
+    <div style="margin: 16px 16px 0; border: 2px dashed #3A3E48; border-radius: 10px; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+      <svg class="ic" viewBox="0 0 24 24" style="width: 32px; height: 32px; color: {{accent}}" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"></path></svg>
+      <span style="font-size: 14px; color: #D4D7DD">Drop audio files here</span>
+      <label style="position: relative; height: 44px; padding: 0 20px; border-radius: 22px; background: {{accent}}; color: #1A1206; font-size: 14px; font-weight: 700; display: flex; align-items: center; cursor: pointer">
+        Choose files
+        <input type="file" multiple accept="audio/*,.m4b,.flac,.mp3,.m4a,.ogg,.opus" aria-label="Choose files to upload" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer">
+      </label>
+      <span style="font-size: 12px; color: #A7ADB8; line-height: 1.5">Large files are sent in chunks of up to 100 MB, so they get through Cloudflare.</span>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: space-between; margin: 28px 16px 4px">
+      <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Queue</h2>
+      <sc-if value="{{canClear}}" hint-placeholder-val="{{ true }}">
+        <button onClick="{{clearDone}}" style="height: 44px; padding: 0 4px; font-size: 13px; font-weight: 600; color: #D4D7DD">Clear finished</button>
+      </sc-if>
+    </div>
+
+    <sc-for list="{{queue}}" as="f" hint-placeholder-count="4">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 16px">
+        <span style="width: 40px; height: 40px; flex: none; border-radius: 8px; background: #1E2027; color: {{f.iconColor}}; display: flex; align-items: center; justify-content: center">
+          <sc-if value="{{f.isUploading}}" hint-placeholder-val="{{ true }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"></path></svg></sc-if>
+          <sc-if value="{{f.isDone}}" hint-placeholder-val="{{ false }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+          <sc-if value="{{f.isFailed}}" hint-placeholder-val="{{ false }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.5v.01"></path></svg></sc-if>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px">
+          <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+          <span role="progressbar" aria-label="{{f.name}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{f.pctNum}}" style="display: block; height: 4px; border-radius: 2px; background: #2A2D35"><span style="display: block; height: 4px; border-radius: 2px; width: {{f.pct}}; background: {{f.barColor}}"></span></span>
+          <span style="font-size: 12px; color: {{f.metaColor}}">{{f.meta}}</span>
+        </span>
+        <sc-if value="{{f.isUploading}}" hint-placeholder-val="{{ true }}">
+          <button aria-label="{{f.cancelLabel}}" onClick="{{f.remove}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #D4D7DD"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+        </sc-if>
+        <sc-if value="{{f.isFailed}}" hint-placeholder-val="{{ false }}">
+          <button onClick="{{f.retry}}" aria-label="{{f.retryLabel}}" style="height: 44px; padding: 0 14px; border-radius: 22px; background: #23262E; font-size: 13px; font-weight: 700">Retry</button>
+        </sc-if>
+        <sc-if value="{{f.isDone}}" hint-placeholder-val="{{ false }}">
+          <span style="width: 44px; flex: none"></span>
+        </sc-if>
+      </div>
+    </sc-for>
+
+    <sc-if value="{{queueEmpty}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 12px 16px 0; font-size: 14px; color: #A7ADB8; text-align: center">The queue is empty.</p>
+    </sc-if>
+
+    <div style="margin: 20px 16px 0; padding: 12px 14px; border-radius: 8px; background: #1E2027; display: flex; gap: 10px; align-items: flex-start">
+      <svg class="ic sm" viewBox="0 0 24 24" style="color: #A7ADB8; margin-top: 1px" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 7.5v.01"></path></svg>
+      <p style="margin: 0; font-size: 12px; line-height: 1.55; color: #D4D7DD">Files land in the library folder and are scanned automatically. New items appear in the library once the scan finishes. Keep this page open while files upload; a failed file resumes from its last finished chunk.</p>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      lib: 'classics',
+      files: [
+        { id: 'f1', name: 'Moby-Dick part 2.m4b', mb: 640, status: 'uploading', chunk: 3, total: 7 },
+        { id: 'f2', name: 'Dracula.m4b', mb: 890, status: 'failed', chunk: 5, total: 9 },
+        { id: 'f3', name: 'Frankenstein.m4b', mb: 310, status: 'done', chunk: 4, total: 4 },
+        { id: 'f4', name: 'Frankenstein cover.jpg', mb: 1, status: 'done', chunk: 1, total: 1 }
+      ]
+    };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const s = this.state;
+    const libs = [
+      { value: 'classics', label: 'Classics (audiobooks)', note: 'Saves to books/classics/ in the bucket.' },
+      { value: 'family', label: 'Family music (music)', note: 'Saves to music/family/ in the bucket.' },
+      { value: 'shows', label: 'Shows (podcasts)', note: 'Saves to podcasts/ in the bucket.' }
+    ];
+    const cur = libs.find((l) => l.value === s.lib) || libs[0];
+    const queue = s.files.map((f) => {
+      const done = f.status === 'done';
+      const failed = f.status === 'failed';
+      const up = f.status === 'uploading';
+      const pctNum = done ? 100 : Math.round(((f.chunk - 1) / f.total) * 100);
+      let meta = f.mb + ' MB · ';
+      if (done) meta += 'Uploaded' + (f.total > 1 ? ' · ' + f.total + ' chunks' : '');
+      else if (failed) meta += 'Failed at chunk ' + f.chunk + ' of ' + f.total + ' · connection lost';
+      else meta += 'Chunk ' + f.chunk + ' of ' + f.total;
+      return {
+        name: f.name,
+        meta,
+        pct: pctNum + '%',
+        pctNum,
+        isUploading: up,
+        isDone: done,
+        isFailed: failed,
+        iconColor: failed ? '#FF7A6B' : (done ? '#7BD88F' : accent),
+        barColor: failed ? '#FF7A6B' : (done ? '#7BD88F' : accent),
+        metaColor: failed ? '#FF9A8D' : '#A7ADB8',
+        cancelLabel: 'Cancel upload of ' + f.name,
+        retryLabel: 'Retry upload of ' + f.name,
+        remove: () => this.setState({ files: this.state.files.filter((x) => x.id !== f.id) }),
+        retry: () => this.setState({ files: this.state.files.map((x) => x.id === f.id ? Object.assign({}, x, { status: 'uploading' }) : x) })
+      };
+    });
+    return {
+      accent,
+      libOptions: libs.map((l) => ({ value: l.value, label: l.label, selected: l.value === s.lib })),
+      libNote: cur.note + ' You can upload to libraries you manage.',
+      setLib: (e) => this.setState({ lib: e.target.value }),
+      queue,
+      queueEmpty: !queue.length,
+      canClear: s.files.some((f) => f.status === 'done'),
+      clearDone: () => this.setState({ files: this.state.files.filter((f) => f.status !== 'done') })
+    };
+  }
+}
+</script>
+</body>
+</html>

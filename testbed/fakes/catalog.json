@@ -1,0 +1,286 @@
+{
+  "artists": [
+    {
+      "mbid": "a1f4c7d2-3b58-4e91-8c6a-2d7f1e0b9a31",
+      "name": "Velvet Lanterns",
+      "sortName": "Velvet Lanterns"
+    },
+    {
+      "mbid": "b2e5d8a3-4c69-4fa2-9d7b-3e8a2f1c0b42",
+      "name": "The Paper Comets",
+      "sortName": "Paper Comets, The"
+    },
+    {
+      "mbid": "c3f6e9b4-5d7a-40b3-8e8c-4f9b3a2d1c53",
+      "name": "Marlowe Quill",
+      "sortName": "Quill, Marlowe"
+    }
+  ],
+  "albums": [
+    {
+      "mbid": "d4a7f0c5-6e8b-41c4-9f9d-5a0c4b3e2d64",
+      "releaseMbid": "e5b8a1d6-7f9c-42d5-8a0e-6b1d5c4f3e75",
+      "title": "Glass Harbour",
+      "artistMbid": "a1f4c7d2-3b58-4e91-8c6a-2d7f1e0b9a31",
+      "year": 2003,
+      "type": "Album",
+      "genres": ["indie rock", "dream pop"],
+      "tracks": [
+        { "title": "Low Tide Signal", "seconds": 8 },
+        { "title": "Paper Lighthouse", "seconds": 7 },
+        { "title": "Salt in the Wires", "seconds": 9 },
+        { "title": "Glass Harbour", "seconds": 6 }
+      ],
+      "state": "seeded"
+    },
+    {
+      "mbid": "f6c9b2e7-8a0d-43e6-9b1f-7c2e6d5a4f86",
+      "releaseMbid": "07d0c3f8-9b1e-44f7-8c2a-8d3f7e6b5a97",
+      "title": "Neon Orchard",
+      "artistMbid": "b2e5d8a3-4c69-4fa2-9d7b-3e8a2f1c0b42",
+      "year": 2011,
+      "type": "Album",
+      "genres": ["synth-pop", "electronic"],
+      "tracks": [
+        { "title": "Fruit of the Grid", "seconds": 10 },
+        { "title": "Orchard Lights", "seconds": 8 },
+        { "title": "Static Blossom", "seconds": 12 }
+      ],
+      "state": "seeded"
+    },
+    {
+      "mbid": "18e1d4a9-0c2f-45a8-8d3b-9e4a8f7c6ba8",
+      "releaseMbid": "29f2e5ba-1d3a-46b9-9e4c-af5b9a8d7cb9",
+      "title": "Ledger of Small Hours",
+      "artistMbid": "c3f6e9b4-5d7a-40b3-8e8c-4f9b3a2d1c53",
+      "year": 2017,
+      "type": "Album",
+      "genres": ["folk", "singer-songwriter"],
+      "tracks": [
+        { "title": "Midnight Arithmetic", "seconds": 9 },
+        { "title": "Borrowed Porchlight", "seconds": 11 },
+        { "title": "Quiet Interest", "seconds": 7 },
+        { "title": "Closing the Books", "seconds": 8 },
+        { "title": "Ledger Song", "seconds": 6 }
+      ],
+      "state": "seeded"
+    },
+    {
+      "mbid": "3a03f6cb-2e4b-47ca-8f5d-b06cab9e8dca",
+      "releaseMbid": "4b14a7dc-3f5c-48db-9a6e-c17dbcaf9edb",
+      "title": "Sunday's Child & Other Tales",
+      "artistMbid": "c3f6e9b4-5d7a-40b3-8e8c-4f9b3a2d1c53",
+      "year": 2020,
+      "type": "Album",
+      "genres": ["folk"],
+      "tracks": [
+        { "title": "Sunday's Child", "seconds": 8 },
+        { "title": "Tales & Tallies", "seconds": 9 },
+        { "title": "Whistle Past the Mill", "seconds": 7 }
+      ],
+      "state": "requestable"
+    },
+    {
+      "mbid": "5c25b8ed-4a6d-49ec-8b7f-d28ecdb0afec",
+      "releaseMbid": "6d36c9fe-5b7e-4afd-9c80-e39fdec1b0fd",
+      "title": "Pocket Satellites",
+      "artistMbid": "b2e5d8a3-4c69-4fa2-9d7b-3e8a2f1c0b42",
+      "year": 2014,
+      "type": "EP",
+      "genres": ["synth-pop"],
+      "tracks": [
+        { "title": "Pocket Satellite", "seconds": 8 },
+        { "title": "Orbit Decay", "seconds": 7 },
+        { "title": "Re-entry", "seconds": 6 }
+      ],
+      "state": "requestable"
+    },
+    {
+      "mbid": "7e47dafa-6c8f-4b0e-8d91-f4a0efd2c10e",
+      "releaseMbid": "8f58ebab-7d90-4c1f-9ea2-05b1f0e3d21f",
+      "title": "Harbour Lights (Deluxe Edition)",
+      "artistMbid": "a1f4c7d2-3b58-4e91-8c6a-2d7f1e0b9a31",
+      "year": 2008,
+      "type": "Album",
+      "genres": ["dream pop", "shoegaze"],
+      "tracks": [
+        { "title": "Harbour Lights", "seconds": 9 },
+        { "title": "Fog Horn Lullaby", "seconds": 8 },
+        { "title": "Anchor Chain", "seconds": 10 },
+        { "title": "Last Ferry Home", "seconds": 7 }
+      ],
+      "state": "requestable"
+    },
+    {
+      "mbid": "9069fcbc-8ea1-4d20-8fb3-16c20af4e320",
+      "releaseMbid": "a17a0dcd-9fb2-4e31-90c4-27d31b05f431",
+      "title": "Cartographers of Rain",
+      "artistMbid": "b2e5d8a3-4c69-4fa2-9d7b-3e8a2f1c0b42",
+      "year": 2022,
+      "type": "Album",
+      "genres": ["electronic", "ambient"],
+      "tracks": [
+        { "title": "Isobar", "seconds": 12 },
+        { "title": "Drizzle Atlas", "seconds": 9 },
+        { "title": "Petrichor Grid", "seconds": 8 },
+        { "title": "Downpour Index", "seconds": 7 },
+        { "title": "Clearing Skies", "seconds": 10 }
+      ],
+      "state": "requestable"
+    }
+  ],
+  "audiobooks": [
+    {
+      "asin": "B0TESTAB01",
+      "title": "The Clockwork Orchard",
+      "author": "Ines Vandermeer",
+      "narrator": "Tobias Wren",
+      "seconds": 20,
+      "year": 2019,
+      "summary": "A retired clockmaker discovers that the orchard behind her workshop keeps perfect time, and that someone has been winding it.",
+      "series": { "name": "The Orchard Cycle", "position": "1" },
+      "chapters": [
+        { "title": "Opening Credits", "startMs": 0 },
+        { "title": "The Orchard Keeps Time", "startMs": 7000 },
+        { "title": "Winding Hour", "startMs": 14000 }
+      ]
+    },
+    {
+      "asin": "B0TESTAB02",
+      "title": "Letters From the Lamplighter",
+      "author": "Corwin Ashby-Doyle",
+      "narrator": "Mireille Fontaine",
+      "seconds": 18,
+      "year": 2021,
+      "summary": "A lamplighter's correspondence with a lighthouse keeper slowly reveals the shape of a shared secret.",
+      "series": { "name": "Lamplight Letters", "position": "2" },
+      "chapters": [
+        { "title": "First Letter", "startMs": 0 },
+        { "title": "Reply by Tide", "startMs": 9000 }
+      ]
+    }
+  ],
+  "podcasts": [
+    {
+      "id": "the-fictional-hour",
+      "title": "The Fictional Hour",
+      "author": "Bramble & Fern Audio",
+      "itunesId": 1000001,
+      "description": "Short, invented stories about places that do not exist.",
+      "episodes": [
+        {
+          "guid": "fh-004",
+          "title": "The Town With No Map",
+          "pubDate": "2026-10-22T09:00:00Z",
+          "seconds": 12
+        },
+        {
+          "guid": "fh-003",
+          "title": "A Bridge Too Brief",
+          "pubDate": "2026-10-15T09:00:00Z",
+          "seconds": 10
+        },
+        {
+          "guid": "fh-002",
+          "title": "The Weather Clerk",
+          "pubDate": "2026-10-08T09:00:00Z",
+          "seconds": 9
+        },
+        {
+          "guid": "fh-001",
+          "title": "Pilot: Nowhere in Particular",
+          "pubDate": "2026-10-01T09:00:00Z",
+          "seconds": 8
+        }
+      ]
+    },
+    {
+      "id": "gadget-grumbles",
+      "title": "Gadget Grumbles",
+      "author": "Pemberton Quark",
+      "itunesId": 1000002,
+      "description": "A cheerfully irritable review show for gadgets nobody asked for.",
+      "episodes": [
+        {
+          "guid": "gg-005",
+          "title": "The Self-Stirring Spoon",
+          "pubDate": "2026-11-05T12:00:00Z",
+          "seconds": 14
+        },
+        {
+          "guid": "gg-004",
+          "title": "Smart Socks, Dumb Ideas",
+          "pubDate": "2026-10-29T12:00:00Z",
+          "seconds": 11
+        },
+        {
+          "guid": "gg-003",
+          "title": "Voice-Activated Doorstop",
+          "pubDate": "2026-10-22T12:00:00Z",
+          "seconds": 13
+        },
+        {
+          "guid": "gg-002",
+          "title": "The Cloud-Connected Kettle",
+          "pubDate": "2026-10-15T12:00:00Z",
+          "seconds": 9
+        },
+        {
+          "guid": "gg-001",
+          "title": "Why Everything Has an App",
+          "pubDate": "2026-10-08T12:00:00Z",
+          "seconds": 10
+        }
+      ]
+    },
+    {
+      "id": "slow-river-stories",
+      "title": "Slow River Stories",
+      "author": "Odalys Brightwater",
+      "itunesId": 1000003,
+      "description": "Unhurried tales told along an imaginary river.",
+      "episodes": [
+        { "guid": "sr-003", "title": "Upstream", "pubDate": "2026-11-02T06:30:00Z", "seconds": 20 },
+        {
+          "guid": "sr-002",
+          "title": "The Ferryman's Ledger",
+          "pubDate": "2026-10-19T06:30:00Z",
+          "seconds": 16
+        },
+        {
+          "guid": "sr-001",
+          "title": "Where the River Begins",
+          "pubDate": "2026-10-05T06:30:00Z",
+          "seconds": 18
+        }
+      ]
+    }
+  ]
+  ,
+  "google": {
+    "account": {
+      "email": "testbed.user@example.test",
+      "displayName": "Testbed User",
+      "permissionId": "11223344556677889900"
+    },
+    "serviceAccountEmail": "sb-testbed@sb-testbed-project.iam.gserviceaccount.com",
+    "rootFolder": { "id": "testbed-root-soundbucket-test", "name": "SoundBucket Test" },
+    "files": [
+      { "path": "Music/Velvet Lanterns/Glass Harbour (2003)/01 - Low Tide Signal.mp3", "kind": "music", "album": "d4a7f0c5-6e8b-41c4-9f9d-5a0c4b3e2d64", "track": 1 },
+      { "path": "Music/Velvet Lanterns/Glass Harbour (2003)/02 - Paper Lighthouse.mp3", "kind": "music", "album": "d4a7f0c5-6e8b-41c4-9f9d-5a0c4b3e2d64", "track": 2 },
+      { "path": "Music/The Paper Comets/Neon Orchard (2011)/01 - Fruit of the Grid.mp3", "kind": "music", "album": "f6c9b2e7-8a0d-43e6-9b1f-7c2e6d5a4f86", "track": 1 },
+      { "path": "Audiobooks/Ines Vandermeer/The Clockwork Orchard/The Clockwork Orchard.mp3", "kind": "audiobook", "asin": "B0TESTAB01" },
+      { "path": "Audiobooks/Corwin Ashby-Doyle/Letters From the Lamplighter/Letters From the Lamplighter.mp3", "kind": "audiobook", "asin": "B0TESTAB02" },
+      { "path": "Podcasts/The Fictional Hour/Pilot - Nowhere in Particular.mp3", "kind": "podcast", "podcast": "the-fictional-hour", "guid": "fh-001" },
+      { "path": "Podcasts/Slow River Stories/Where the River Begins.mp3", "kind": "podcast", "podcast": "slow-river-stories", "guid": "sr-001" }
+    ],
+    "sharedDrive": {
+      "id": "testbed-shared-drive",
+      "name": "Testbed Shared Drive",
+      "folder": { "id": "testbed-shared-soundbucket", "name": "SoundBucket Shared" },
+      "files": [
+        { "path": "Music/Marlowe Quill/Ledger of Small Hours (2019)/01 - Midnight Arithmetic.mp3", "kind": "music", "album": "18e1d4a9-0c2f-45a8-8d3b-9e4a8f7c6ba8", "track": 1 }
+      ]
+    }
+  }
+}

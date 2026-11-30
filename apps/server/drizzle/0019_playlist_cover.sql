@@ -1,0 +1,1 @@
+ALTER TABLE `playlists` ADD `cover_album_id` text;

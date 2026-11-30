@@ -1,0 +1,8 @@
+{"playlists":[
+ {"id":"liked","name":"Liked Songs","trackCount":120,"durationMs":28800000,"updatedAt":1766000000000,"kind":"liked",
+  "coverAlbumId":null,"coverHash":null},
+ {"id":"pl1","name":"Road trip","trackCount":10,"durationMs":2400000,"updatedAt":1765000000000,"kind":"manual",
+  "coverAlbumId":"a1","coverHash":"cov1","containsTrack":true},
+ {"id":"pl2","name":"Recently added jazz","trackCount":50,"durationMs":9000000,"updatedAt":1765000000001,"kind":"smart"},
+ {"id":"pl3","name":"Old school","trackCount":0,"durationMs":0,"updatedAt":1}
+]}

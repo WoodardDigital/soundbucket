@@ -1,0 +1,76 @@
+# Dev stack: MinIO + one-shot bucket creation + SoundBucket built from this checkout.
+#   docker build --load -t soundbucket:dev .   (buildx builders do not load images by default)
+#   docker compose -f docker-compose.dev.yml up -d
+# Rootless Podman: DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock (or `docker --context podman`).
+# Images are Chainguard's: the official minio/minio and minio/mc images are no longer pullable.
+services:
+  minio:
+    image: docker.io/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+
+  # One-shot bucket creation. The Chainguard mc image has no shell, so there is no wait loop:
+  # MC_HOST_<alias> avoids `mc alias set`, and on-failure restarts cover MinIO still booting.
+  create-buckets:
+    image: docker.io/chainguard/minio-client:latest
+    depends_on:
+      - minio
+    restart: on-failure
+    environment:
+      MC_HOST_local: http://minioadmin:minioadmin@minio:9000
+    command: ["mb", "--ignore-existing", "local/soundbucket-media", "local/soundbucket-backups"]
+
+  soundbucket:
+    image: soundbucket:dev
+    build: .
+    # Shutdown waits up to 20 s for a running backup before closing the database.
+    stop_grace_period: 30s
+    depends_on:
+      create-buckets:
+        condition: service_completed_successfully
+    # Rotate the container log (Docker keeps it unbounded by default).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    environment:
+      SB_S3_ENDPOINT: http://minio:9000
+      SB_S3_BUCKET: soundbucket-media
+      SB_S3_ACCESS_KEY_ID: minioadmin
+      SB_S3_SECRET_ACCESS_KEY: minioadmin
+      # Obviously fake dev-only key. Never use this value anywhere real.
+      SB_SECRET_KEY: "insecure-test-key-do-not-use-in-prod-0123456789"
+      SB_S3_FORCE_PATH_STYLE: "true"
+      # Required. Plain http, so cookies are not Secure on localhost.
+      SB_PUBLIC_URL: http://localhost:8080
+      SB_BACKUP_S3_BUCKET: soundbucket-backups
+      SB_LOG_PRETTY: "false"
+    # Repeated from the Dockerfile because Podman's OCI image format drops HEALTHCHECK.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    ports:
+      - "8080:8080"
+    volumes:
+      - sb-data:/data
+
+volumes:
+  minio-data:
+  sb-data:

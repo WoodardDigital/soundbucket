@@ -1,0 +1,98 @@
+name: Image
+
+# Build the Dockerfile and push it to GitHub's container registry when main changes:
+# ghcr.io/woodarddigital/soundbucket. Uses the workflow's own GITHUB_TOKEN, no extra secrets.
+# The image holds no secrets; every key reaches the server at runtime.
+#
+# Runs only after CI has passed on main (lint, typecheck, build, unit and integration tests), so
+# nothing is tested twice. It builds the NEWEST commit on main whose CI push run succeeded, not
+# necessarily the run that triggered it: queued runs of this workflow replace each other, so when
+# several CI runs finish together only the last one queued survives, and it must still build the
+# newest tested code. A docs-only push skips CI and so is never picked; the code before it is.
+# workflow_dispatch rebuilds the branch tip without waiting for CI.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  actions: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  IMAGE: ghcr.io/woodarddigital/soundbucket
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    # From CI: only a successful run of a push to main (never a pull request's run).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          # The commit the triggering CI run tested. Asking the API for "the latest successful run"
+          # instead raced: it could still return the previous commit and re-tag that one.
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            commit="$GITHUB_SHA"
+          else
+            commit="$RUN_SHA"
+          fi
+          test -n "$commit"
+          echo "Building $commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "sha=${commit::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.pick.outputs.commit }}
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.pick.outputs.sha }}
+            ${{ env.IMAGE }}:main
+          # Links the package to this repo on GitHub.
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.pick.outputs.commit }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+
+      - name: Print the pushed digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          echo "${IMAGE}:${SHA}@${DIGEST}"
+          {
+            echo "### Pushed image"
+            echo
+            echo '```'
+            echo "${IMAGE}:${SHA}@${DIGEST}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

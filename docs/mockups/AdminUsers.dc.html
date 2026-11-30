@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+input,select{font:inherit;color:#F2F3F5}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <div style="display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; flex: none">
+    <sc-if value="{{showTopBack}}" hint-placeholder-val="{{ true }}">
+      <a href="Library.dc.html" aria-label="Back to Library" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+    </sc-if>
+    <sc-if value="{{inDetail}}" hint-placeholder-val="{{ false }}">
+      <button onClick="{{closeDetail}}" aria-label="Back to users" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+    </sc-if>
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.01em">{{heading}}</h1>
+  </div>
+
+  <sc-if value="{{showTabs}}" hint-placeholder-val="{{ true }}">
+    <div role="tablist" aria-label="Admin sections" style="display: flex; margin: 0 16px; border-bottom: 1px solid #2A2D35; flex: none">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding-bottom: 24px">
+
+    <sc-if value="{{showUsers}}" hint-placeholder-val="{{ true }}">
+      <ul style="list-style: none; margin: 4px 0 0; padding: 0">
+        <sc-for list="{{users}}" as="u" hint-placeholder-count="4">
+          <li>
+            <button onClick="{{u.open}}" aria-label="{{u.label}}" style="width: 100%; min-height: 68px; display: flex; align-items: center; gap: 12px; padding: 8px 16px; text-align: left; border-bottom: 1px solid #1E2027">
+              <span style="width: 40px; height: 40px; flex: none; border-radius: 50%; background: #23262E; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px">{{u.initial}}</span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px">
+                <span style="font-size: 15px; font-weight: 600">{{u.name}}</span>
+                <span style="display: flex; gap: 6px; flex-wrap: wrap">
+                  <span style="{{u.roleStyle}}">{{u.roleLabel}}</span>
+                  <span style="{{u.tfStyle}}">{{u.tfLabel}}</span>
+                  <sc-if value="{{u.isDisabled}}" hint-placeholder-val="{{ false }}"><span style="height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 700; display: flex; align-items: center; background: #3A1D19; color: #FF9A8D">Disabled</span></sc-if>
+                </span>
+              </span>
+              <svg class="ic sm" viewBox="0 0 24 24" style="color: #A7ADB8" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </button>
+          </li>
+        </sc-for>
+      </ul>
+    </sc-if>
+
+    <sc-if value="{{inDetail}}" hint-placeholder-val="{{ false }}">
+      <div style="padding: 16px 16px 0; display: flex; flex-direction: column; gap: 6px">
+        <span style="display: flex; gap: 6px; flex-wrap: wrap">
+          <span style="{{d.roleStyle}}">{{d.roleLabel}}</span>
+          <span style="{{d.tfStyle}}">{{d.tfLabel}}</span>
+          <sc-if value="{{d.isDisabled}}" hint-placeholder-val="{{ false }}"><span style="height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 700; display: flex; align-items: center; background: #3A1D19; color: #FF9A8D">Disabled</span></sc-if>
+        </span>
+        <span style="font-size: 12px; color: #A7ADB8">{{d.meta}}</span>
+      </div>
+
+      <h2 style="margin: 24px 16px 4px; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 700">Library access</h2>
+      <sc-if value="{{d.isAdmin}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0 16px; font-size: 13px; line-height: 1.5; color: #A7ADB8">Admins manage every library, so there are no per-library grants to set.</p>
+      </sc-if>
+      <sc-if value="{{d.showGrants}}" hint-placeholder-val="{{ true }}">
+        <p style="margin: 0 16px 8px; font-size: 12px; line-height: 1.5; color: #A7ADB8">Grants are set per library. Library admins can upload to and manage that library.</p>
+        <sc-for list="{{grantRows}}" as="g" hint-placeholder-count="3">
+          <div style="padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+            <span style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 14px; font-weight: 600">{{g.name}}</span><span style="font-size: 12px; color: #A7ADB8">{{g.type}}</span></span>
+            <div role="group" aria-label="{{g.groupLabel}}" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: #1E2027; border-radius: 22px; padding: 3px">
+              <button aria-pressed="{{g.nonePressed}}" onClick="{{g.setNone}}" style="{{g.noneStyle}}">None</button>
+              <button aria-pressed="{{g.lisPressed}}" onClick="{{g.setLis}}" style="{{g.lisStyle}}">Listener</button>
+              <button aria-pressed="{{g.admPressed}}" onClick="{{g.setAdm}}" style="{{g.admStyle}}">Library admin</button>
+            </div>
+          </div>
+        </sc-for>
+      </sc-if>
+
+      <h2 style="margin: 24px 16px 8px; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 700">Account actions</h2>
+      <div style="margin: 0 16px; display: flex; flex-direction: column; gap: 8px">
+        <button onClick="{{resetPw}}" style="height: 48px; border-radius: 24px; background: #23262E; font-size: 14px; font-weight: 700">Reset password</button>
+        <sc-if value="{{d.showReset}}" hint-placeholder-val="{{ false }}">
+          <div style="background: #1E2027; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <label for="reset-link" style="font-size: 13px; font-weight: 600; color: #D4D7DD">One-time reset link</label>
+            <div style="display: flex; gap: 8px">
+              <input id="reset-link" type="text" readonly value="{{d.resetLink}}" style="flex: 1; min-width: 0; height: 44px; border-radius: 6px; border: 1px solid #2A2D35; background: #23262E; padding: 0 10px; font-size: 13px">
+              <button onClick="{{copyReset}}" aria-label="Copy reset link" style="height: 44px; min-width: 76px; padding: 0 14px; border-radius: 22px; background: {{accent}}; color: #1A1206; font-size: 13px; font-weight: 700">{{d.copyLabel}}</button>
+            </div>
+            <span style="font-size: 12px; line-height: 1.5; color: #A7ADB8">{{d.resetNote}}</span>
+          </div>
+        </sc-if>
+        <button onClick="{{revokeSessions}}" style="height: 48px; border-radius: 24px; background: #23262E; font-size: 14px; font-weight: 700">Revoke sessions</button>
+        <sc-if value="{{d.showRevoked}}" hint-placeholder-val="{{ false }}">
+          <p role="status" style="margin: 0; font-size: 12px; line-height: 1.5; color: #7BD88F">{{d.revokedNote}}</p>
+        </sc-if>
+        <button onClick="{{toggleDisabled}}" style="height: 48px; border-radius: 24px; border: 1px solid #FF7A6B; color: #FF9A8D; font-size: 14px; font-weight: 700">{{d.disableLabel}}</button>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showInvites}}" hint-placeholder-val="{{ false }}">
+      <h2 style="margin: 20px 16px 4px; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 700">Pending invites</h2>
+      <sc-if value="{{noInvites}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 4px 16px 0; font-size: 13px; color: #A7ADB8">No pending invites.</p>
+      </sc-if>
+      <sc-for list="{{invites}}" as="v" hint-placeholder-count="2">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px">
+          <span style="width: 40px; height: 40px; flex: none; border-radius: 8px; background: #1E2027; color: {{accent}}; display: flex; align-items: center; justify-content: center"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"></path></svg></span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 14px; font-weight: 600">{{v.summary}}</span>
+            <span style="font-size: 12px; color: #A7ADB8">{{v.expires}}</span>
+          </span>
+          <button onClick="{{v.revoke}}" aria-label="{{v.label}}" style="height: 44px; padding: 0 12px; border-radius: 22px; background: #23262E; color: #FF9A8D; font-size: 13px; font-weight: 700">Revoke</button>
+        </div>
+      </sc-for>
+
+      <h2 style="margin: 28px 16px 4px; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 700">New invite</h2>
+      <p style="margin: 0 16px 8px; font-size: 12px; line-height: 1.5; color: #A7ADB8">Choose a role per library. Whoever opens the link creates their own account.</p>
+      <sc-for list="{{inviteLibs}}" as="l" hint-placeholder-count="3">
+        <div style="padding: 6px 16px; display: flex; flex-direction: column; gap: 6px">
+          <label for="{{l.id}}" style="font-size: 13px; font-weight: 600; color: #D4D7DD; display: flex; gap: 6px"><span>{{l.name}}</span><span style="font-weight: 400; color: #A7ADB8">{{l.typeLabel}}</span></label>
+          <select id="{{l.id}}" onChange="{{l.set}}" style="height: 44px; border-radius: 6px; border: 1px solid #2A2D35; background: #23262E; padding: 0 12px; font-size: 14px">
+            <option value="none" selected="{{l.selNone}}">No access</option>
+            <option value="listener" selected="{{l.selLis}}">Listener</option>
+            <option value="admin" selected="{{l.selAdm}}">Library admin</option>
+          </select>
+        </div>
+      </sc-for>
+
+      <div style="margin: 12px 16px 0; display: flex; flex-direction: column; gap: 6px">
+        <span id="exp-label" style="font-size: 13px; font-weight: 600; color: #D4D7DD">Link expires after</span>
+        <div role="group" aria-labelledby="exp-label" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: #1E2027; border-radius: 22px; padding: 3px">
+          <sc-for list="{{expiries}}" as="x" hint-placeholder-count="3">
+            <button aria-pressed="{{x.pressed}}" onClick="{{x.pick}}" style="{{x.style}}">{{x.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="margin: 16px 16px 0; display: flex; flex-direction: column; gap: 8px">
+        <button onClick="{{createInvite}}" style="height: 48px; border-radius: 24px; background: {{accent}}; color: #1A1206; font-size: 15px; font-weight: 700">Create invite link</button>
+        <sc-if value="{{invError}}" hint-placeholder-val="{{ false }}">
+          <p role="alert" style="margin: 0; font-size: 12px; color: #FF9A8D">Give the invite access to at least one library.</p>
+        </sc-if>
+        <sc-if value="{{hasLink}}" hint-placeholder-val="{{ false }}">
+          <div style="background: #1E2027; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <label for="invite-link" style="font-size: 13px; font-weight: 600; color: #D4D7DD">{{linkLabel}}</label>
+            <div style="display: flex; gap: 8px">
+              <input id="invite-link" type="text" readonly value="{{inviteLink}}" style="flex: 1; min-width: 0; height: 44px; border-radius: 6px; border: 1px solid #2A2D35; background: #23262E; padding: 0 10px; font-size: 13px">
+              <button onClick="{{copyInvite}}" aria-label="Copy invite link" style="height: 44px; min-width: 76px; padding: 0 14px; border-radius: 22px; background: {{accent}}; color: #1A1206; font-size: 13px; font-weight: 700">{{inviteCopyLabel}}</button>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showLibs}}" hint-placeholder-val="{{ false }}">
+      <ul style="list-style: none; margin: 4px 0 0; padding: 0">
+        <sc-for list="{{libRows}}" as="l" hint-placeholder-count="3">
+          <li style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 10px 16px; border-bottom: 1px solid #1E2027">
+            <span style="width: 40px; height: 40px; flex: none; border-radius: 8px; background: #1E2027; color: {{accent}}; display: flex; align-items: center; justify-content: center"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+              <span style="display: flex; align-items: center; gap: 8px"><span style="font-size: 15px; font-weight: 600">{{l.name}}</span><span style="height: 22px; padding: 0 8px; border-radius: 11px; background: #23262E; color: #D4D7DD; font-size: 11px; font-weight: 700; display: flex; align-items: center">{{l.type}}</span></span>
+              <span style="font-size: 12px; color: #A7ADB8; font-family: ui-monospace, monospace">{{l.prefix}}</span>
+            </span>
+            <span style="font-size: 12px; color: #D4D7DD; text-align: right">{{l.members}}</span>
+          </li>
+        </sc-for>
+      </ul>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      tab: 'users',
+      sel: null,
+      grants: {
+        u2: { classics: 'admin', family: 'listener', shows: 'none' },
+        u3: { classics: 'listener', family: 'none', shows: 'none' },
+        u4: { classics: 'none', family: 'listener', shows: 'listener' }
+      },
+      disabled: {},
+      resetFor: null,
+      revokedFor: null,
+      copied: '',
+      invites: [
+        { id: 'i1', grants: { classics: 'listener', family: 'none', shows: 'none' }, expires: 'Expires in 3 days' },
+        { id: 'i2', grants: { classics: 'none', family: 'listener', shows: 'listener' }, expires: 'Expires in 26 days' }
+      ],
+      invGrants: { classics: 'listener', family: 'none', shows: 'none' },
+      invDays: 7,
+      invLink: '',
+      invError: false
+    };
+    this.libs = [
+      { id: 'classics', name: 'Classics', type: 'Audiobooks', prefix: 'books/classics/' },
+      { id: 'family', name: 'Family music', type: 'Music', prefix: 'music/family/' },
+      { id: 'shows', name: 'Shows', type: 'Podcasts', prefix: 'podcasts/' }
+    ];
+    this.users = [
+      { id: 'u1', name: 'Ada Marlow', role: 'admin', tf: true, seen: 'Last seen today' },
+      { id: 'u2', name: 'Ben Okafor', role: 'library admin', tf: true, seen: 'Last seen yesterday' },
+      { id: 'u3', name: 'Cleo Brandt', role: 'listener', tf: false, seen: 'Last seen 4 days ago' },
+      { id: 'u4', name: 'Dev Patel', role: 'listener', tf: true, seen: 'Last seen 2 weeks ago' }
+    ];
+  }
+  copy(text, key) {
+    try { navigator.clipboard.writeText(text); } catch (err) { /* clipboard may be unavailable */ }
+    this.setState({ copied: key });
+  }
+  badge(role, accent) {
+    const base = 'height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 700; display: flex; align-items: center; ';
+    if (role === 'admin') return base + 'background: ' + accent + '; color: #1A1206';
+    if (role === 'library admin') return base + 'background: #2A2D35; color: #F2F3F5';
+    return base + 'background: #23262E; color: #D4D7DD';
+  }
+  roleName(role) {
+    return role === 'admin' ? 'Admin' : (role === 'library admin' ? 'Library admin' : 'Listener');
+  }
+  seg(on, accent) {
+    return 'height: 38px; border-radius: 19px; font-size: 12px; font-weight: 700; ' +
+      (on ? 'background: ' + accent + '; color: #1A1206' : 'color: #D4D7DD');
+  }
+  libLabel(v) {
+    return v === 'admin' ? 'library admin' : v;
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const s = this.state;
+    const libs = this.libs;
+    const users = this.users.map((u) => ({
+      name: u.name,
+      initial: u.name.charAt(0),
+      label: 'Open ' + u.name,
+      roleLabel: this.roleName(u.role),
+      roleStyle: this.badge(u.role, accent),
+      tfLabel: u.tf ? '2FA on' : '2FA off',
+      tfStyle: 'height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 700; display: flex; align-items: center; ' +
+        (u.tf ? 'background: #17301F; color: #7BD88F' : 'background: #3A2A14; color: #F5B041'),
+      isDisabled: !!s.disabled[u.id],
+      open: () => this.setState({ sel: u.id, resetFor: null, revokedFor: null, copied: '' })
+    }));
+    const cur = this.users.find((u) => u.id === s.sel) || null;
+    const isAdmin = !!cur && cur.role === 'admin';
+    const d = cur ? {
+      name: cur.name,
+      roleLabel: this.roleName(cur.role),
+      roleStyle: this.badge(cur.role, accent),
+      tfLabel: cur.tf ? '2FA on' : '2FA off',
+      tfStyle: 'height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 700; display: flex; align-items: center; ' +
+        (cur.tf ? 'background: #17301F; color: #7BD88F' : 'background: #3A2A14; color: #F5B041'),
+      isDisabled: !!s.disabled[cur.id],
+      isAdmin,
+      showGrants: !isAdmin,
+      meta: cur.seen,
+      resetNote: 'The link works once. There is no email, so send it to ' + cur.name + ' yourself.',
+      revokedNote: 'All of ' + cur.name + "'s sessions are revoked. They will have to sign in again.",
+      showReset: s.resetFor === cur.id,
+      resetLink: 'https://sound.example.com/reset/' + cur.id + '-Rk4tW8nQ',
+      copyLabel: s.copied === 'reset' ? 'Copied' : 'Copy',
+      showRevoked: s.revokedFor === cur.id,
+      disableLabel: s.disabled[cur.id] ? 'Enable account' : 'Disable account'
+    } : { name: '', roleLabel: '', roleStyle: '', tfLabel: '', tfStyle: '', isDisabled: false, isAdmin: false, showGrants: false, meta: '', showReset: false, resetNote: '', revokedNote: '', resetLink: '', copyLabel: 'Copy', showRevoked: false, disableLabel: '' };
+    const grantRows = cur && !isAdmin ? libs.map((l) => {
+      const v = (s.grants[cur.id] || {})[l.id] || 'none';
+      const set = (val) => () => {
+        const all = Object.assign({}, this.state.grants);
+        all[cur.id] = Object.assign({}, all[cur.id], { [l.id]: val });
+        this.setState({ grants: all });
+      };
+      return {
+        name: l.name, type: l.type,
+        groupLabel: l.name + ' access for ' + cur.name,
+        nonePressed: v === 'none' ? 'true' : 'false', noneStyle: this.seg(v === 'none', accent), setNone: set('none'),
+        lisPressed: v === 'listener' ? 'true' : 'false', lisStyle: this.seg(v === 'listener', accent), setLis: set('listener'),
+        admPressed: v === 'admin' ? 'true' : 'false', admStyle: this.seg(v === 'admin', accent), setAdm: set('admin')
+      };
+    }) : [];
+    const tabs = [['users', 'Users'], ['invites', 'Invites'], ['libs', 'Libraries']].map(([id, label]) => ({
+      label,
+      selected: s.tab === id ? 'true' : 'false',
+      pick: () => this.setState({ tab: id }),
+      style: 'height: 44px; flex: 1; font-size: 14px; font-weight: 700; border-bottom: 2px solid ' +
+        (s.tab === id ? accent + '; color: #F2F3F5' : 'transparent; color: #A7ADB8')
+    }));
+    const summarise = (g) => {
+      const parts = libs.filter((l) => g[l.id] && g[l.id] !== 'none').map((l) => l.name + ': ' + this.libLabel(g[l.id]));
+      return parts.length ? parts.join(', ') : 'No library access';
+    };
+    const invites = s.invites.map((v) => ({
+      summary: summarise(v.grants),
+      expires: v.expires,
+      label: 'Revoke invite: ' + summarise(v.grants),
+      revoke: () => this.setState({ invites: this.state.invites.filter((x) => x.id !== v.id) })
+    }));
+    const inviteLibs = libs.map((l) => {
+      const v = s.invGrants[l.id];
+      return {
+        id: 'inv-lib-' + l.id, name: l.name, typeLabel: '· ' + l.type,
+        selNone: v === 'none', selLis: v === 'listener', selAdm: v === 'admin',
+        set: (e) => this.setState({ invGrants: Object.assign({}, this.state.invGrants, { [l.id]: e.target.value }), invError: false })
+      };
+    });
+    const expiries = [1, 7, 30].map((n) => ({
+      label: n + (n === 1 ? ' day' : ' days'),
+      pressed: s.invDays === n ? 'true' : 'false',
+      style: this.seg(s.invDays === n, accent),
+      pick: () => this.setState({ invDays: n })
+    }));
+    const count = (id) => this.users.filter((u) => u.role === 'admin' || ((s.grants[u.id] || {})[id] || 'none') !== 'none').length;
+    const libRows = libs.map((l) => {
+      const n = count(l.id);
+      return { name: l.name, type: l.type, prefix: l.prefix, members: n + (n === 1 ? ' member' : ' members') };
+    });
+    return {
+      accent,
+      showTopBack: !cur,
+      inDetail: !!cur,
+      heading: cur ? cur.name : 'Admin',
+      closeDetail: () => this.setState({ sel: null }),
+      showTabs: !cur,
+      tabs,
+      showUsers: !cur && s.tab === 'users',
+      showInvites: !cur && s.tab === 'invites',
+      showLibs: !cur && s.tab === 'libs',
+      users,
+      d,
+      grantRows,
+      resetPw: () => this.setState({ resetFor: s.sel, copied: '' }),
+      copyReset: () => this.copy(d.resetLink, 'reset'),
+      revokeSessions: () => this.setState({ revokedFor: s.sel }),
+      toggleDisabled: () => this.setState({ disabled: Object.assign({}, this.state.disabled, { [s.sel]: !this.state.disabled[s.sel] }) }),
+      invites,
+      noInvites: !invites.length,
+      inviteLibs,
+      expiries,
+      invError: s.invError,
+      hasLink: !!s.invLink,
+      inviteLink: s.invLink,
+      linkLabel: 'Invite link · expires in ' + s.invDays + (s.invDays === 1 ? ' day' : ' days'),
+      inviteCopyLabel: s.copied === 'invite' ? 'Copied' : 'Copy',
+      copyInvite: () => this.copy(s.invLink, 'invite'),
+      createInvite: () => {
+        const g = this.state.invGrants;
+        if (!libs.some((l) => g[l.id] && g[l.id] !== 'none')) { this.setState({ invError: true, invLink: '' }); return; }
+        const n = this.state.invDays;
+        const id = 'i' + (this.state.invites.length + 10);
+        const token = 'Hm' + id + 'Zq7Lp3Vx';
+        this.setState({
+          invError: false, copied: '',
+          invLink: 'https://sound.example.com/invite/' + token,
+          invites: this.state.invites.concat([{ id, grants: Object.assign({}, g), expires: 'Expires in ' + n + (n === 1 ? ' day' : ' days') }])
+        });
+      },
+      libRows
+    };
+  }
+}
+</script>
+</body>
+</html>

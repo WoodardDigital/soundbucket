@@ -1,0 +1,6 @@
+{"progress":[
+ {"targetType":"book","targetId":"b1","positionMs":1200000,"durationMs":58320000,"isFinished":false,"finishedAt":null,
+  "clientUpdatedAt":1766000000000,"serverUpdatedAt":1766000005000},
+ {"targetType":"episode","targetId":"e1","positionMs":14400000,"durationMs":14400000,"isFinished":true,
+  "finishedAt":1766000100000,"clientUpdatedAt":1766000100000,"serverUpdatedAt":1766000102000}
+]}

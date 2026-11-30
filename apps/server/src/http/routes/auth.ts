@@ -1,0 +1,251 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { requireUser } from "../../auth/authorize.js";
+import { DecryptError } from "../../auth/crypto.js";
+import {
+  hashPassword,
+  needsRehash,
+  validatePassword,
+  verifyDummy,
+  verifyPassword,
+} from "../../auth/password.js";
+import { loginPairKey } from "../../auth/rate-limit.js";
+import { normalizeUsername } from "../../auth/users.js";
+import type { User } from "../../db/schema.js";
+import { clientIp } from "../client-ip.js";
+import { GENERIC_LOGIN_ERROR, type HttpContext } from "../context.js";
+import { HttpError, parse } from "../errors.js";
+import type { HttpApp } from "../session.js";
+
+const clientField = z.enum(["web", "device"]).default("web");
+const deviceName = z.string().trim().min(1).max(100).optional();
+const password = z.string().min(1).max(1024);
+
+const loginBody = z.object({
+  username: z.string().min(1).max(64),
+  password,
+  client: clientField,
+  deviceName,
+});
+
+const mfaBody = z
+  .object({
+    challenge: z.string().min(1).max(256),
+    code: z.string().min(1).max(32).optional(),
+    recoveryCode: z.string().min(1).max(64).optional(),
+  })
+  .refine((b) => (b.code === undefined) !== (b.recoveryCode === undefined), {
+    message: "provide exactly one of code or recoveryCode",
+  });
+
+const setupBody = z.object({
+  token: z.string().min(1).max(256),
+  username: z.string().min(1).max(64),
+  password,
+  displayName: z.string().trim().max(100).optional(),
+  client: clientField,
+  deviceName,
+});
+
+const invalidCredentials = () =>
+  new HttpError(401, GENERIC_LOGIN_ERROR.code, GENERIC_LOGIN_ERROR.message);
+
+export function authRoutes(app: HttpApp, h: HttpContext): void {
+  const { svc, deps } = h;
+  const pub = { config: { public: true } };
+
+  /** Log a TOTP decryption failure clearly and carry on as a failed check. */
+  const decryptFailed = (userId: string, err: DecryptError) => {
+    h.logger.error(
+      { userId, err: err.message },
+      "TOTP secret cannot be decrypted — SB_SECRET_KEY differs from the one used when it was enrolled",
+    );
+  };
+
+  // --- first run -------------------------------------------------------------------------------
+
+  app.post("/api/setup", pub, async (req, reply) => {
+    h.publicLimit(req);
+    const body = parse(setupBody, req.body);
+    if (!svc.setup.isNeeded()) {
+      throw new HttpError(409, "setup_complete", "setup is already complete");
+    }
+    // Cheap constant-time token check first, so a wrong token never costs an argon2 hash.
+    if (!svc.setup.verifyToken(body.token)) {
+      throw new HttpError(403, "invalid_setup_token", "invalid setup token");
+    }
+    const bad = validatePassword(body.password, normalizeUsername(body.username));
+    if (bad) throw new HttpError(400, "invalid_password", bad);
+    const passwordHash = await hashPassword(body.password);
+    const user = svc.setup.complete({
+      token: body.token,
+      username: body.username,
+      passwordHash,
+      displayName: body.displayName,
+    });
+    h.audit(req, { action: "setup", actorUserId: user.id, targetUserId: user.id });
+    const { body: out } = h.startSession(req, reply, user, {
+      kind: body.client,
+      deviceName: body.deviceName,
+    });
+    return reply.code(201).send(out);
+  });
+
+  // --- login -----------------------------------------------------------------------------------
+
+  app.post("/api/auth/login", pub, async (req, reply) => {
+    const body = parse(loginBody, req.body);
+    const ip = clientIp(req);
+    const pairKey = loginPairKey(ip, body.username);
+    const { loginPair, loginIp } = svc.rateLimiters;
+
+    // check() before touching credentials. Then reserve the attempt as a failure BEFORE the async
+    // argon2 verification (check + hit run without an await in between), so a burst of parallel
+    // guesses cannot all pass check(); a correct password gives the reservation back.
+    const pair = loginPair.check(pairKey);
+    const perIp = loginIp.check(ip);
+    if (!pair.allowed || !perIp.allowed) {
+      deps.metrics.authLogins.inc({ outcome: "rate_limited" });
+      const scope = !pair.allowed ? "login_pair" : "login_ip";
+      h.refuse(req, scope, Math.max(pair.retryAfterSec, perIp.retryAfterSec));
+    }
+    loginPair.hit(pairKey);
+    loginIp.hit(ip);
+
+    const user = svc.users.findByUsername(body.username);
+    const usable = user !== undefined && user.disabledAt === null;
+    // Unknown and disabled users cost the same argon2 verification as a real one.
+    const ok = usable
+      ? await verifyPassword(body.password, user.passwordHash)
+      : await verifyDummy(body.password);
+    if (!usable || !ok) {
+      deps.metrics.authLogins.inc({ outcome: "invalid_credentials" });
+      h.audit(req, {
+        action: "login.fail",
+        actorUserId: null,
+        targetUserId: user?.id ?? null,
+        details: {
+          username: body.username.slice(0, 64),
+          reason: !user ? "unknown_user" : user.disabledAt !== null ? "disabled" : "bad_password",
+        },
+      });
+      throw invalidCredentials();
+    }
+    loginPair.reset(pairKey);
+    loginIp.release(ip);
+    if (needsRehash(user.passwordHash)) {
+      svc.users.rehashPassword(user.id, await hashPassword(body.password));
+    }
+
+    if (user.totpEnabledAt !== null) {
+      const { token } = svc.challenges.create({
+        userId: user.id,
+        kind: body.client,
+        deviceName: body.deviceName,
+      });
+      deps.metrics.authLogins.inc({ outcome: "mfa_required" });
+      return { mfaRequired: true, challenge: token };
+    }
+    return finishLogin(req, reply, user, body.client, body.deviceName);
+  });
+
+  function finishLogin(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    user: User,
+    kind: "web" | "device",
+    name: string | undefined | null,
+  ) {
+    const { body } = h.startSession(req, reply, user, { kind, deviceName: name });
+    deps.metrics.authLogins.inc({ outcome: "ok" });
+    h.audit(req, {
+      action: "login.ok",
+      actorUserId: user.id,
+      targetUserId: user.id,
+      details: { kind },
+    });
+    return body;
+  }
+
+  app.post("/api/auth/login/mfa", pub, async (req, reply) => {
+    const body = parse(mfaBody, req.body);
+    const ip = clientIp(req);
+    const { loginIp } = svc.rateLimiters;
+    const perIp = loginIp.check(ip);
+    if (!perIp.allowed) {
+      deps.metrics.authLogins.inc({ outcome: "rate_limited" });
+      h.refuse(req, "login_ip", perIp.retryAfterSec);
+    }
+
+    const attempt = svc.challenges.beginAttempt(body.challenge);
+    if (!attempt.ok) {
+      loginIp.hit(ip);
+      deps.metrics.authLogins.inc({ outcome: "mfa_failed" });
+      throw new HttpError(401, "invalid_challenge", "login challenge is invalid or has expired");
+    }
+    const { challenge } = attempt;
+    const user = svc.users.getById(challenge.userId);
+    if (!user || user.disabledAt !== null) {
+      svc.challenges.complete(challenge.id);
+      loginIp.hit(ip);
+      deps.metrics.authLogins.inc({ outcome: "mfa_failed" });
+      throw new HttpError(401, "invalid_challenge", "login challenge is invalid or has expired");
+    }
+
+    let verified = false;
+    const viaRecovery = body.recoveryCode !== undefined;
+    // Per-account wrong-code limit applies to TOTP codes only; recovery codes stay per-IP.
+    const totpGuard = viaRecovery ? undefined : h.totpAccount(req, user.id);
+    try {
+      verified = viaRecovery
+        ? svc.mfa.consumeRecoveryCode(user.id, body.recoveryCode ?? "")
+        : svc.mfa.verifyCode(user.id, body.code ?? "");
+    } catch (err) {
+      if (!(err instanceof DecryptError)) throw err;
+      decryptFailed(user.id, err);
+    }
+    if (!verified) {
+      totpGuard?.fail();
+      loginIp.hit(ip);
+      deps.metrics.authLogins.inc({ outcome: "mfa_failed" });
+      h.audit(req, {
+        action: "mfa.fail",
+        actorUserId: null,
+        targetUserId: user.id,
+        details: { method: viaRecovery ? "recovery" : "totp", attemptsLeft: attempt.attemptsLeft },
+      });
+      throw new HttpError(401, "invalid_code", "invalid code", {});
+    }
+
+    svc.challenges.complete(challenge.id);
+    h.audit(req, {
+      action: "mfa.ok",
+      actorUserId: user.id,
+      targetUserId: user.id,
+      details: { method: viaRecovery ? "recovery" : "totp" },
+    });
+    if (viaRecovery) {
+      h.audit(req, {
+        action: "recovery.use",
+        actorUserId: user.id,
+        targetUserId: user.id,
+        details: { remaining: svc.mfa.remainingRecoveryCodes(user.id) },
+      });
+    }
+    return finishLogin(req, reply, user, challenge.kind, challenge.deviceName);
+  });
+
+  // --- logout ----------------------------------------------------------------------------------
+
+  app.post("/api/auth/logout", async (req, reply) => {
+    const auth = requireUser(req);
+    svc.sessions.revoke(auth.session.id);
+    h.audit(req, {
+      action: "logout",
+      targetUserId: auth.user.id,
+      details: { sessionId: auth.session.id },
+    });
+    h.clearCookie(reply);
+    return { ok: true };
+  });
+}

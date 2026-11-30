@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Re-scans the commit just made (a post-commit hook cannot stop a commit, so
+# this is the second look: e.g. a commit made with --no-verify). Warns only.
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+command -v gitleaks >/dev/null 2>&1 || { echo "secret scan: gitleaks not installed; commit not scanned" >&2; exit 0; }
+if ! gitleaks git --log-opts="-1 HEAD" "${cfg[@]}" --redact --no-banner --verbose "$root" >&2; then
+  cat >&2 <<'MSG'
+
+!!! secret scan: the commit you just made looks like it contains a secret (above, redacted).
+!!! It is only local so far. Fix it before pushing: remove the value and
+!!! `git commit --amend`, then rotate the credential if it ever left this machine.
+MSG
+fi
+exit 0

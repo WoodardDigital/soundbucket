@@ -1,0 +1,9 @@
+{"items":[
+ {"id":"b1","libraryId":"lib-books","kind":"book","title":"Project Hail Mary","subtitle":null,
+  "authors":[{"id":"p1","name":"Andy Weir"}],"narrators":[],"series":[],"durationMs":58320000,
+  "coverHash":"abc123","addedAt":1760000000000,"progress":null},
+ {"id":"b2","libraryId":"lib-books","kind":"book","title":"Dune","subtitle":"Book One","authors":[],"narrators":[],
+  "series":[{"id":"s1","name":"Dune Chronicles","sequence":"1"}],"durationMs":75600000,"coverHash":null,
+  "addedAt":1765000000000,
+  "progress":{"positionMs":75600000,"durationMs":75600000,"isFinished":true,"updatedAt":1766000000000}}
+],"total":2}

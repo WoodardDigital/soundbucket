@@ -1,0 +1,4 @@
+# Overlay for apps/web/e2e/run.mjs. The smoke test runs with the default SB_REQUIRE_TOTP (admins), so
+# it enrols the first admin in two-factor like a real first run. Nothing to override at present.
+services:
+  soundbucket: {}

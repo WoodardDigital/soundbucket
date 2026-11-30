@@ -1,0 +1,27 @@
+# Requires the Prometheus operator CRDs. Apply with: kubectl apply -n soundbucket -f servicemonitor.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: soundbucket
+  namespace: soundbucket
+  labels:
+    app.kubernetes.io/name: soundbucket
+    # Add the label your Prometheus selects on (e.g. release: kube-prometheus-stack).
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: soundbucket
+  namespaceSelector:
+    matchNames:
+      - soundbucket
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      # If SB_METRICS_TOKEN is set, give Prometheus the token from a Secret:
+      # authorization:
+      #   type: Bearer
+      #   credentials:
+      #     name: soundbucket-metrics-token
+      #     key: token

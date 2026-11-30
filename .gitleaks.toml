@@ -1,0 +1,67 @@
+# gitleaks configuration for SoundBucket. Used by the git hooks in .githooks/
+# (pre-commit, post-commit, pre-push) and by .github/workflows/secret-scan.yml,
+# which scans the whole history on every push. Locally:
+#   gitleaks git --config .gitleaks.toml --redact .
+# Keep each allowlist narrow (a path plus a pattern) so a real credential next
+# to a known placeholder still fails.
+title = "SoundBucket gitleaks"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test placeholder keys: values that literally say sentinel/fake/test, only under test folders"
+regexTarget = "line"
+regexes = [
+  '''(?i)["'](sentinel|fake|test|dummy|example)[-_a-z0-9]*["']''',
+]
+paths = [
+  '''(^|/)test/''',
+  '''(^|/)src/test/''',
+  '''\.test\.ts$''',
+]
+
+[[allowlists]]
+description = "Documented placeholders in example and dev files (REPLACE_ME..., the dev compose test key)"
+regexTarget = "line"
+regexes = [
+  '''["']?REPLACE_ME[A-Z0-9_]*["']?''',
+  '''insecure-test-key-do-not-use-in-prod''',
+]
+
+# Extra rules for this project's own credentials (gitleaks' defaults already
+# cover AWS/GCP/GitHub/Anthropic/private keys and generic api_key= patterns).
+[[rules]]
+id = "soundbucket-secret-key"
+description = "SB_SECRET_KEY or another SB_* secret with a literal value"
+regex = '''(?i)\bSB_[A-Z0-9_]*(SECRET|PASSWORD|TOKEN|API_KEY|ACCESS_KEY)[A-Z0-9_]*[ \t]*[=:][ \t]*["']?([A-Za-z0-9+/=_\-]{16,})'''
+secretGroup = 2
+keywords = ["sb_"]
+
+[[rules]]
+id = "google-service-account-key"
+description = "Google service-account JSON private key"
+regex = '''"private_key"\s*:\s*"-----BEGIN (RSA )?PRIVATE KEY-----'''
+keywords = ["private_key"]
+
+[[rules]]
+id = "s3-style-credentials"
+description = "Object storage keys in env form (S3, MinIO)"
+regex = '''(?i)\b[A-Z0-9_]*(ACCESS_KEY(_ID)?|SECRET(_ACCESS)?_KEY)[ \t]*[=:][ \t]*["']?([A-Za-z0-9+/]{20,})'''
+secretGroup = 4
+keywords = ["access_key", "secret_key", "secret_access_key"]
+
+[[rules]]
+id = "anthropic-key-any-length"
+description = "Anthropic API, admin or OAuth key (the built-in rule wants an exact length)"
+regex = '''\bsk-ant-(api|admin|oat|sid)[0-9]{2}-[A-Za-z0-9_\-]{20,}'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "password-literal"
+description = "A password or passphrase assigned a literal value (not in tests)"
+regex = '''(?i)\b(password|passwd|passphrase|pwd)["']?[ \t]*[=:][ \t]*["']([^"'\s$<{]{10,})["']'''
+secretGroup = 2
+keywords = ["pass", "pwd"]
+[rules.allowlist]
+paths = ['''(^|/)test/''', '''\.test\.ts$''', '''(^|/)e2e/''', '''\.spec\.ts$''']

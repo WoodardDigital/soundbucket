@@ -1,0 +1,13 @@
+{"id":"b1","libraryId":"lib-books","kind":"book","title":"Project Hail Mary","subtitle":null,
+ "authors":[{"id":"p1","name":"Andy Weir"}],"narrators":[{"id":"p2","name":"Ray Porter"}],"series":[],
+ "durationMs":58320000,"coverHash":"abc123","addedAt":1760000000000,
+ "progress":{"positionMs":1200000,"durationMs":58320000,"isFinished":false,"updatedAt":1766000000000},
+ "description":"A lone astronaut must save the earth.","publishYear":2021,"language":"en","isbn":null,"asin":"B08G9PRS1K",
+ "files":[
+  {"id":"f1","idx":0,"offsetMs":0,"durationMs":29160000,"size":233280000,"mime":"audio/mp4","codec":"aac","bitrate":64000,
+   "downloadPath":"/api/items/b1/files/f1/download"},
+  {"id":"f2","idx":1,"offsetMs":29160000,"durationMs":29160000,"size":233280000,"mime":null,"codec":null,"bitrate":null,
+   "downloadPath":"/api/items/b1/files/f2/download"}],
+ "chapters":[{"idx":0,"startMs":0,"endMs":600000,"title":"Chapter 1"},{"idx":1,"startMs":600000,"endMs":1500000,"title":"Chapter 2"}],
+ "bookmarks":[{"id":"bm1","itemId":"b1","positionMs":900000,"note":"great line","createdAt":1765500000000,"updatedAt":1765500000000}],
+ "canDownload":true,"somethingNew":{"x":1}}

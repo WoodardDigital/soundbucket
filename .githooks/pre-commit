@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Refuses a commit whose staged changes contain something that looks like a
+# secret (gitleaks, rules in .gitleaks.toml). Findings are printed redacted.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+need_gitleaks
+if ! gitleaks git --pre-commit --staged "${cfg[@]}" --redact --no-banner --verbose "$root"; then
+  cat >&2 <<'MSG'
+
+secret scan: the staged changes look like they contain a secret (above, redacted).
+Remove it, keep it in .env or a password manager instead, and stage again. If it is a
+known placeholder, add a narrow allowlist to .gitleaks.toml.
+MSG
+  exit 1
+fi
+if ! "$(dirname "$0")/private-terms.sh" --staged; then
+  echo "Replace the private detail with a neutral example (sb.example.com, my-bucket, 10.0.0.5) and stage again." >&2
+  exit 1
+fi

@@ -1,0 +1,31 @@
+{
+  "name": "soundbucket",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "test:integration": "npm run test:integration --workspaces --if-present",
+    "test:slow": "npm run test:slow --workspaces --if-present",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "pretypecheck": "npm run build -w @soundbucket/api",
+    "pretest": "npm run build -w @soundbucket/api",
+    "pretest:integration": "npm run build -w @soundbucket/api",
+    "testbed": "node testbed/run.mjs",
+    "testbed:up": "node testbed/run.mjs up",
+    "testbed:down": "node testbed/run.mjs down",
+    "testbed:test": "node testbed/run.mjs test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6"
+  }
+}

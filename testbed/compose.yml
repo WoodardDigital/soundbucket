@@ -1,0 +1,207 @@
+# SoundBucket local test bed: MinIO, a TLS front (Caddy), fake upstream services and SoundBucket built
+# from this checkout with every feature on. Driven by testbed/run.mjs, which writes testbed/.state/testbed.env
+# (ports, host, Lidarr library id) and passes it with --env-file. Do not run this file by hand without it.
+#
+# Addressing: SB_PUBLIC_URL and the media endpoint (SB_S3_ENDPOINT) are both https on TESTBED_HOST (the
+# machine's LAN address by default), served by Caddy with its internal CA. Presigned stream URLs therefore
+# work from the host, from a phone on the LAN and from the Android emulator, and SoundBucket itself
+# reaches the media endpoint through the published port (it trusts the Caddy root via NODE_EXTRA_CA_CERTS).
+# Backups, the fakes and the seeder's MinIO access use the plain internal endpoint http://minio:9000.
+name: ${TESTBED_PROJECT:-sbtestbed}
+
+services:
+  minio:
+    image: docker.io/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      # Host-only: MinIO root credentials are the well-known defaults. Phones reach media through Caddy.
+      - "127.0.0.1:${TESTBED_MINIO_PORT:-9300}:9000"
+      - "127.0.0.1:${TESTBED_CONSOLE_PORT:-9301}:9001"
+    volumes:
+      - minio-data:/data
+
+  # The Chainguard mc image has no shell: MC_HOST_<alias> and on-failure restarts stand in for a wait loop.
+  create-buckets:
+    image: docker.io/chainguard/minio-client:latest
+    depends_on:
+      - minio
+    restart: on-failure
+    environment:
+      MC_HOST_local: http://minioadmin:minioadmin@minio:9000
+    command: ["mb", "--ignore-existing", "local/soundbucket-media", "local/soundbucket-backups"]
+
+  caddy:
+    image: docker.io/library/caddy:2.10.2-alpine
+    environment:
+      TESTBED_HOST: ${TESTBED_HOST}
+      TESTBED_TLS_PORT: ${TESTBED_TLS_PORT:-8443}
+      TESTBED_S3_TLS_PORT: ${TESTBED_S3_TLS_PORT:-9443}
+    ports:
+      - "${TESTBED_TLS_PORT:-8443}:${TESTBED_TLS_PORT:-8443}"
+      - "${TESTBED_S3_TLS_PORT:-9443}:${TESTBED_S3_TLS_PORT:-9443}"
+    networks:
+      default:
+        aliases:
+          # MusicBrainz / Cover Art Archive URLs must be https: Caddy fronts the fakes under this name.
+          - fakes.testbed
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - ca:/ca
+    # Healthy once the internal CA exists; the check also publishes the root (world-readable) on the
+    # `ca` volume, because Caddy keeps its own data directory private and SoundBucket runs as `node`.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -f /data/caddy/pki/authorities/local/root.crt && cp /data/caddy/pki/authorities/local/root.crt /ca/root.crt && chmod 644 /ca/root.crt",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  fakes:
+    image: soundbucket-fakes:testbed
+    build:
+      context: ..
+      dockerfile: testbed/fakes/Dockerfile
+    environment:
+      FAKES_S3_ENDPOINT: http://minio:9000
+      FAKES_S3_BUCKET: soundbucket-media
+      FAKES_S3_ACCESS_KEY_ID: minioadmin
+      FAKES_S3_SECRET_ACCESS_KEY: minioadmin
+      FAKES_LIDARR_LIBRARY_PREFIX: Music/
+      FAKES_S3_REGION: us-east-1
+      FAKES_PUBLIC_BASE: http://fakes:9100
+      FAKES_SB_URL: http://soundbucket:8080
+      FAKES_LIDARR_WEBHOOK_PASSWORD: ${TESTBED_FAKES_LIDARR_WEBHOOK_PASSWORD:?run through testbed/run.mjs}
+      FAKES_LIDARR_API_KEY: ${TESTBED_FAKES_LIDARR_API_KEY:?run through testbed/run.mjs}
+      FAKES_LIDARR_AUTO_COMPLETE_SECONDS: "3"
+      # Fake Google: server-to-server URLs through Caddy's fakes.testbed site; the browser-facing consent
+      # page through the main site's /google/ route. TESTBED_GOOGLE_AUTO_CONSENT=0 shows the consent page.
+      FAKES_STATE_DIR: /state
+      FAKES_PUBLIC_GOOGLE_BASE: https://fakes.testbed/google
+      FAKES_GOOGLE_CLIENT_ID: testbed-client-id.apps.googleusercontent.com
+      FAKES_GOOGLE_CLIENT_SECRET: ${TESTBED_GOOGLE_CLIENT_SECRET:?run through testbed/run.mjs}
+      FAKES_GOOGLE_AUTO_CONSENT: ${TESTBED_GOOGLE_AUTO_CONSENT:-1}
+    volumes:
+      # The generated (test-only) service-account key lives here; `down` removes it.
+      - fakes-state:/state
+    ports:
+      # Host-only: the control API is unauthenticated (it can reset the bed and hand out the fake SA key).
+      - "127.0.0.1:${TESTBED_FAKES_PORT:-9100}:9100"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:9100/__health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  soundbucket:
+    image: soundbucket:testbed
+    build:
+      context: ..
+    stop_grace_period: 30s
+    depends_on:
+      create-buckets:
+        condition: service_completed_successfully
+      caddy:
+        condition: service_healthy
+      fakes:
+        condition: service_started
+    environment:
+      # Storage: media through the TLS front (presigned URLs must work on devices), backups internal.
+      SB_S3_ENDPOINT: https://${TESTBED_HOST}:${TESTBED_S3_TLS_PORT:-9443}
+      SB_S3_BUCKET: soundbucket-media
+      SB_S3_ACCESS_KEY_ID: minioadmin
+      SB_S3_SECRET_ACCESS_KEY: minioadmin
+      SB_S3_FORCE_PATH_STYLE: "true"
+      NODE_EXTRA_CA_CERTS: /ca/root.crt
+      SB_BACKUP_S3_BUCKET: soundbucket-backups
+      SB_BACKUP_S3_ENDPOINT: http://minio:9000
+      SB_BACKUP_S3_ACCESS_KEY_ID: minioadmin
+      SB_BACKUP_S3_SECRET_ACCESS_KEY: minioadmin
+      SB_BACKUP_S3_FORCE_PATH_STYLE: "true"
+      # Random per bed (testbed/.state/settings.json).
+      SB_SECRET_KEY: ${TESTBED_SECRET_KEY:?run through testbed/run.mjs}
+      SB_PUBLIC_URL: https://${TESTBED_HOST}:${TESTBED_TLS_PORT:-8443}
+      SB_LOG_PRETTY: "false"
+      SB_LOG_LEVEL: info
+      SB_REQUIRE_TOTP: none
+      SB_METRICS_TOKEN: ${TESTBED_METRICS_TOKEN:?run through testbed/run.mjs}
+      # Requests come through Caddy (and the test runner on the host); trust the private ranges.
+      SB_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # Features.
+      SB_UPLOADS_ENABLED: "true"
+      SB_UPLOAD_CHUNK_BYTES: "5242880"
+      SB_USER_LIBRARY_PREFIX: users/
+      SB_PODCASTS_ENABLED: "true"
+      SB_PODCAST_SEARCH_ENABLED: "true"
+      SB_PODCAST_SEARCH_URL: http://fakes:9100/itunes/search
+      SB_PODCAST_ALLOW_HOSTS: fakes:9100
+      SB_PODCAST_POLL_CRON: "*/30 * * * * *"
+      SB_PODCAST_POLL_MINUTES: "15"
+      SB_MUSICBRAINZ_ENABLED: "true"
+      SB_MUSICBRAINZ_CONTACT: testbed@example.invalid
+      SB_MUSICBRAINZ_URL: https://fakes.testbed/musicbrainz/ws/2
+      SB_COVERART_URL: https://fakes.testbed/coverart
+      SB_MUSICBRAINZ_CRON: "* * * * *"
+      SB_AUDNEXUS_ENABLED: "true"
+      SB_AUDNEXUS_URL: http://fakes:9100/audnexus
+      SB_MCP: "on"
+      SB_MCP_ADMIN: "on"
+      SB_LIDARR_URL: ${TESTBED_LIDARR_URL:-}
+      SB_LIDARR_API_KEY: ${TESTBED_LIDARR_API_KEY:-}
+      SB_LIDARR_LIBRARY_ID: ${TESTBED_LIDARR_LIBRARY_ID:-}
+      SB_LIDARR_ROOT_FOLDER: ${TESTBED_LIDARR_ROOT_FOLDER:-}
+      SB_LIDARR_WEBHOOK_PASSWORD: ${TESTBED_LIDARR_WEBHOOK_PASSWORD:-}
+      SB_LIDARR_POLL_SECONDS: "10"
+      SB_LIDARR_REQUESTS_PER_DAY: "50"
+      SB_ANDROID_CERT_SHA256: ${TESTBED_ANDROID_CERT_SHA256:-}
+      # Google Drive like production (Google sign-in with the full scope, service account, own client),
+      # against the fake Google. The SB_GOOGLE_* overrides are test-bed only.
+      SB_DRIVE_ENABLED: "true"
+      SB_DRIVE_MODES: server,byo,service_account
+      SB_DRIVE_CLIENT_ID: testbed-client-id.apps.googleusercontent.com
+      SB_DRIVE_CLIENT_SECRET: ${TESTBED_GOOGLE_CLIENT_SECRET:?run through testbed/run.mjs}
+      SB_DRIVE_APP_SCOPE: full
+      SB_DRIVE_BROAD_SCOPE_ACK: "true"
+      SB_DRIVE_POLL_SECONDS: "60"
+      SB_GOOGLE_AUTH_URL: https://${TESTBED_HOST}:${TESTBED_TLS_PORT:-8443}/google/o/oauth2/v2/auth
+      SB_GOOGLE_TOKEN_URL: https://fakes.testbed/google/token
+      SB_GOOGLE_REVOKE_URL: https://fakes.testbed/google/revoke
+      SB_GOOGLE_DRIVE_API_URL: https://fakes.testbed/google/drive/v3
+      SB_GOOGLE_DRIVE_UPLOAD_URL: https://fakes.testbed/google/upload/drive/v3
+      SB_GOOGLE_ALLOW_PRIVATE: "true"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 3s
+      timeout: 5s
+      start_period: 20s
+      retries: 40
+    ports:
+      - "${TESTBED_BIND:-0.0.0.0}:${TESTBED_PORT:-8080}:8080"
+    volumes:
+      - sb-data:/data
+      - ca:/ca:ro
+
+volumes:
+  ca:
+  fakes-state:
+  minio-data:
+  caddy-data:
+  sb-data:

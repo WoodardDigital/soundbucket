@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: soundbucket-config
+  labels:
+    app.kubernetes.io/name: soundbucket
+data:
+  SB_DATA_DIR: /data
+  SB_PORT: "8080"
+  SB_LOG_LEVEL: info
+  # Public https origin of this server (edit). REQUIRED: the server refuses to start without it.
+  SB_PUBLIC_URL: https://soundbucket.example.com
+  # Auth (SB_SECRET_KEY lives in the Secret). SB_COOKIE_SECURE defaults to true because the URL is https.
+  SB_REQUIRE_TOTP: admins
+  SB_SESSION_IDLE_DAYS: "30"
+  SB_SESSION_MAX_DAYS: "90"
+  SB_INVITE_DEFAULT_HOURS: "72"
+  SB_AUDIT_RETENTION_DAYS: "180"
+  # Media bucket (edit). Credentials live in the Secret.
+  SB_S3_ENDPOINT: https://us-east-1.objects.example.com
+  SB_S3_REGION: us-east-1
+  SB_S3_BUCKET: soundbucket-media
+  SB_S3_FORCE_PATH_STYLE: "false"
+  SB_S3_READ_ONLY: "false"
+  # Backups go to a separate bucket on the same endpoint/credentials (recommended).
+  SB_BACKUP_TARGET: s3
+  SB_BACKUP_S3_BUCKET: soundbucket-backups
+  # Backups on another endpoint/account (e.g. when the media key is read-only): also set
+  # SB_BACKUP_S3_ACCESS_KEY_ID and SB_BACKUP_S3_SECRET_ACCESS_KEY in the Secret.
+  # SB_BACKUP_S3_ENDPOINT: https://us-east-2.objects.example.com
+  # SB_BACKUP_S3_FORCE_PATH_STYLE: "true"
+  # SB_BACKUP_S3_PREFIX: soundbucket/backups/
+  # A fresh PVC (lost node/volume) is restored from the newest verified backup in the bucket.
+  SB_AUTO_RESTORE: "true"
+  # Behind an ingress controller or cloudflared: trust it (pod/cluster CIDR or its address) and
+  # read the real client IP from its header. Both must be set; the header is ignored from other peers.
+  # SB_TRUSTED_PROXIES: "10.42.0.0/16"
+  # SB_CLIENT_IP_HEADER: cf-connecting-ip
+  # Behind Cloudflare -> Traefik use x-forwarded-for instead (second-to-last entry, or the only one).
+  # Uploads, quotas and user libraries (phase 5). Needs a writable bucket key (SB_S3_READ_ONLY=false).
+  # The ingress must allow one chunk as a request body and should not buffer it: see docs/KUBERNETES.md.
+  SB_UPLOADS_ENABLED: "true"
+  SB_UPLOAD_CHUNK_BYTES: "52428800"
+  SB_UPLOAD_MAX_FILE_BYTES: "4294967296"
+  SB_UPLOAD_SESSION_TTL_HOURS: "48"
+  # Leave unset to keep users from creating libraries.
+  # SB_USER_LIBRARY_PREFIX: users/
+  # Google Drive libraries (phase 6). Off by default. Needs a public https SB_PUBLIC_URL for OAuth; register
+  # <SB_PUBLIC_URL>/api/drive/oauth/callback in Google Cloud. See docs/KUBERNETES.md "Google Drive".
+  SB_DRIVE_ENABLED: "false"
+  # SB_DRIVE_MODES: "byo,service_account"        # add "server" for the deployment's own app (needs the Secret keys)
+  # SB_DRIVE_APP_SCOPE: "file"                   # mode C scope: file | readonly | full (the last two need the ACK)
+  # SB_DRIVE_BROAD_SCOPE_ACK: "false"
+  # SB_DRIVE_MAX_LIBRARIES_PER_USER: "3"
+  # SB_DRIVE_READ_ONLY: "false"                  # refuses Drive writes; unrelated to SB_S3_READ_ONLY
+  # SB_DRIVE_ALLOW_SHARED_UPLOADS: "false"       # owners may grant can_upload (spends the OWNER's Google quota)
+  # SB_DRIVE_CACHE_BYTES: "2147483648"           # block cache on the data volume (0 turns it off)
+  # SB_DRIVE_POLL_SECONDS: "300"
+  # SB_DRIVE_FULL_SCAN_CRON: "0 4 * * 0"
+  # SB_DRIVE_MAX_FILES: "50000"                  # a full run above this many audio/image files fails
+  # SB_DRIVE_MAX_STREAMS_PER_USER: "6"           # playback limits; per library "4", global "16"
+  # SB_DRIVE_RPS_PER_CREDENTIAL: "8"             # Google calls per second per credential
+  # Lidarr album requests and pickup (phase 7). Off unless SB_LIDARR_URL is set; the API key and webhook
+  # password go in the Secret. Needs the Tailscale egress Service: see docs/KUBERNETES.md "Lidarr (phase 7)".
+  # SB_LIDARR_URL: "http://lidarr-ts.soundbucket.svc.cluster.local:8686"
+  # SB_LIDARR_LIBRARY_ID: "REPLACE_ME"           # the music library Lidarr feeds
+  # SB_LIDARR_ROOT_FOLDER: "/music"              # exactly Lidarr's root folder
+  # SB_LIDARR_LIBRARY_SUBFOLDER: "Lidarr"         # where that root sits in the library (unset: the library root)
+  # SB_LIDARR_QUALITY_PROFILE: "Any"             # default: Lidarr's first profile
+  # SB_LIDARR_METADATA_PROFILE: "Standard"
+  # SB_LIDARR_REQUESTS_PER_DAY: "10"
+  # SB_LIDARR_MAX_OPEN: "25"
+  # SB_LIDARR_STALE_DAYS: "14"
+  # SB_LIDARR_RESCAN_MINUTES: "2,5,15"          # rescan an imported album after its upload (off: none)

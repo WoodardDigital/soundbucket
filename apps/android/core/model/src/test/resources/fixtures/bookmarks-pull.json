@@ -1,0 +1,6 @@
+{"bookmarks":[
+ {"id":"bm1","itemId":"b1","positionMs":900000,"note":"great line","createdAt":1765500000000,"updatedAt":1766000000000,
+  "deletedAt":null,"serverUpdatedAt":1766000003000},
+ {"id":"bm2","itemId":"b1","positionMs":30000,"note":"","createdAt":1765500000000,"updatedAt":1766100000000,
+  "deletedAt":1766100000000,"serverUpdatedAt":1766100002000}
+]}

@@ -1,0 +1,11 @@
+{"id":"u1","username":"alice","displayName":"Alice","isAdmin":false,"totpEnabled":true,"mfaSetupRequired":false,
+ "preferences":{"musicView":"songs"},
+ "libraries":[
+  {"id":"lib-books","name":"Books","kind":"book","role":"listener","canDownload":true,"canUpload":false,"owned":false,
+   "storageType":"s3","private":false,"sharedBy":null},
+  {"id":"lib-drive","name":"My Drive music","kind":"music","role":"library_admin","canDownload":true,"canUpload":true,
+   "owned":true,"storageType":"gdrive","private":true,"sharedBy":"bob","uploads":{"available":false,"reason":"read_only"}}],
+ "quota":{"maxLibraries":3,"ownedLibraries":1,"maxStorageBytes":null,"usedBytes":1234,"unlimited":false},
+ "uploads":{"available":true,"unavailableReason":null,"canCreateLibraries":true,"createUnavailableReason":null,
+            "chunkBytes":8388608,"maxFileBytes":2147483648,"maxFiles":500},
+ "drive":{"enabled":true,"connected":false}}

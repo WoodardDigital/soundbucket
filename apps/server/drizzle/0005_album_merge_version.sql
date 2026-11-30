@@ -1,0 +1,1 @@
+ALTER TABLE `albums` ADD `merge_version` integer DEFAULT 1 NOT NULL;

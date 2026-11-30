@@ -1,0 +1,137 @@
+# SoundBucket PWA (`apps/web`)
+
+SvelteKit 3 static SPA (Svelte 5, TypeScript strict, plain CSS), built with `adapter-static` into
+`build/` and served by the server from `SB_WEB_DIR` (the Docker image copies it to `/app/web`).
+
+```
+npm run dev -w apps/web        # Vite dev server, proxies /api to http://localhost:8080
+npm run build -w apps/web      # static build in apps/web/build
+npm test -w apps/web           # vitest (logic + component tests, jsdom, fake-indexeddb, OPFS fake)
+npm run test:e2e -w apps/web   # Playwright smoke test (see e2e/README below)
+```
+
+Layout: `src/lib/api` (typed client on `@soundbucket/api`), `src/lib/auth`, `src/lib/player`
+(engine, position mapping, Media Session), `src/lib/offline` (IndexedDB, OPFS, progress queue, sync,
+download manager, Background Fetch handlers), `src/lib/ui`, `src/routes`, `src/service-worker.ts`
+(Workbox precaching, routing, strategies only).
+
+Import alias: `$lib` is a Vite alias plus a tsconfig `paths` entry (SvelteKit 3 removed its own).
+
+## Installing the app
+
+In-app help at `/library/install` ("Install the app"), linked from the sign-in and invite pages. It loads
+no data, so signed-out visitors can read it (`OPEN_EXACT` in `src/lib/auth/guards.ts`). The visitor's
+device comes first, the others under "Other devices":
+
+- **iPhone and iPad:** open the site in Safari (iOS 16.4 or later: Chrome and Edge also work, through
+  their Share menu). Tap Share, then **Add to Home Screen**, keep **Open as Web App** on, tap **Add**.
+  Offline downloads and background audio work best from the home-screen app. iOS can clear an app's
+  offline files if it isn't opened for a few weeks.
+- **Android (Chrome, Edge, Samsung Internet):** where the browser offers an install prompt, the page shows
+  **Install SoundBucket**. Otherwise: the ⋮ menu, then **Install app** or **Add to Home screen**.
+- **Computer:** Chrome and Edge show an install icon at the right of the address bar, or use the menu and
+  choose **Install SoundBucket**. Safari 17 or later on a Mac: **File → Add to Dock**. Firefox on a
+  computer can't install web apps; use it in a tab.
+
+The install prompt is kept app-wide (`src/lib/install.svelte.ts`, started from `src/routes/+layout.svelte`).
+Platform detection is in `src/lib/install-platform.ts`; iPadOS reports as a Mac, so it is detected by touch
+points. Library hides its "Install the app" row when the app already runs installed (display-mode standalone).
+
+## Playwright smoke test
+
+`e2e/smoke.spec.ts` signs in, opens a book and starts playback against a running server with a scanned
+fixture book, so it is driven by `e2e/run.mjs` (starts MinIO through the server integration helpers).
+It uses Chromium; set `PW_CHROMIUM=/usr/bin/chromium` to use a system browser.
+
+## Manual browser checklist (none of it run yet)
+
+Each section below is written but unchecked. Run on Android Chrome against a real deployment (HTTPS):
+
+- [ ] Install the app from Chrome (manifest, icons, standalone display).
+- [ ] Lock-screen and notification media controls: play/pause, -15 s, +30 s, scrub, previous/next chapter.
+- [ ] Playback continues with the screen locked and the tab in the background.
+- [ ] Airplane mode: a downloaded book plays, seeks, and progress and bookmarks queue.
+- [ ] Back online: queued progress and bookmarks sync (check another device).
+- [ ] Background Fetch download finishes with the app closed, and the book is playable afterwards.
+- [ ] A book with more than 4 files downloads fully (batches).
+- [ ] Session expiry during a download shows "Sign in again to continue"; after sign-in the rest resumes.
+- [ ] Whether Chrome keeps the `Cache-Control: no-store` download responses long enough for the worker to read them.
+- [ ] Wi-Fi-only switch holds downloads on cellular.
+- [ ] Update toast: deploy a new version, "Update available, tap to refresh" appears, no reload during playback.
+- [ ] `navigator.storage.persisted()` result shown on the Downloads screen.
+- [ ] Other-device offer: "Continue from 42:10 (other device)?" appears only while paused.
+
+### Music (phase 3)
+
+- [ ] Lock-screen and notification controls during music show previous/next (no seek buttons); a book restores -15 s/+30 s.
+- [ ] Background album playback across track changes with the screen off. The `ended` to next-`src` hand-off in a hidden tab is the main risk; a short gap between tracks is expected (no gapless playback).
+- [ ] Book to music and back: start a track while a book plays, check the book's progress landed (Home, Continue listening, Resume), then start the book again and check its own saved speed returns.
+- [ ] Airplane mode: a downloaded album and a downloaded playlist that share tracks both play; tracks that are not downloaded are skipped and shown as unavailable; the offline banner reads "Offline. Showing downloaded music."
+- [ ] A Background Fetch album download finishes with the app closed.
+- [ ] Remove an album that shares files with a downloaded playlist: the playlist still plays, the Downloads total counts shared files once.
+- [ ] Add to playlist from Album, Songs, Playlist rows and the full player; "Already added" and name-taken behave; offline the sheet says playlists need the network.
+- [ ] Reorder a playlist by dragging the handle (touch) and with Move up / Move down; the order persists after reload.
+- [ ] Home chips (All / Books / Music) and the shortcut tiles open the right screens.
+- [ ] Stale downloads: change a playlist on another device; Downloads and Playlist detail offer "Update download".
+
+### Podcasts (phase 4)
+
+Run on Android Chrome against a deployment that has a podcast library, a
+feed with direct `https:` enclosures, a feed with `http:` (or publisher-blocked) enclosures and, for the
+video items, a feed with MP4 enclosures.
+
+- [ ] A direct `https:` episode plays straight from the publisher (no `/api/episodes/:id/fetch` request in the network log). An `http:` enclosure, or one the publisher blocks from the browser, falls back to the proxy once and keeps playing at the same position.
+- [ ] Lock-screen controls for an episode: play/pause, -15 s and +30 s, scrub; **no** previous/next buttons. Title is the episode, artist and album are the show, artwork is the show cover.
+- [ ] Background playback with the screen off continues, and the position survives killing and re-opening the app (Resume from Home).
+- [ ] A **video episode** plays as audio with the screen off. Tap **Watch**: the video opens at the same second. Enter **picture-in-picture**, close the PiP window: back to audio at the same second (within 1 s). Also check Close, Back and the video ending.
+- [ ] If the browser refuses the automatic resume after leaving Watch, the player stays paused and the toast says "Tap play to continue".
+- [ ] Airplane mode: a downloaded episode plays and seeks; progress queues and syncs after reconnecting (check from another device). The Podcasts tab reads "Offline. Showing downloaded episodes." and Add podcast and Subscribe are disabled with "You're offline".
+- [ ] A Background Fetch episode download finishes with the app closed, and the episode plays offline afterwards.
+- [ ] A **video episode** downloaded from a show that does not keep video downloads as audio only ("Preparing audio" first); Watch is then disabled offline with "Video isn't downloaded". An AC-3-in-MP4 episode says "Audio can't be extracted. Stream it instead." and offers no download.
+- [ ] Auto-download: switch a show to Latest 1 or Latest 3, open the app on Wi-Fi: the newest unplayed episodes download. On mobile data (Wi-Fi-only on) nothing downloads. An episode removed by hand does not come back. With Chrome's periodic sync allowed, an episode published while the app is closed is fetched within about 12 hours.
+- [ ] Downloads > Remove finished podcast episodes: Never keeps everything; "Right after finishing" removes an episode when it ends; the 1 day and 7 day options remove on the next app start or foreground after the delay. Server data is never touched.
+- [ ] Preserve is disabled with the read-only message on a read-only bucket (the test instance) and works on a writable one; Keep on server in the episode sheet says the same on a read-only bucket.
+- [ ] As a listener: Podcasts tab, show screen and Subscribe/Unsubscribe work, and Add podcast is there (any listener can add a show). With no podcast library, an admin sees the link to `/library` and a listener sees "Ask an admin to set up a podcast library." A new show's cover appears within about a minute, without a reload. With no storage allowance, or a full one, "Save episodes to storage" is greyed out with the reason and Stream still adds. There is no Change on the Episodes card of a show you did not add, no feed link and no Remove.
+- [ ] As a manager: add a feed by URL and by search (the results show no images), change the storage mode, Refresh now, Copy feed link ("Copied", the link is never shown), Remove podcast (the preserved copies stay unless the checkbox is ticked).
+
+### Uploads, quotas and user libraries (phase 5)
+
+Run on Android Chrome against a writable deployment behind Cloudflare, plus the read-only test instance.
+Unit and component tests cover the logic; none of this has been run on a real phone.
+
+- [ ] A 1 GB `.m4b` over Wi-Fi through Cloudflare with 50 MiB chunks: the bar moves, "Chunk N of M" counts up, the file ends as Added with an Open link to the book, and Your uploads lists it.
+- [ ] Airplane mode in the middle of an upload: the queue says "Paused, waiting for a connection"; switching it off resumes from the last finished chunk without a click.
+- [ ] Close the tab mid-upload, reopen Upload: the "Unfinished upload" card shows the chunk count; choose the same files again and it continues; choosing a file with the same name but another size is refused with a plain sentence.
+- [ ] Screen off during an upload: with the Wake Lock the upload keeps going while the screen is on; note what happens when the screen is turned off (Chrome may throttle or end it) and that the resume card recovers it.
+- [ ] A multi-album music batch (two tagged albums, one untagged file with Artist and Album typed, one cover): every album lands in its own folder, and the result shows up after the scan with the right album artists.
+- [ ] The read-only test instance: a non-admin has no Upload row on the Library tab and no New library button on Account; an admin sees "Turned off: storage is read-only", and the screen shows only the explanation. Network log: no request to an upload route is sent.
+- [ ] Quota: with the allowance nearly used, choosing too many files blocks Start with the per-total message; an over-limit user sees "Over your limit. New uploads are blocked."; Account shows the over-limit line.
+- [ ] Remove an uploaded album from Your uploads: the confirm names the bytes it frees, the toast says "Removed. Freed …", the album disappears from Music and a playlist entry for it shows as unavailable; a book keeps its listening progress.
+- [ ] As an admin, lower a user's storage allowance while they upload: their remaining files end rejected with "Not enough storage allowance" and earlier files stay added.
+- [ ] Sign out (or revoke the session) mid-upload: the sign-in screen appears, and after signing in again the upload continues by itself.
+- [ ] Library tab, as an admin: the Storage bars (each library, Total, and Your uploads against the allowance), and the note "Admin tools are in the Admin tab." No Admin row and no Libraries section.
+- [ ] Admin tab, as an admin: it shows after Library in the bottom tabs (six columns; labels fit at 320 px), the desktop sidebar and the Classic drawer (before Settings). The Libraries section (Rename, Rescan, "Owned by" badge, Delete with the warning), New library, and Uploads in progress with Abort are there, under the Users list. A non-admin sees no Admin tab, and `/library/admin` redirects to `/admin`.
+- [ ] Admin (now Users and Invites only): the Invite form (Listener, can upload; Libraries they can create; Storage allowance) and the user detail "Uploads and storage" section and Can upload switch.
+
+### Google Drive libraries (phase 6b)
+
+Automated tests cover the wizard logic, wording and component states against the fake server and mocked
+API; this list has not been run on a phone against a real Google account.
+
+- [ ] Real Android Chrome, through Cloudflare, mode A against a real Google account: the redirect address copied
+  from the wizard matches the Console exactly; Connect with Google returns to the wizard; the library is created
+  and scanning starts.
+- [ ] Testing-mode behaviour: a connection left in Testing for 7 days shows the 7-day sentence on Reconnect; an
+  In-production app does not.
+- [ ] A 1 GB `.m4b` from a Drive library plays with seeks; pausing and resuming works on mobile data.
+- [ ] Revoke the app in Google Account → Security → Third-party access, then open the library: Needs reconnect shows
+  and Reconnect restarts the flow.
+- [ ] Upload to a Drive library on mobile data: the quota bar is replaced by "Saves to your Google Drive"; the part
+  progress moves one part at a time; a dropped connection resumes from the last finished part.
+- [ ] Service account on a My Drive folder: the folder check says uploads are off with the Shared Drive sentence, and
+  the Upload screen shows the reason panel with "Use a Shared Drive: how".
+- [ ] A user without the Can connect Google Drive toggle has no Google Drive row on the Library tab and can't open
+  the connect wizard (it says an administrator has not enabled it).
+- [ ] Admin: the invite form shows the Can connect Google Drive switch (and the cap field when on); the user detail
+  shows the switch and "Google Drive libraries" with the cap; a save that leaves them alone sends no Drive fields.
+- [ ] The service worker does not intercept `/api/drive/**` (DevTools → Network: the OAuth return is a plain navigation).

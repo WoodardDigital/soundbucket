@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 20px 0 16px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Good evening</h1>
+      <div style="display: flex; gap: 4px; align-items: center">
+        <button aria-label="Search" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+        <button aria-label="Account" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 32px; height: 32px; border-radius: 50%; background: {{accent}}; color: #1A1206; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px">L</span></button>
+      </div>
+    </div>
+
+    <div class="scroll" style="display: flex; gap: 8px; padding: 12px 16px 4px; overflow-x: auto">
+      <sc-for list="{{chips}}" as="chip" hint-placeholder-count="4">
+        <button onClick="{{chip.pick}}" style="{{chip.style}}">{{chip.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{showShortcuts}}" hint-placeholder-val="{{ true }}">
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 16px 16px 0">
+        <sc-for list="{{shortcuts}}" as="s" hint-placeholder-count="6">
+          <a href="{{s.href}}" style="display: flex; align-items: center; gap: 10px; height: 56px; background: #1E2027; border-radius: 6px; overflow: hidden">
+            <span style="width: 56px; height: 56px; flex: none; background: {{s.bg}}; color: {{s.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.1; padding: 4px; box-sizing: border-box">{{s.mark}}</span>
+            <span style="font-size: 13px; font-weight: 600; line-height: 1.25; padding-right: 8px">{{s.name}}</span>
+          </a>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <h2 style="margin: 28px 16px 12px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Continue listening</h2>
+    <div class="scroll" style="display: flex; gap: 14px; padding: 0 16px; overflow-x: auto">
+      <sc-for list="{{continueItems}}" as="c" hint-placeholder-count="3">
+        <a href="{{c.href}}" style="width: 148px; flex: none; display: flex; flex-direction: column; gap: 8px">
+          <span style="position: relative; width: 148px; height: 148px; border-radius: 6px; background: {{c.bg}}; color: {{c.fg}}; display: flex; flex-direction: column; justify-content: flex-end; padding: 12px; box-sizing: border-box; overflow: hidden">
+            <span style="font-family: Fraunces, serif; font-size: 18px; font-weight: 600; line-height: 1.1">{{c.title}}</span>
+            <span style="font-size: 11px; margin-top: 4px; opacity: 0.85">{{c.author}}</span>
+            <span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.45)"><span style="display: block; height: 4px; width: {{c.pct}}; background: {{accent}}"></span></span>
+          </span>
+          <span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.line1}}</span>
+          <span style="font-size: 12px; color: #A7ADB8; margin-top: -4px; display: flex; align-items: center; gap: 4px"><sc-if value="{{c.offline}}" hint-placeholder-val="{{ false }}"><svg class="ic" viewBox="0 0 24 24" style="width: 14px; height: 14px; color: {{accent}}" role="img" aria-label="Downloaded"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></sc-if>{{c.line2}}</span>
+        </a>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{showPods}}" hint-placeholder-val="{{ true }}">
+      <h2 style="margin: 28px 16px 8px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">New episodes</h2>
+      <div style="display: flex; flex-direction: column">
+        <sc-for list="{{episodes}}" as="e" hint-placeholder-count="2">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 8px 16px">
+            <span style="width: 52px; height: 52px; flex: none; border-radius: 6px; background: {{e.bg}}; color: {{e.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 12px; font-weight: 600; text-align: center; line-height: 1.05">{{e.mark}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+              <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.title}}</span>
+              <span style="font-size: 12px; color: #A7ADB8">{{e.meta}}</span>
+            </span>
+            <button aria-label="{{e.dlLabel}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #A7ADB8"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></button>
+            <button aria-label="Play episode" style="width: 36px; height: 36px; border-radius: 50%; background: #F2F3F5; color: #0F1014; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 16px; height: 16px; margin-left: 2px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></button>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <h2 style="margin: 28px 16px 12px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Recently added</h2>
+    <div class="scroll" style="display: flex; gap: 14px; padding: 0 16px; overflow-x: auto">
+      <sc-for list="{{recent}}" as="r" hint-placeholder-count="4">
+        <a href="{{r.href}}" style="width: 120px; flex: none; display: flex; flex-direction: column; gap: 6px">
+          <span style="width: 120px; height: 120px; border-radius: {{r.radius}}; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: flex-end; padding: 10px; box-sizing: border-box; font-family: Fraunces, serif; font-size: 14px; font-weight: 600; line-height: 1.1">{{r.title}}</span>
+          <span style="font-size: 12px; color: #A7ADB8">{{r.kind}}</span>
+        </a>
+      </sc-for>
+    </div>
+  </div>
+
+  <a href="PlayerBook.dc.html" style="margin: 0 8px; height: 58px; border-radius: 8px; background: #2A2320; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; position: relative; overflow: hidden; flex: none">
+    <span style="width: 42px; height: 42px; flex: none; border-radius: 4px; background: #7A2E3A; color: #F8E9D8; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 9px; font-weight: 600; text-align: center; line-height: 1.05">Pride &amp; Prej.</span>
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-size: 13px; font-weight: 600">Chapter 34</span>
+      <span style="font-size: 12px; color: #C9C2BC">Pride and Prejudice · 6h 12m left</span>
+    </span>
+    <span style="display: flex; align-items: center; color: {{accent}}"><svg class="ic sm" viewBox="0 0 24 24" role="img" aria-label="Downloaded"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></span>
+    <button aria-label="{{playLabel}}" onClick="{{togglePlay}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" style="width: 24px; height: 24px" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg></sc-if>
+      <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" style="width: 24px; height: 24px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></sc-if>
+    </button>
+    <span style="position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: rgba(255,255,255,0.15)"><span style="display: block; height: 2px; width: 62%; background: #F2F3F5"></span></span>
+  </a>
+
+  <nav aria-label="Main" style="height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: none; background: linear-gradient(transparent, #0F1014 30%)">
+    <a href="Main.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #F2F3F5"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"></path><path d="M5 17a3 3 0 0 1 3-3h11"></path></svg>Books</a>
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle></svg>Music</a>
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v4"></path></svg>Podcasts</a>
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 4l5 16"></path></svg>Library</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { chip: 'all', playing: true };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const chip = this.state.chip;
+    const chipDefs = [['all', 'All'], ['books', 'Books'], ['music', 'Music'], ['pods', 'Podcasts']];
+    const chips = chipDefs.map(([id, label]) => ({
+      label,
+      pick: () => this.setState({ chip: id }),
+      style: 'height: 34px; padding: 0 16px; border-radius: 17px; font-size: 13px; font-weight: 600; flex: none; ' +
+        (chip === id ? 'background: ' + accent + '; color: #1A1206' : 'background: #23262E; color: #F2F3F5')
+    }));
+    const allContinue = [
+      { type: 'books', href: 'Book.dc.html', title: 'Pride and Prejudice', author: 'Jane Austen', bg: '#7A2E3A', fg: '#F8E9D8', pct: '62%', line1: 'Chapter 34', line2: '6h 12m left', offline: true },
+      { type: 'pods', href: 'Main.dc.html', title: 'Field Notes', author: 'Episode 214', bg: '#1F5E57', fg: '#E3F4EF', pct: '30%', line1: 'Ep. 214: Night trains', line2: '28m left', offline: false },
+      { type: 'books', href: 'Book.dc.html', title: 'Moby-Dick', author: 'Herman Melville', bg: '#203A5C', fg: '#DCE7F5', pct: '18%', line1: 'Chapter 22', line2: '17h 40m left', offline: true }
+    ];
+    const continueItems = chip === 'all' ? allContinue : allContinue.filter((c) => c.type === chip);
+    const shortcuts = [
+      { name: 'Road trip', mark: 'Road trip', bg: '#C2562B', fg: '#FFF1E6', href: 'PlayerMusic.dc.html' },
+      { name: 'Goldberg Variations', mark: 'Bach', bg: '#3B3F8F', fg: '#E7E8FF', href: 'PlayerMusic.dc.html' },
+      { name: 'Downloaded', mark: '↓', bg: '#2E5E3A', fg: '#E4F5E8', href: 'Main.dc.html' },
+      { name: 'Frankenstein', mark: 'Franken-stein', bg: '#2F2F33', fg: '#E8E2D5', href: 'Book.dc.html' },
+      { name: 'Focus', mark: 'Focus', bg: '#5B3A75', fg: '#F2E6FA', href: 'PlayerMusic.dc.html' },
+      { name: 'Recently added', mark: 'New', bg: '#7A5A14', fg: '#FFF4D9', href: 'Main.dc.html' }
+    ];
+    const episodes = [
+      { title: 'Ep. 215: The lighthouse keepers', meta: 'Field Notes · Today · 46 min', mark: 'Field Notes', bg: '#1F5E57', fg: '#E3F4EF', dlLabel: 'Download episode' },
+      { title: 'How bridges fail', meta: 'Load Path · Yesterday · 1 hr 4 min', mark: 'Load Path', bg: '#8A3B12', fg: '#FFE8D6', dlLabel: 'Download episode' }
+    ];
+    const recent = [
+      { title: 'The Odyssey', kind: 'Audiobook · Homer', bg: '#5C4A1F', fg: '#F7EDD2', radius: '6px', href: 'Book.dc.html' },
+      { title: 'Nocturnes', kind: 'Album · Chopin', bg: '#1E2B4A', fg: '#DDE6FA', radius: '6px', href: 'PlayerMusic.dc.html' },
+      { title: 'Load Path', kind: 'Podcast', bg: '#8A3B12', fg: '#FFE8D6', radius: '6px', href: 'Main.dc.html' },
+      { title: 'Dracula', kind: 'Audiobook · Bram Stoker', bg: '#3A1418', fg: '#F3DADC', radius: '6px', href: 'Book.dc.html' }
+    ];
+    const playing = this.state.playing;
+    return {
+      accent,
+      chips,
+      continueItems,
+      shortcuts,
+      showShortcuts: chip === 'all' || chip === 'music',
+      showPods: chip === 'all' || chip === 'pods',
+      episodes,
+      recent,
+      playing,
+      paused: !playing,
+      playLabel: playing ? 'Pause' : 'Play',
+      togglePlay: (e) => { if (e && e.preventDefault) e.preventDefault(); this.setState({ playing: !playing }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

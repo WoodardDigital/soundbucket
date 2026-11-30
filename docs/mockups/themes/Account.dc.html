@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Account · Layout style</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#f5b041}a:hover{color:#ffd28a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0f1014; color: #f2f3f5; font-family: Inter, system-ui, sans-serif; padding: 20px 16px; display: flex; flex-direction: column; gap: 16px; overflow: hidden;">
+  <a href="#" style="display: flex; align-items: center; gap: 6px; font-size: 14px; color: #a7adb8; text-decoration: none; min-height: 44px;">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Library
+  </a>
+  <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600;">Account &amp; security</h1>
+
+  <section style="background: #1a1c22; border: 1px solid #2a2d35; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px;">
+    <div style="display: flex; flex-direction: column; gap: 4px;">
+      <h2 style="margin: 0; font-size: 16px; font-weight: 600;">Theme</h2>
+      <p style="margin: 0; font-size: 13px; line-height: 1.45; color: #a7adb8;">Saved to your account, so every device you sign in on uses it.</p>
+    </div>
+    <fieldset style="border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
+      <legend style="position: absolute; width: 1px; height: 1px; overflow: hidden;">Theme</legend>
+      <sc-for list="{{options}}" as="o" hint-placeholder-count="2">
+        <label style="{{o.card}}">
+          <input type="radio" name="layout" checked="{{o.on}}" onChange="{{o.pick}}" style="position: absolute; opacity: 0; width: 1px; height: 1px;">
+          <sc-if value="{{o.classic}}" hint-placeholder-val="{{ false }}">
+            <span aria-hidden="true" style="display: flex; flex-direction: column; height: 96px; border-radius: 6px; overflow: hidden; background: #f1f1f1;">
+              <span style="height: 16px; background: #c2570c;"></span>
+              <span style="flex: 1; display: flex;">
+                <span style="width: 26px; background: #ffffff; border-right: 1px solid #e0e0e0;"></span>
+                <span style="flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px;">
+                  <span style="background: #5b6c8f;"></span><span style="background: #a07a3c;"></span><span style="background: #8f5b5b;"></span>
+                  <span style="background: #3f6f7a;"></span><span style="background: #7a4f6b;"></span><span style="background: #556b2f;"></span>
+                </span>
+              </span>
+              <span style="height: 12px; background: #ffffff; border-top: 2px solid #c2570c;"></span>
+            </span>
+          </sc-if>
+          <sc-if value="{{o.standard}}" hint-placeholder-val="{{ true }}">
+            <span aria-hidden="true" style="display: flex; flex-direction: column; height: 96px; border-radius: 6px; overflow: hidden; background: #0f1014; border: 1px solid #2a2d35; box-sizing: border-box;">
+              <span style="flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 8px;">
+                <span style="background: #23262e; border-radius: 4px;"></span><span style="background: #23262e; border-radius: 4px;"></span><span style="background: #23262e; border-radius: 4px;"></span>
+                <span style="background: #23262e; border-radius: 4px;"></span><span style="background: #23262e; border-radius: 4px;"></span><span style="background: #23262e; border-radius: 4px;"></span>
+              </span>
+              <span style="height: 10px; margin: 0 8px; border-radius: 4px; background: #1e2027;"></span>
+              <span style="height: 14px; display: flex; justify-content: space-around; align-items: center; padding: 0 10px;">
+                <span style="width: 8px; height: 4px; background: #f5b041; border-radius: 2px;"></span><span style="width: 8px; height: 4px; background: #6f7682; border-radius: 2px;"></span><span style="width: 8px; height: 4px; background: #6f7682; border-radius: 2px;"></span><span style="width: 8px; height: 4px; background: #6f7682; border-radius: 2px;"></span>
+              </span>
+            </span>
+          </sc-if>
+          <span style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600;">
+            <span style="{{o.dot}}"></span>{{o.name}}
+          </span>
+          <span style="font-size: 12px; line-height: 1.4; color: #a7adb8;">{{o.desc}}</span>
+        </label>
+      </sc-for>
+    </fieldset>
+    <sc-if value="{{isClassic}}" hint-placeholder-val="{{ true }}">
+      <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px;">
+        <legend style="font-size: 13px; font-weight: 600; color: #d4d7dd; padding: 0; margin-bottom: 8px;">Classic: light or dark</legend>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: #23262e; border-radius: 10px; padding: 4px;">
+          <sc-for list="{{themes}}" as="t" hint-placeholder-count="3">
+            <label style="{{t.style}}">
+              <input type="radio" name="theme" checked="{{t.on}}" onChange="{{t.pick}}" style="position: absolute; opacity: 0; width: 1px; height: 1px;">{{t.label}}
+            </label>
+          </sc-for>
+        </div>
+      </fieldset>
+    </sc-if>
+    <p style="margin: 0; font-size: 12px; line-height: 1.45; color: #a7adb8;">Same libraries, playlists and progress in both. Only the look and the navigation change.</p>
+  </section>
+
+  <section style="background: #1a1c22; border: 1px solid #2a2d35; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 6px;">
+    <h2 style="margin: 0; font-size: 16px; font-weight: 600;">Default views</h2>
+    <p style="margin: 0; font-size: 13px; color: #a7adb8;">Home opens on: All · Music opens on: Overview</p>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { layout: 'classic', theme: 'system' }; }
+  renderVals() {
+    const themes = [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match device']].map(([id, label]) => {
+      const on = this.state.theme === id;
+      return {
+        label, on,
+        pick: () => this.setState({ theme: id }),
+        style: 'position: relative; display: flex; align-items: center; justify-content: center; min-height: 40px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600; ' + (on ? 'background: #f5b041; color: #1a1206;' : 'color: #d4d7dd;')
+      };
+    });
+    const isClassic = this.state.layout === 'classic';
+    const defs = [
+      { id: 'standard', name: 'Modern theme', desc: 'Dark, bottom tabs, built for phones.' },
+      { id: 'classic', name: 'Classic theme', desc: 'Side menu, card grids, player bar. Light or dark.' }
+    ];
+    return {
+      themes,
+      isClassic,
+      options: defs.map((d) => {
+        const on = this.state.layout === d.id;
+        return {
+          ...d,
+          on,
+          classic: d.id === 'classic',
+          standard: d.id === 'standard',
+          pick: () => this.setState({ layout: d.id }),
+          card: 'position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; cursor: pointer; background: #1e2027; border: 2px solid ' + (on ? '#f5b041' : '#2a2d35') + ';',
+          dot: 'width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 2px solid ' + (on ? '#f5b041; background: radial-gradient(#f5b041 40%, transparent 45%)' : '#6f7682') + ';'
+        };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

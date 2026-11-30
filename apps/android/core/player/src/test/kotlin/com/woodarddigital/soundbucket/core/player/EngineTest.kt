@@ -1,0 +1,304 @@
+package com.woodarddigital.soundbucket.core.player
+
+import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.test.utils.FakeClock
+import androidx.media3.test.utils.TestExoPlayerBuilder
+import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
+import androidx.datastore.preferences.core.edit
+import androidx.test.core.app.ApplicationProvider
+import com.woodarddigital.soundbucket.core.model.ItemDetail
+import com.woodarddigital.soundbucket.core.model.ItemFile
+import com.woodarddigital.soundbucket.core.model.ItemProgress
+import com.woodarddigital.soundbucket.core.model.ItemStreamFile
+import com.woodarddigital.soundbucket.core.model.ItemStreamResponse
+import com.woodarddigital.soundbucket.core.model.RadioResponse
+import com.woodarddigital.soundbucket.core.model.RadioSeed
+import com.woodarddigital.soundbucket.core.model.EpisodeDetail
+import com.woodarddigital.soundbucket.core.model.TargetType
+import com.woodarddigital.soundbucket.core.network.ClientSettings
+import com.woodarddigital.soundbucket.core.network.SessionEvents
+import com.woodarddigital.soundbucket.core.network.buildOkHttpClient
+import com.woodarddigital.soundbucket.core.network.forPlayback
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLooper
+
+private class FakeSpoken : SpokenSource {
+    val books = mutableMapOf<String, ItemDetail>()
+    val episodes = mutableMapOf<String, EpisodeDetail>()
+    val progressRows = mutableMapOf<String, MutableStateFlow<ItemProgress?>>()
+
+    override suspend fun book(id: String) = books[id]
+    override suspend fun episode(id: String) = episodes[id]
+    override suspend fun progress(targetType: String, id: String) = progressRows["$targetType:$id"]?.value
+    override fun observeProgress(targetType: String, id: String): Flow<ItemProgress?> =
+        progressRows.getOrPut("$targetType:$id") { MutableStateFlow(null) }
+    override suspend fun lastListening(): Pair<String, String>? = null
+}
+
+/**
+ * The engine on a real ExoPlayer (Robolectric, fake codecs) playing 1-second MP3s from a MockWebServer through the real
+ * data source chain. No emulator.
+ */
+@UnstableApi
+@RunWith(RobolectricTestRunner::class)
+class EngineTest {
+    @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val bucket = MockWebServer()
+    private val api = FakePlaybackApi()
+    private val outbox = FakeOutbox()
+    private val spoken = FakeSpoken()
+    private val hub = PlaybackHub()
+    private val mp3 = fixture("tone-440.mp3")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val clock = FakeClock(true)
+    private lateinit var exo: ExoPlayer
+    private lateinit var engine: PlaybackEngine
+    private lateinit var settings: PlayerSettings
+    private val hits = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val failFirst = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    @Before fun setUp() {
+        bucket.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                hits.merge(path.substringBefore('?'), 1, Int::plus)
+                if (path.contains("expired") && failFirst.remove(path.substringBefore('?'))) return MockResponse().setResponseCode(403)
+                return MockResponse().setBody(Buffer().write(mp3)).setHeader("Content-Type", "audio/mpeg")
+            }
+        }
+        bucket.start()
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val clientSettings = ClientSettings(PreferenceDataStoreFactory.create { File(tmp.root, "c.preferences_pb") })
+        val resolver = StreamResolver(api, { clientSettings.currentServer() })
+        val client = buildOkHttpClient(object : com.woodarddigital.soundbucket.core.network.TokenStore {
+            override val hasToken = MutableStateFlow(false)
+            override suspend fun token(): String? = null
+            override fun tokenBlocking(): String? = null
+            override suspend fun save(token: String, expiresAt: Long) = Unit
+            override suspend fun clear() = Unit
+            override fun clearBlocking() = Unit
+        }, clientSettings, SessionEvents()).forPlayback()
+        val files = BookFilesCache()
+        val sources = SbMediaSourceFactory(
+            DefaultMediaSourceFactory(PlaybackDataSourceFactory(client, resolver, EmptyLocalMediaLookup, null)),
+            files,
+        )
+        exo = TestExoPlayerBuilder(context).setClock(clock).setMediaSourceFactory(sources).build()
+        settings = PlayerSettings(PreferenceDataStoreFactory.create { File(tmp.root, "p.preferences_pb") })
+        engine = PlaybackEngine(
+            context = context, exo = exo, bookFiles = files, scope = scope, writeScope = scope, source = spoken,
+            me = { null }, outbox = outbox, settings = settings, resolver = resolver, local = EmptyLocalMediaLookup,
+            radio = RadioManager(api), reporter = null, hub = hub, now = { clock.currentTimeMillis() },
+        )
+        engine.attach()
+        api.urlFor = { id -> bucket.url("/t/$id").toString() }
+    }
+
+    @After fun tearDown() {
+        engine.release()
+        exo.release()
+        bucket.shutdown()
+    }
+
+    private fun idle() = ShadowLooper.idleMainLooper()
+
+    private fun untilEnded() = TestPlayerRunHelper.run(exo).ignoringNonFatalErrors().untilState(Player.STATE_ENDED)
+
+    private fun playQueue(ids: List<String>, ctx: QueueContext = QueueContext("album", "al1", "Album"), start: Int = 0) {
+        engine.beforeReplace()
+        exo.setMediaItems(ids.map { trackMediaItem(track(it, durationMs = 1_000), ctx) }, start, 0)
+        exo.prepare()
+        exo.play()
+    }
+
+    @Test fun musicPlaysAreRecordedWithTheirContextWhenATrackEnds() {
+        playQueue(listOf("t1", "t2"))
+        untilEnded()
+        idle()
+        assertEquals(listOf("t1", "t2"), outbox.plays.map { it.trackId })
+        assertEquals("album", outbox.plays.first().contextType)
+        assertEquals("al1", outbox.plays.first().contextId)
+        assertEquals(true, outbox.plays.first().streamed)
+        // one lookup covered both tracks
+        assertEquals(1, api.trackRequests.size)
+        assertEquals(listOf("t1", "t2"), api.trackRequests.single())
+    }
+
+    @Test fun anExpiredUrlIsRefreshedAndPlaybackContinues() {
+        failFirst += "/t/expired1"
+        playQueue(listOf("expired1"))
+        untilEnded()
+        idle()
+        assertEquals(2, hits["/t/expired1"]) // 403, then the retry with a fresh lookup
+        assertEquals(2, api.trackRequests.size)
+        assertEquals(listOf("expired1"), outbox.plays.map { it.trackId })
+    }
+
+    @Test fun unavailableTracksAreDroppedFromTheQueueAndSkipped() {
+        api.unavailable = setOf("t2")
+        playQueue(listOf("t1", "t2", "t3"))
+        untilEnded()
+        idle()
+        assertEquals(listOf("t1", "t3"), outbox.plays.map { it.trackId })
+        assertEquals(2, exo.mediaItemCount)
+    }
+
+    @Test fun anUnavailableCurrentTrackIsSkippedWithANotice() {
+        api.unavailable = setOf("gone")
+        val notices = mutableListOf<String>()
+        scope.launch { hub.notices.collect { notices += it } }
+        playQueue(listOf("gone", "t2"))
+        // the engine handles the (fatal) source error itself, so wait with a plain looper loop
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil { exo.playbackState == Player.STATE_ENDED }
+        idle()
+        assertEquals(listOf("t2"), outbox.plays.map { it.trackId })
+        assertTrue(notices.single().startsWith("Couldn't play"))
+    }
+
+    @Test fun radioRefillsWhenThreeTracksRemain() {
+        var batch = 0
+        api.radioAnswer = { req ->
+            batch++
+            RadioResponse((1..5).map { track("r$batch-$it", durationMs = 1_000) }.filter { req.exclude?.contains(it.id) != true }, "tok$batch", "Seed")
+        }
+        runBlocking { engine.startRadio(RadioSeed("track", "seed")) }
+        idle()
+        // 5 queued, nothing refilled yet: remaining after the first track is 4
+        assertEquals(1, api.radioRequests.size)
+        TestPlayerRunHelper.playUntilStartOfMediaItem(exo, 1) // remaining 3 -> refill
+        idle()
+        TestPlayerRunHelper.runUntilPendingCommandsAreFullyHandled(exo)
+        assertEquals(2, api.radioRequests.size)
+        assertEquals("tok1", api.radioRequests.last().session)
+        assertEquals(5, api.radioRequests.last().exclude!!.size)
+        assertEquals(10, exo.mediaItemCount)
+    }
+
+    @Test fun autoplayContinuesIntoSimilarMusicAtTheEndOfAnAlbum() {
+        api.radioAnswer = { RadioResponse(listOf(track("s1", durationMs = 1_000)), "tok", "Similar") }
+        playQueue(listOf("t1", "t2"))
+        TestPlayerRunHelper.playUntilStartOfMediaItem(exo, 1) // the last track starts: ask for similar music
+        idle()
+        TestPlayerRunHelper.runUntilPendingCommandsAreFullyHandled(exo)
+        val req = api.radioRequests.single()
+        assertEquals("tracks", req.seed.type)
+        assertEquals(listOf("t1", "t2"), req.seed.ids)
+        assertEquals(3, exo.mediaItemCount)
+        assertEquals("radio", Extras.context(exo.getMediaItemAt(2))!!.type)
+        assertEquals("Similar to Album", Extras.context(exo.getMediaItemAt(2))!!.name)
+    }
+
+    @Test fun autoplayDoesNotRunWhenRepeatIsOn() {
+        api.radioAnswer = { RadioResponse(listOf(track("s1")), "tok", "Similar") }
+        engine.beforeReplace()
+        exo.repeatMode = Player.REPEAT_MODE_ALL
+        playQueue(listOf("t1", "t2"))
+        exo.repeatMode = Player.REPEAT_MODE_ALL
+        TestPlayerRunHelper.playUntilStartOfMediaItem(exo, 1)
+        idle()
+        assertEquals(0, api.radioRequests.size)
+    }
+
+    @Test fun aBookPlaysAsOneTimelineAndReportsProgress() {
+        api.itemStreamAnswer = {
+            ItemStreamResponse(
+                Long.MAX_VALUE / 2,
+                listOf(ItemStreamFile("f1", 0, bucket.url("/b/f1").toString(), 0, 1_000), ItemStreamFile("f2", 1, bucket.url("/b/f2").toString(), 1_000, 1_000)),
+            )
+        }
+        spoken.books["b1"] = ItemDetail(
+            id = "b1", libraryId = "l", title = "Book", durationMs = 2_000,
+            files = listOf(ItemFile("f1", 0, 0, 1_000), ItemFile("f2", 1, 1_000, 1_000)),
+            chapters = listOf(com.woodarddigital.soundbucket.core.model.Chapter(0, 0, 1_000, "One"), com.woodarddigital.soundbucket.core.model.Chapter(1, 1_000, 2_000, "Two")),
+        )
+        assertTrue(runBlocking { engine.playBook("b1", autoplay = true) })
+        idle()
+        // two files, one window, one duration
+        assertEquals(1, exo.mediaItemCount)
+        TestPlayerRunHelper.runUntilPlaybackState(exo, Player.STATE_READY)
+        assertTrue(exo.duration in 2_000L..2_200L) // two files, one duration
+        untilEnded()
+        idle()
+        val last = outbox.progress.last()
+        assertEquals("b1", last.itemId)
+        assertEquals(TargetType.BOOK, last.targetType)
+        assertTrue(last.isFinished)
+        assertEquals(true, last.streamed)
+        assertEquals(1, api.itemStreamRequests.size)
+        assertEquals(1, hits["/b/f1"])
+        assertEquals(1, hits["/b/f2"])
+    }
+
+    @Test fun aBookResumesWhereItWasLeft() {
+        api.itemStreamAnswer = { ItemStreamResponse(Long.MAX_VALUE / 2, listOf(ItemStreamFile("f1", 0, bucket.url("/b/f1").toString(), 0, 1_000))) }
+        spoken.books["b1"] = ItemDetail(
+            id = "b1", libraryId = "l", title = "Book", durationMs = 1_000,
+            files = listOf(ItemFile("f1", 0, 0, 1_000)),
+            progress = ItemProgress(400, 1_000, false, 5),
+        )
+        runBlocking { engine.playBook("b1", autoplay = false) }
+        idle()
+        assertEquals(400L, exo.currentPosition)
+        assertEquals(false, exo.playWhenReady)
+    }
+
+    @Test fun speedIsKeptPerBookAndResetForMusic() {
+        api.itemStreamAnswer = { ItemStreamResponse(Long.MAX_VALUE / 2, listOf(ItemStreamFile("f1", 0, bucket.url("/b/f1").toString(), 0, 1_000))) }
+        spoken.books["b1"] = ItemDetail(id = "b1", libraryId = "l", title = "Book", durationMs = 1_000, files = listOf(ItemFile("f1", 0, 0, 1_000)))
+        runBlocking { engine.playBook("b1", autoplay = false) }
+        engine.setSpeed(1.5f)
+        idle()
+        assertEquals(1.5f, exo.playbackParameters.speed, 0f)
+        // The engine saves the speed fire-and-forget; DataStore writes on its own thread, so idling the main
+        // looper is not enough under load. Wait (bounded) for the write to land.
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+            runBlocking { settings.speedFor("book:b1") } == 1.5f
+        }
+        assertEquals(1f, runBlocking { settings.speedFor("book:other") }.let { if (it == 1.5f) 1f else it }, 0f)
+        // a music queue puts the speed back to 1x
+        playQueue(listOf("t1"))
+        idle()
+        assertEquals(1f, exo.playbackParameters.speed, 0f)
+    }
+
+    @Test fun anotherDevicesNewerPositionAsksBeforeJumping() {
+        api.itemStreamAnswer = { ItemStreamResponse(Long.MAX_VALUE / 2, listOf(ItemStreamFile("f1", 0, bucket.url("/b/f1").toString(), 0, 1_000_000))) }
+        spoken.books["b1"] = ItemDetail(id = "b1", libraryId = "l", title = "Book", durationMs = 1_000_000, files = listOf(ItemFile("f1", 0, 0, 1_000_000)))
+        runBlocking { engine.playBook("b1", autoplay = false) }
+        idle()
+        assertEquals(null, hub.otherDevice.value)
+        spoken.progressRows["book:b1"]!!.value = ItemProgress(200_000, 1_000_000, false, 99)
+        idle()
+        assertEquals(200_000L, hub.otherDevice.value?.positionMs)
+    }
+}

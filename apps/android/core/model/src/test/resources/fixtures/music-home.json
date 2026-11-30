@@ -1,0 +1,179 @@
+{
+ "rows": [
+  {
+   "id": "recent",
+   "title": "Recently played",
+   "items": [
+    {
+     "kind": "album",
+     "id": "a1",
+     "title": "Kind of Blue",
+     "coverHash": "cov1",
+     "lastPlayedAt": 1766000000000
+    },
+    {
+     "kind": "playlist",
+     "id": "pl1",
+     "title": "Road trip",
+     "coverHash": "cov1",
+     "coverAlbumId": "a1",
+     "lastPlayedAt": 1766000000001
+    },
+    {
+     "kind": "liked",
+     "id": "liked",
+     "title": "Liked Songs",
+     "coverHash": null,
+     "lastPlayedAt": 1766000000002
+    },
+    {
+     "kind": "smart",
+     "id": "pl2",
+     "title": "Jazz",
+     "coverHash": null,
+     "coverAlbumId": null,
+     "lastPlayedAt": 1766000000003
+    }
+   ]
+  },
+  {
+   "id": "jump_back",
+   "title": "Jump back in",
+   "items": [
+    {
+     "kind": "album",
+     "id": "a1",
+     "libraryId": "lib-music",
+     "title": "Album a1",
+     "albumArtist": {
+      "id": "ar1",
+      "name": "Miles Davis"
+     },
+     "year": 1959,
+     "type": "album",
+     "trackCount": 5,
+     "durationMs": 1000,
+     "coverHash": "c",
+     "addedAt": 1
+    }
+   ]
+  },
+  {
+   "id": "mystery",
+   "title": "From a newer server",
+   "items": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "top_month",
+   "title": "Most played this month",
+   "items": [
+    {
+     "id": "t1",
+     "albumId": "a1",
+     "albumTitle": "Kind of Blue",
+     "libraryId": "lib-music",
+     "disc": 1,
+     "number": 1,
+     "title": "Tt1",
+     "artists": [
+      {
+       "id": "ar1",
+       "name": "Miles Davis"
+      }
+     ],
+     "albumArtist": {
+      "id": "ar1",
+      "name": "Miles Davis"
+     },
+     "durationMs": 1000,
+     "size": 10,
+     "mime": "audio/flac",
+     "coverHash": null,
+     "canDownload": true
+    },
+    {
+     "id": "t2",
+     "albumId": "a1",
+     "albumTitle": "Kind of Blue",
+     "libraryId": "lib-music",
+     "disc": 1,
+     "number": 1,
+     "title": "Tt2",
+     "artists": [
+      {
+       "id": "ar1",
+       "name": "Miles Davis"
+      }
+     ],
+     "albumArtist": {
+      "id": "ar1",
+      "name": "Miles Davis"
+     },
+     "durationMs": 1000,
+     "size": 10,
+     "mime": "audio/flac",
+     "coverHash": null,
+     "canDownload": true
+    }
+   ],
+   "playAll": true
+  },
+  {
+   "id": "added",
+   "title": "Recently added",
+   "items": [
+    {
+     "kind": "album",
+     "id": "a2",
+     "libraryId": "lib-music",
+     "title": "Album a2",
+     "albumArtist": {
+      "id": "ar1",
+      "name": "Miles Davis"
+     },
+     "year": 1959,
+     "type": "album",
+     "trackCount": 5,
+     "durationMs": 1000,
+     "coverHash": "c",
+     "addedAt": 1
+    }
+   ]
+  },
+  {
+   "id": "rediscover",
+   "title": "Rediscover",
+   "items": [
+    {
+     "id": "t3",
+     "albumId": "a1",
+     "albumTitle": "Kind of Blue",
+     "libraryId": "lib-music",
+     "disc": 1,
+     "number": 1,
+     "title": "Tt3",
+     "artists": [
+      {
+       "id": "ar1",
+       "name": "Miles Davis"
+      }
+     ],
+     "albumArtist": {
+      "id": "ar1",
+      "name": "Miles Davis"
+     },
+     "durationMs": 1000,
+     "size": 10,
+     "mime": "audio/flac",
+     "coverHash": null,
+     "canDownload": true
+    }
+   ],
+   "playAll": true
+  }
+ ]
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classic · Album</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#c2570c}a:hover{color:#8f3f08}
+</style>
+</helmet>
+<div style="min-height: 940px; display: flex; flex-direction: column; background: #f1f1f1; color: #212121; font-family: Roboto, system-ui, sans-serif;">
+
+  <header style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 16px; background: {{accent}}; color: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,.25);">
+    <a href="Library.dc.html" aria-label="Back to Music library" style="width: 44px; height: 44px; color: #ffffff; display: flex; align-items: center; justify-content: center; border-radius: 50%;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+    </a>
+    <span style="font-size: 20px; font-weight: 500; flex: 0 0 auto; width: 188px;">Album</span>
+    <label style="flex: 1 1 320px; max-width: 680px; display: flex; align-items: center; gap: 12px; background: #ffffff; color: #616161; border-radius: 2px; padding: 0 12px; height: 44px; box-shadow: 0 1px 2px rgba(0,0,0,.2);">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"></path></svg>
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden;">Search</span>
+      <input type="search" placeholder="Search music, books and podcasts" style="flex: 1; border: 0; outline: 0; font: inherit; font-size: 16px; color: #212121; background: transparent; min-width: 0;">
+    </label>
+    <span style="flex: 1 1 0;"></span>
+    <button aria-label="Account" style="width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); background: #7a3708; color: #ffffff; font: inherit; font-weight: 500;">L</button>
+  </header>
+
+  <main style="flex: 1 1 auto; width: 100%; max-width: 1180px; margin: 0 auto; box-sizing: border-box; padding: 32px 32px 40px; display: flex; flex-direction: column; gap: 24px;">
+    <section style="display: flex; flex-wrap: wrap; background: #ffffff; border-radius: 2px; box-shadow: 0 1px 3px rgba(0,0,0,.18);">
+      <div style="flex: 0 1 280px; aspect-ratio: 1 / 1; background: #5b6c8f; position: relative; min-width: 200px;">
+        <button aria-label="Play album" style="position: absolute; right: -28px; bottom: 28px; width: 56px; height: 56px; border-radius: 50%; border: 0; background: {{accent}}; color: #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 8px rgba(0,0,0,.35);">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>
+        </button>
+      </div>
+      <div style="flex: 1 1 360px; padding: 32px 32px 28px 56px; display: flex; flex-direction: column; gap: 8px;">
+        <h1 style="margin: 0; font-size: 34px; font-weight: 400;">Night Ferry</h1>
+        <a href="#" style="font-size: 18px; text-decoration: none;">The Low Tides</a>
+        <span style="font-size: 14px; color: #616161;">2019 · 11 songs · 44 min · FLAC</span>
+        <span style="flex: 1; min-height: 16px;"></span>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: 2px; background: transparent; color: {{accent}}; font: inherit; font-size: 14px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg>Shuffle
+          </button>
+          <button style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: 2px; background: transparent; color: {{accent}}; font: inherit; font-size: 14px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add to playlist
+          </button>
+          <button style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: 2px; background: transparent; color: {{accent}}; font: inherit; font-size: 14px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"></path></svg>Download
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="Songs" style="background: #ffffff; border-radius: 2px; box-shadow: 0 1px 3px rgba(0,0,0,.18); overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px;">
+        <thead>
+          <tr style="color: #616161; text-align: left;">
+            <th scope="col" style="width: 56px; padding: 14px 0 14px 24px; font-weight: 500;">#</th>
+            <th scope="col" style="padding: 14px 12px; font-weight: 500;">Title</th>
+            <th scope="col" style="padding: 14px 12px; font-weight: 500;">Artist</th>
+            <th scope="col" style="width: 80px; padding: 14px 12px; font-weight: 500; text-align: right;">Time</th>
+            <th scope="col" style="width: 56px; padding: 14px 12px;"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden;">Options</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <sc-for list="{{tracks}}" as="t" hint-placeholder-count="11">
+            <tr style="{{t.row}}">
+              <td style="padding: 0 0 0 24px; height: 48px;">{{t.n}}</td>
+              <td style="padding: 0 12px; font-weight: {{t.weight}};">{{t.title}}</td>
+              <td style="padding: 0 12px; color: #616161;">The Low Tides</td>
+              <td style="padding: 0 12px; text-align: right; color: #616161;">{{t.time}}</td>
+              <td style="padding: 0 4px;">
+                <button aria-label="More options for {{t.title}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #616161; display: flex; align-items: center; justify-content: center;">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01"></path></svg>
+                </button>
+              </td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer aria-label="Now playing" style="background: #ffffff; box-shadow: 0 -1px 4px rgba(0,0,0,.15); display: flex; flex-direction: column;">
+    <div style="height: 4px; background: #e0e0e0;"><div style="height: 4px; width: 42%; background: {{accent}};"></div></div>
+    <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 16px; min-height: 76px;">
+      <div style="display: flex; align-items: center; gap: 14px; flex: 1 1 260px; min-width: 0;">
+        <div style="width: 60px; height: 60px; background: #5b6c8f; flex: 0 0 auto;"></div>
+        <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+          <span style="font-size: 15px; font-weight: 500;">Harbour Lights</span>
+          <span style="font-size: 13px; color: #616161;">The Low Tides · Night Ferry</span>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex: 0 0 auto;">
+        <button aria-label="Previous" style="width: 44px; height: 44px; border: 0; background: transparent; color: #424242; display: flex; align-items: center; justify-content: center; border-radius: 50%;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM19 5l-10 7 10 7z"></path></svg></button>
+        <button aria-label="Pause" style="width: 56px; height: 56px; border: 0; background: {{accent}}; color: #ffffff; display: flex; align-items: center; justify-content: center; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,.3);"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>
+        <button aria-label="Next" style="width: 44px; height: 44px; border: 0; background: transparent; color: #424242; display: flex; align-items: center; justify-content: center; border-radius: 50%;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"></path></svg></button>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 260px;">
+        <span style="font-size: 13px; color: #616161;">1:42 / 4:05</span>
+        <button aria-label="Queue" style="width: 44px; height: 44px; border: 0; background: transparent; color: #616161; display: flex; align-items: center; justify-content: center; border-radius: 50%;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h9M17 15v6l5-3z"></path></svg></button>
+      </div>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#c2570c","options":["#c2570c","#b4500a","#3f51b5","#00796b"]},"$preview":{"width":1440,"height":940}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#c2570c';
+    const list = [
+      ['Low Water', '3:48'], ['Harbour Lights', '4:05'], ['Signal Fires', '3:12'], ['Ferry at Nine', '5:21'],
+      ['Saltmarsh', '2:57'], ['The Crossing', '4:40'], ['Gulls', '3:03'], ['Undertow', '4:18'],
+      ['Port of Call', '3:36'], ['Fog Bell', '4:52'], ['Home Shore', '4:11']
+    ];
+    return {
+      accent,
+      tracks: list.map((t, i) => {
+        const on = i === 1;
+        return {
+          n: on ? '▶' : String(i + 1),
+          title: t[0],
+          time: t[1],
+          weight: on ? '500' : '400',
+          row: 'border-top: 1px solid #eeeeee;' + (on ? ' background: #fff3e8; color: ' + accent + ';' : '')
+        };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

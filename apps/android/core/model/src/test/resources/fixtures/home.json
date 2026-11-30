@@ -1,0 +1,34 @@
+{
+  "continueListening": [
+    {"id":"b1","libraryId":"lib-books","kind":"book","title":"Project Hail Mary","subtitle":null,
+     "authors":[{"id":"p1","name":"Andy Weir"}],"narrators":[{"id":"p2","name":"Ray Porter"}],
+     "series":[],"durationMs":58320000,"coverHash":"abc123","addedAt":1760000000000,
+     "progress":{"positionMs":1200000,"durationMs":58320000,"isFinished":false,"updatedAt":1766000000000}},
+    {"kind":"episode","id":"e1","podcastId":"pod1","podcastTitle":"Hardcore History","libraryId":"lib-pods",
+     "title":"Supernova in the East","pubDate":1750000000000,"durationMs":14400000,"mediaKind":"audio",
+     "season":null,"number":1,"type":"full","explicit":false,"preserved":false,"pinned":false,
+     "canDownload":true,"coverHash":null,
+     "progress":{"positionMs":600000,"durationMs":14400000,"isFinished":false,"updatedAt":1766000100000}},
+    {"kind":"hologram","id":"x1","title":"From the future"}
+  ],
+  "recentlyAdded": [
+    {"id":"b2","libraryId":"lib-books","kind":"book","title":"Dune","subtitle":"Book One","authors":[],"narrators":[],
+     "series":[{"id":"s1","name":"Dune Chronicles","sequence":"1"}],"durationMs":75600000,"coverHash":null,
+     "addedAt":1765000000000,"progress":null},
+    {"kind":"album","id":"a1","libraryId":"lib-music","title":"Kind of Blue","albumArtist":{"id":"ar1","name":"Miles Davis"},
+     "year":1959,"type":"album","trackCount":5,"durationMs":2724000,"coverHash":"cov1","addedAt":1765100000000},
+    {"kind":"vinyl","id":"v1"}
+  ],
+  "shortcuts": [
+    {"kind":"book","id":"b1","title":"Project Hail Mary","coverHash":"abc123"},
+    {"kind":"album","id":"a1","title":"Kind of Blue","coverHash":"cov1"},
+    {"kind":"playlist","id":"pl1","title":"Road trip","coverHash":"pc1","coverAlbumId":"a1"},
+    {"kind":"liked","id":"liked","title":"Liked Songs","coverHash":null}
+  ],
+  "newEpisodes": [
+    {"kind":"episode","id":"e2","podcastId":"pod1","podcastTitle":"Hardcore History","libraryId":"lib-pods",
+     "title":"Wrath of the Khans","pubDate":1765200000000,"durationMs":null,"mediaKind":"audio","season":null,
+     "number":null,"type":"bonus","explicit":true,"preserved":true,"pinned":true,"canDownload":false,
+     "coverHash":"ph","progress":null}
+  ]
+}

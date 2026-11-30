@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Music</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select{font:inherit;color:inherit}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</helmet>
+<div style=" width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 20px 0 16px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Music</h1>
+      <button aria-label="Search music" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+    </div>
+
+    <div role="group" aria-label="Music sections" style="margin: 8px 16px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #23262E; border-radius: 10px; padding: 3px; gap: 2px">
+      <sc-for list="{{segs}}" as="s" hint-placeholder-count="4">
+        <button aria-pressed="{{s.pressed}}" onClick="{{s.pick}}" style="{{s.style}}">{{s.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{showPlaylists}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; padding-top: 12px">
+        <button style="display: flex; align-items: center; gap: 12px; padding: 8px 16px; min-height: 60px; text-align: left">
+          <span style="width: 52px; height: 52px; flex: none; border-radius: 6px; border: 2px dashed #6B717D; color: {{accent}}; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span>
+          <span style="font-size: 14px; font-weight: 600">New playlist</span>
+        </button>
+        <sc-for list="{{playlists}}" as="p" hint-placeholder-count="4">
+          <a href="PlayerMusic.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 8px 16px; min-height: 60px">
+            <span style="width: 52px; height: 52px; flex: none; border-radius: 6px; background: {{p.bg}}; color: {{p.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.05; padding: 4px; box-sizing: border-box">{{p.name}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+              <span style="font-size: 14px; font-weight: 600">{{p.name}}</span>
+              <span style="font-size: 12px; color: #A7ADB8">{{p.meta}}</span>
+            </span>
+          </a>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showAlbums}}" hint-placeholder-val="{{ false }}">
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; padding: 16px 16px 0">
+        <sc-for list="{{albums}}" as="a" hint-placeholder-count="6">
+          <a href="Album.dc.html" style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+            <span style="width: 100%; aspect-ratio: 1 / 1; border-radius: 6px; background: {{a.bg}}; color: {{a.fg}}; display: flex; flex-direction: column; justify-content: flex-end; padding: 12px; box-sizing: border-box">
+              <span style="font-family: Fraunces, serif; font-size: 20px; font-weight: 600; line-height: 1.1">{{a.title}}</span>
+            </span>
+            <span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.title}}</span>
+            <span style="font-size: 12px; color: #A7ADB8; margin-top: -4px">{{a.artist}}</span>
+          </a>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showArtists}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; padding-top: 12px">
+        <sc-for list="{{artists}}" as="r" hint-placeholder-count="5">
+          <a href="Music.dc.html" style="display: flex; align-items: center; gap: 14px; padding: 8px 16px; min-height: 64px">
+            <span style="width: 56px; height: 56px; flex: none; border-radius: 50%; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 20px; font-weight: 600">{{r.initial}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+              <span style="font-size: 14px; font-weight: 600">{{r.name}}</span>
+              <span style="font-size: 12px; color: #A7ADB8">{{r.meta}}</span>
+            </span>
+            <svg class="ic sm" viewBox="0 0 24 24" style="color: #6B717D" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+          </a>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showSongs}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; padding-top: 12px">
+        <sc-for list="{{songs}}" as="t" hint-placeholder-count="6">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 6px 4px 6px 16px; min-height: 56px">
+            <a href="PlayerMusic.dc.html" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px">
+              <span style="width: 44px; height: 44px; flex: none; border-radius: 4px; background: {{t.bg}}; color: {{t.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 10px; font-weight: 600; text-align: center; line-height: 1.05">{{t.mark}}</span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.name}}</span>
+                <span style="font-size: 12px; color: #A7ADB8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.artist}}</span>
+              </span>
+              <span style="font-size: 12px; color: #A7ADB8">{{t.len}}</span>
+            </a>
+            <button aria-label="More options for {{t.name}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #A7ADB8"><svg viewBox="0 0 24 24" style="width: 20px; height: 20px" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"></circle><circle cx="12" cy="12" r="2" fill="currentColor"></circle><circle cx="19" cy="12" r="2" fill="currentColor"></circle></svg></button>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </div>
+
+  <a href="PlayerBook.dc.html" style="margin: 0 8px; height: 58px; border-radius: 8px; background: #2A2320; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; position: relative; overflow: hidden; flex: none">
+    <span style="width: 42px; height: 42px; flex: none; border-radius: 4px; background: #7A2E3A; color: #F8E9D8; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 9px; font-weight: 600; text-align: center; line-height: 1.05">Pride &amp; Prej.</span>
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-size: 13px; font-weight: 600">Chapter 34</span>
+      <span style="font-size: 12px; color: #C9C2BC">Pride and Prejudice · 6h 12m left</span>
+    </span>
+    <span style="display: flex; align-items: center; color: {{accent}}"><svg class="ic sm" viewBox="0 0 24 24" role="img" aria-label="Downloaded"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></span>
+    <button aria-label="{{playLabel}}" onClick="{{togglePlay}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" style="width: 24px; height: 24px" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg></sc-if>
+      <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" style="width: 24px; height: 24px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></sc-if>
+    </button>
+    <span style="position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: rgba(255,255,255,0.15)"><span style="display: block; height: 2px; width: 62%; background: #F2F3F5"></span></span>
+  </a>
+  <nav aria-label="Main" style="height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: none; background: linear-gradient(transparent, #0F1014 30%)">
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="Books.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"></path><path d="M5 17a3 3 0 0 1 3-3h11"></path></svg>Books</a>
+    <a href="Music.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #F2F3F5"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle></svg>Music</a>
+    <a href="Podcasts.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v4"></path></svg>Podcasts</a>
+    <a href="Library.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 4l5 16"></path></svg>Library</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { seg: 'playlists', playing: true };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const seg = this.state.seg;
+    const playing = this.state.playing;
+    const defs = [['playlists', 'Playlists'], ['albums', 'Albums'], ['artists', 'Artists'], ['songs', 'Songs']];
+    const segs = defs.map(([id, label]) => ({
+      label,
+      pressed: seg === id ? 'true' : 'false',
+      pick: () => this.setState({ seg: id }),
+      style: 'height: 44px; border-radius: 8px; font-size: 13px; font-weight: 600; ' +
+        (seg === id ? 'background: ' + accent + '; color: #1A1206' : 'color: #F2F3F5')
+    }));
+    const playlists = [
+      { name: 'Road trip', meta: 'Playlist · by you', bg: '#C2562B', fg: '#FFF1E6' },
+      { name: 'Focus', meta: 'Playlist · by you', bg: '#5B3A75', fg: '#F2E6FA' },
+      { name: 'Evening', meta: 'Playlist · by you', bg: '#1E2B4A', fg: '#DDE6FA' },
+      { name: 'Downloaded', meta: 'Playlist · on this phone', bg: '#2E5E3A', fg: '#E4F5E8' }
+    ];
+    const albums = [
+      { title: 'Goldberg Variations', artist: 'J.S. Bach', bg: '#3B3F8F', fg: '#E7E8FF' },
+      { title: 'Nocturnes', artist: 'Frederic Chopin', bg: '#1E2B4A', fg: '#DDE6FA' },
+      { title: 'The Four Seasons', artist: 'Antonio Vivaldi', bg: '#2E5E3A', fg: '#E4F5E8' },
+      { title: 'Gymnopedies', artist: 'Erik Satie', bg: '#7A5A14', fg: '#FFF4D9' },
+      { title: 'The Planets', artist: 'Gustav Holst', bg: '#5B3A75', fg: '#F2E6FA' },
+      { title: 'Symphony No. 9', artist: 'Ludwig van Beethoven', bg: '#8A3B12', fg: '#FFE8D6' }
+    ];
+    const artists = [
+      { name: 'J.S. Bach', initial: 'B', meta: 'Artist', bg: '#3B3F8F', fg: '#E7E8FF' },
+      { name: 'Frederic Chopin', initial: 'C', meta: 'Artist', bg: '#1E2B4A', fg: '#DDE6FA' },
+      { name: 'Antonio Vivaldi', initial: 'V', meta: 'Artist', bg: '#2E5E3A', fg: '#E4F5E8' },
+      { name: 'Erik Satie', initial: 'S', meta: 'Artist', bg: '#7A5A14', fg: '#FFF4D9' },
+      { name: 'Gustav Holst', initial: 'H', meta: 'Artist', bg: '#5B3A75', fg: '#F2E6FA' },
+      { name: 'Ludwig van Beethoven', initial: 'B', meta: 'Artist', bg: '#8A3B12', fg: '#FFE8D6' }
+    ];
+    const songs = [
+      { name: 'Aria', artist: 'J.S. Bach · Goldberg Variations', len: '4:43', mark: 'Bach', bg: '#3B3F8F', fg: '#E7E8FF' },
+      { name: 'Nocturne in E-flat, Op. 9 No. 2', artist: 'Frederic Chopin · Nocturnes', len: '4:30', mark: 'Noct.', bg: '#1E2B4A', fg: '#DDE6FA' },
+      { name: 'Spring: Allegro', artist: 'Antonio Vivaldi · The Four Seasons', len: '3:20', mark: 'Spring', bg: '#2E5E3A', fg: '#E4F5E8' },
+      { name: 'Gymnopedie No. 1', artist: 'Erik Satie · Gymnopedies', len: '3:05', mark: 'Gym.', bg: '#7A5A14', fg: '#FFF4D9' },
+      { name: 'Mars, the Bringer of War', artist: 'Gustav Holst · The Planets', len: '7:10', mark: 'Mars', bg: '#5B3A75', fg: '#F2E6FA' },
+      { name: 'Ode to Joy', artist: 'Ludwig van Beethoven · Symphony No. 9', len: '5:30', mark: 'Ode', bg: '#8A3B12', fg: '#FFE8D6' }
+    ];
+    return {
+      accent,
+      segs,
+      playlists,
+      albums,
+      artists,
+      songs,
+      showPlaylists: seg === 'playlists',
+      showAlbums: seg === 'albums',
+      showArtists: seg === 'artists',
+      showSongs: seg === 'songs',
+      playing,
+      paused: !playing,
+      playLabel: playing ? 'Pause' : 'Play',
+      togglePlay: (e) => { if (e && e.preventDefault) e.preventDefault(); this.setState({ playing: !playing }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{"progress":[
+ {"itemId":"b1","targetType":"book","applied":true,
+  "progress":{"targetType":"book","targetId":"b1","positionMs":1300000,"durationMs":58320000,"isFinished":false,
+              "finishedAt":null,"clientUpdatedAt":1766000200000,"serverUpdatedAt":1766000201000},"error":null},
+ {"itemId":"b9","targetType":"book","applied":false,"progress":null,"error":{"code":"not_found"}},
+ {"itemId":"e1","targetType":"episode","applied":false,
+  "progress":{"targetType":"episode","targetId":"e1","positionMs":999,"durationMs":14400000,"isFinished":false,
+              "finishedAt":null,"clientUpdatedAt":1766000900000},"error":null}
+],
+"bookmarks":[
+ {"id":"bm1","applied":true,"bookmark":{"id":"bm1","itemId":"b1","positionMs":900000,"note":"x","createdAt":1,"updatedAt":2},"error":null},
+ {"id":"bm2","applied":false,"bookmark":null,"error":{"code":"invalid_request"}}
+],
+"plays":[
+ {"clientId":"c1","recorded":true,"error":null},
+ {"clientId":"c2","recorded":false,"error":{"code":"timestamp_too_old"}}
+]}

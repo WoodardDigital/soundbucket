@@ -1,0 +1,10 @@
+{"episodes":[
+ {"kind":"episode","id":"e1","podcastId":"pod1","podcastTitle":"Hardcore History","libraryId":"lib-pods",
+  "title":"Supernova in the East","pubDate":1750000000000,"durationMs":14400000,"mediaKind":"audio",
+  "season":null,"number":1,"type":"full","explicit":false,"preserved":false,"pinned":false,
+  "canDownload":true,"coverHash":null,
+  "progress":{"positionMs":600000,"durationMs":14400000,"isFinished":false,"updatedAt":1766000100000}},
+ {"kind":"episode","id":"e2","podcastId":"pod1","podcastTitle":"Hardcore History","libraryId":"lib-pods",
+  "title":"Video extra","pubDate":1765200000000,"durationMs":null,"mediaKind":"video","season":2,"number":null,
+  "type":"trailer","explicit":true,"preserved":true,"pinned":true,"canDownload":false,"coverHash":"ph","progress":null}
+],"total":2}

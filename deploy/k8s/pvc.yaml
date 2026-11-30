@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: soundbucket-data
+  labels:
+    app.kubernetes.io/name: soundbucket
+spec:
+  # SQLite (WAL) needs a real local-semantics block volume with exactly one writer.
+  # Use a ReadWriteOnce block StorageClass (Longhorn RWO, Ceph RBD, a cloud provider's block-storage CSI).
+  # NEVER use NFS, CephFS or any RWX / network-filesystem class: SQLite locking is unreliable there
+  # and can corrupt the database.
+  accessModes:
+    - ReadWriteOnce
+  # storageClassName: <your-block-storage-class>   # left for you; the cluster default is used if unset
+  resources:
+    requests:
+      storage: 5Gi

@@ -1,0 +1,253 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Book.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 28,
+      "title": "Audiobook detail",
+      "w": 390,
+      "x": 470,
+      "y": 0
+    },
+    "Main.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 28,
+      "title": "Home",
+      "w": 390,
+      "x": 0,
+      "y": 0
+    },
+    "PlayerBook.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 28,
+      "title": "Now playing: audiobook",
+      "w": 390,
+      "x": 940,
+      "y": 0
+    },
+    "PlayerMusic.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 28,
+      "title": "Now playing: music",
+      "w": 390,
+      "x": 1410,
+      "y": 0
+    },
+    "Books.dc.html": {
+      "x": 0,
+      "y": 1230,
+      "w": 390,
+      "h": 844,
+      "title": "Books tab",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Music.dc.html": {
+      "x": 470,
+      "y": 1230,
+      "w": 390,
+      "h": 844,
+      "title": "Music tab",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Album.dc.html": {
+      "x": 940,
+      "y": 1230,
+      "w": 390,
+      "h": 844,
+      "title": "Album detail",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Podcasts.dc.html": {
+      "x": 1410,
+      "y": 1230,
+      "w": 390,
+      "h": 844,
+      "title": "Podcasts tab",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Podcast.dc.html": {
+      "x": 1880,
+      "y": 1230,
+      "w": 390,
+      "h": 844,
+      "title": "Podcast detail",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Login.dc.html": {
+      "x": 0,
+      "y": 2460,
+      "w": 390,
+      "h": 844,
+      "title": "Sign in",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Totp.dc.html": {
+      "x": 470,
+      "y": 2460,
+      "w": 390,
+      "h": 844,
+      "title": "2FA challenge",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Setup.dc.html": {
+      "x": 940,
+      "y": 2460,
+      "w": 390,
+      "h": 844,
+      "title": "First-run setup",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Enrol.dc.html": {
+      "x": 1410,
+      "y": 2460,
+      "w": 390,
+      "h": 844,
+      "title": "Forced 2FA enrolment",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Invite.dc.html": {
+      "x": 1880,
+      "y": 2460,
+      "w": 390,
+      "h": 844,
+      "title": "Accept invite",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Library.dc.html": {
+      "x": 0,
+      "y": 3690,
+      "w": 390,
+      "h": 844,
+      "title": "Library tab",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Downloads.dc.html": {
+      "x": 470,
+      "y": 3690,
+      "w": 390,
+      "h": 844,
+      "title": "Downloads",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Upload.dc.html": {
+      "x": 940,
+      "y": 3690,
+      "w": 390,
+      "h": 844,
+      "title": "Upload",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Account.dc.html": {
+      "x": 1410,
+      "y": 3690,
+      "w": 390,
+      "h": 844,
+      "title": "Account and security",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "AdminUsers.dc.html": {
+      "x": 1880,
+      "y": 3690,
+      "w": 390,
+      "h": 844,
+      "title": "Admin",
+      "is_interactive": true,
+      "radius": 28
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-08T23:40:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "step1",
+    "sample",
+    "step2",
+    "step3",
+    "step4"
+  ],
+  "notes": {
+    "sample": {
+      "fill": "gray",
+      "text": "Titles are public-domain or made-up samples. Covers are typeset placeholders until real art comes from the scanner or Cover Art Archive.\n\nPress Play on a frame to click through: Home \u2192 book \u2192 player, and the mini player opens the player.",
+      "w": 300,
+      "x": 1887,
+      "y": 0
+    },
+    "step1": {
+      "kind": "title1",
+      "maxW": 1800,
+      "text": "Step 1: Listening core",
+      "w": 240,
+      "x": 0,
+      "y": -260
+    },
+    "step2": {
+      "x": 0,
+      "y": 970,
+      "text": "Step 2: Browse",
+      "kind": "title1",
+      "maxW": 2270
+    },
+    "step3": {
+      "x": 0,
+      "y": 2200,
+      "text": "Step 3: Sign-in, 2FA and setup",
+      "kind": "title1",
+      "maxW": 2270
+    },
+    "step4": {
+      "x": 0,
+      "y": 3430,
+      "text": "Step 4: Library, uploads and admin",
+      "kind": "title1",
+      "maxW": 2270
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Book.dc.html",
+    "PlayerBook.dc.html",
+    "PlayerMusic.dc.html",
+    "Books.dc.html",
+    "Music.dc.html",
+    "Album.dc.html",
+    "Podcasts.dc.html",
+    "Podcast.dc.html",
+    "Login.dc.html",
+    "Totp.dc.html",
+    "Setup.dc.html",
+    "Enrol.dc.html",
+    "Invite.dc.html",
+    "Library.dc.html",
+    "Downloads.dc.html",
+    "Upload.dc.html",
+    "Account.dc.html",
+    "AdminUsers.dc.html"
+  ],
+  "pages": [],
+  "title": "SoundBucket PWA mockups"
+}

@@ -1,0 +1,39 @@
+# Test-bed TLS front. Caddy's internal CA signs certificates for TESTBED_HOST (an IP or a name) and
+# localhost. run.mjs copies the root to testbed/.state/ca.crt for browsers, phones and the emulator.
+{
+	local_certs
+	skip_install_trust
+	admin off
+	default_sni {$TESTBED_HOST}
+}
+
+# SoundBucket (SB_PUBLIC_URL), plus the fake Google consent page under /google/ (SB_GOOGLE_AUTH_URL must
+# open from the user's browser and phone, so it lives on this origin).
+https://{$TESTBED_HOST}:{$TESTBED_TLS_PORT}, https://localhost:{$TESTBED_TLS_PORT} {
+	tls internal
+	handle /google/* {
+		reverse_proxy fakes:9100
+	}
+	handle {
+		reverse_proxy soundbucket:8080 {
+			flush_interval -1
+		}
+	}
+}
+
+# MinIO (SB_S3_ENDPOINT). The Host header passes through unchanged, so presigned signatures verify.
+https://{$TESTBED_HOST}:{$TESTBED_S3_TLS_PORT}, https://localhost:{$TESTBED_S3_TLS_PORT} {
+	tls internal
+	request_body {
+		max_size 200MB
+	}
+	reverse_proxy minio:9000 {
+		flush_interval -1
+	}
+}
+
+# The fakes over https (network alias fakes.testbed): SB_MUSICBRAINZ_URL and SB_COVERART_URL must be https.
+https://fakes.testbed {
+	tls internal
+	reverse_proxy fakes:9100
+}

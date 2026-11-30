@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_4x1_label">SoundBucket (compact)</string>
+    <string name="widget_4x2_label">SoundBucket (large)</string>
+    <string name="widget_description">Now playing, or Continue listening, with play and skip.</string>
+</resources>

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now playing music</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; display: flex; flex-direction: column; background: linear-gradient(#23264F 0, #0F1014 520px); color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0; flex: none">
+    <a href="Main.dc.html" aria-label="Minimise player" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></a>
+    <span style="font-size: 12px; font-weight: 600; color: #F2F3F5; text-align: center">Playing from album · Goldberg Variations</span>
+    <button aria-label="More options" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 22px; height: 22px" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"></circle><circle cx="12" cy="12" r="2" fill="currentColor"></circle><circle cx="19" cy="12" r="2" fill="currentColor"></circle></svg></button>
+  </div>
+
+  <div style="display: flex; justify-content: center; padding: 8px 0 0; flex: none">
+    <div style="width: 272px; height: 272px; border-radius: 6px; background: #3B3F8F; color: #E7E8FF; display: flex; flex-direction: column; justify-content: flex-end; padding: 24px; box-sizing: border-box; box-shadow: 0 16px 40px rgba(0,0,0,0.45)">
+      <span style="font-family: Fraunces, serif; font-size: 36px; font-weight: 600; line-height: 1.05">Goldberg Variations</span>
+      <span style="font-size: 14px; margin-top: 10px; opacity: 0.85">J.S. Bach</span>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 8px; padding: 14px 8px 0 24px; flex: none">
+    <div style="flex: 1; min-width: 0">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px">Aria<svg class="ic sm" viewBox="0 0 24 24" style="color: {{accent}}" role="img" aria-label="Downloaded"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></h1>
+      <p style="margin: 2px 0 0; font-size: 14px; color: #D4D7DD">J.S. Bach</p>
+    </div>
+    <button aria-label="{{addLabel}}" onClick="{{toggleAdd}}" style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: {{addColor}}">
+      <sc-if value="{{notAdded}}" hint-placeholder-val="{{ true }}"><svg class="ic" viewBox="0 0 24 24" style="width: 28px; height: 28px" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg></sc-if>
+      <sc-if value="{{added}}" hint-placeholder-val="{{ false }}"><svg class="ic" viewBox="0 0 24 24" style="width: 28px; height: 28px" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></sc-if>
+    </button>
+  </div>
+
+  <div style="padding: 6px 24px 0; flex: none">
+    <div role="img" aria-label="Track progress 1:12 of 4:43" style="position: relative; height: 20px; display: flex; align-items: center">
+      <div style="width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.2)"><div style="height: 4px; border-radius: 2px; width: {{pct}}; background: #F2F3F5"></div></div>
+      <span style="position: absolute; left: {{pct}}; margin-left: -6px; width: 12px; height: 12px; border-radius: 50%; background: #F2F3F5"></span>
+    </div>
+    <div style="display: flex; justify-content: space-between; font-size: 12px; color: #D4D7DD; margin-top: 2px"><span>1:12</span><span>-3:31</span></div>
+  </div>
+
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 4px 16px 0; flex: none">
+    <button aria-label="{{shuffleLabel}}" onClick="{{toggleShuffle}}" style="position: relative; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: {{shuffleColor}}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg>
+      <sc-if value="{{shuffleOn}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; bottom: 4px; left: 50%; margin-left: -2px; width: 4px; height: 4px; border-radius: 50%; background: {{accent}}"></span></sc-if>
+    </button>
+    <button aria-label="Previous track" style="width: 52px; height: 52px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" style="width: 30px; height: 30px" aria-hidden="true"><path d="M19 5v14L9 12z"></path><path d="M6 5v14"></path></svg></button>
+    <button aria-label="{{playLabel}}" onClick="{{togglePlay}}" style="width: 72px; height: 72px; border-radius: 50%; background: {{accent}}; color: #1A1206; display: flex; align-items: center; justify-content: center">
+      <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" style="width: 32px; height: 32px" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg></sc-if>
+      <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" style="width: 32px; height: 32px; margin-left: 3px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></sc-if>
+    </button>
+    <button aria-label="Next track" style="width: 52px; height: 52px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" style="width: 30px; height: 30px" aria-hidden="true"><path d="M5 5v14l10-7z"></path><path d="M18 5v14"></path></svg></button>
+    <button aria-label="{{repeatLabel}}" onClick="{{cycleRepeat}}" style="position: relative; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: {{repeatColor}}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"></path></svg>
+      <sc-if value="{{repeatOne}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; top: 14px; left: 50%; margin-left: -3px; font-size: 8px; font-weight: 700; line-height: 1">1</span></sc-if>
+    </button>
+  </div>
+
+  <div style="margin: 14px 16px 0; background: #1E2027; border-radius: 8px; padding: 6px 0 4px; flex: none">
+    <h2 style="margin: 0; padding: 8px 14px 4px; font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 700">Up next from this album</h2>
+    <ul style="list-style: none; margin: 0; padding: 0">
+      <sc-for list="{{upNext}}" as="t" hint-placeholder-count="3">
+        <li style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 14px">
+          <span style="width: 32px; height: 32px; flex: none; border-radius: 4px; background: #3B3F8F; color: #E7E8FF; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 11px; font-weight: 600">{{t.n}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-size: 14px; font-weight: 600">{{t.name}}</span><span style="font-size: 12px; color: #A7ADB8">J.S. Bach</span></span>
+          <span style="font-size: 12px; color: #A7ADB8">{{t.len}}</span>
+        </li>
+      </sc-for>
+    </ul>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { playing: true, shuffle: false, repeat: 0, added: false };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const playing = this.state.playing;
+    const shuffle = this.state.shuffle;
+    const repeat = this.state.repeat;
+    const added = this.state.added;
+    const repeatNames = ['Repeat off', 'Repeat all', 'Repeat one'];
+    const upNext = [
+      { n: 1, name: 'Variation 1', len: '1:36' },
+      { n: 2, name: 'Variation 2', len: '1:14' },
+      { n: 3, name: 'Variation 3', len: '1:52' }
+    ];
+    return {
+      accent,
+      pct: '25%',
+      upNext,
+      playing,
+      paused: !playing,
+      playLabel: playing ? 'Pause' : 'Play',
+      togglePlay: () => this.setState({ playing: !playing }),
+      shuffleOn: shuffle,
+      shuffleLabel: shuffle ? 'Shuffle on' : 'Shuffle off',
+      shuffleColor: shuffle ? accent : '#F2F3F5',
+      toggleShuffle: () => this.setState({ shuffle: !shuffle }),
+      repeatOne: repeat === 2,
+      repeatLabel: repeatNames[repeat] + ', tap to change',
+      repeatColor: repeat === 0 ? '#F2F3F5' : accent,
+      cycleRepeat: () => this.setState({ repeat: (repeat + 1) % 3 }),
+      added,
+      notAdded: !added,
+      addLabel: added ? 'Added to playlist' : 'Add to playlist',
+      addColor: added ? accent : '#F2F3F5',
+      toggleAdd: () => this.setState({ added: !added })
+    };
+  }
+}
+</script>
+</body>
+</html>

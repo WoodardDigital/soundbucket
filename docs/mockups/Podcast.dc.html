@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Podcast detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select{font:inherit;color:inherit}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</helmet>
+<div style=" width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding-bottom: 24px">
+    <div style="background: #123F3A; padding: 8px 8px 20px; display: flex; flex-direction: column; align-items: center">
+      <div style="align-self: stretch; display: flex; justify-content: space-between">
+        <a href="Podcasts.dc.html" aria-label="Back" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+        <button aria-label="More options" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 22px; height: 22px" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"></circle><circle cx="12" cy="12" r="2" fill="currentColor"></circle><circle cx="19" cy="12" r="2" fill="currentColor"></circle></svg></button>
+      </div>
+      <div style="width: 160px; height: 160px; border-radius: 6px; background: #1F5E57; color: #E3F4EF; display: flex; flex-direction: column; justify-content: flex-end; padding: 16px; box-sizing: border-box; box-shadow: 0 16px 40px rgba(0,0,0,0.45)">
+        <span style="font-family: Fraunces, serif; font-size: 26px; font-weight: 600; line-height: 1.05">Field Notes</span>
+      </div>
+    </div>
+
+    <div style="padding: 18px 16px 0">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -0.01em">Field Notes</h1>
+      <p style="margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: #D4D7DD">[Show description from the RSS feed. Shown clamped to four lines with a "More" link.]</p>
+
+      <button onClick="{{toggleSub}}" aria-pressed="{{subStr}}" style="{{subStyle}}">
+        <sc-if value="{{subscribed}}" hint-placeholder-val="{{ true }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+        <sc-if value="{{notSubscribed}}" hint-placeholder-val="{{ false }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></sc-if>
+        {{subLabel}}
+      </button>
+
+      <div style="margin-top: 18px; background: #1E2027; border-radius: 8px; overflow: hidden">
+        <button onClick="{{toggleMode}}" aria-label="Episodes: {{modeLabel}}. Tap to change." style="width: 100%; min-height: 64px; padding: 8px 14px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; text-align: left">
+          <span style="flex: 1; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 14px; font-weight: 600">Episodes: {{modeLabel}}</span>
+            <span style="font-size: 12px; line-height: 1.4; color: #A7ADB8">{{modeHelp}}</span>
+          </span>
+          <span style="display: flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; color: {{accent}}">Change<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></span>
+        </button>
+        <div style="height: 1px; background: #2A2D35"></div>
+        <div role="group" aria-label="Auto-download on this phone" style="padding: 10px 14px 12px">
+          <span style="display: block; font-size: 14px; font-weight: 600">Auto-download on this phone</span>
+          <div style="margin-top: 8px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: #0F1014; border-radius: 10px; padding: 3px; gap: 2px">
+            <sc-for list="{{autos}}" as="a" hint-placeholder-count="3">
+              <button aria-pressed="{{a.pressed}}" onClick="{{a.pick}}" style="{{a.style}}">{{a.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+
+      <h2 style="margin: 24px 0 4px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Episodes</h2>
+    </div>
+
+    <div style="display: flex; flex-direction: column">
+      <sc-for list="{{episodes}}" as="e" hint-placeholder-count="4">
+        <div style="display: flex; align-items: center; gap: 4px; padding: 8px 4px 8px 16px; min-height: 64px">
+          <a href="PlayerBook.dc.html" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 48px; justify-content: center">
+            <span style="font-size: 14px; font-weight: 600; color: {{e.color}}; display: flex; align-items: center; gap: 6px"><sc-if value="{{e.isPlayed}}" hint-placeholder-val="{{ false }}"><svg class="ic sm" viewBox="0 0 24 24" style="width: 16px; height: 16px; color: #8A909B" role="img" aria-label="Played"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if><span>{{e.title}}</span></span>
+            <span style="font-size: 12px; color: #A7ADB8">{{e.meta}}</span>
+            <sc-if value="{{e.hasProgress}}" hint-placeholder-val="{{ false }}"><span style="display: block; height: 4px; border-radius: 2px; background: #2A2D35"><span style="display: block; height: 4px; border-radius: 2px; width: {{e.pct}}; background: {{accent}}"></span></span></sc-if>
+          </a>
+          <button aria-label="{{e.dlLabel}}" onClick="{{e.toggleDl}}" style="width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; color: {{e.dlColor}}">
+            <sc-if value="{{e.dl}}" hint-placeholder-val="{{ false }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></sc-if>
+            <sc-if value="{{e.notDl}}" hint-placeholder-val="{{ true }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></sc-if>
+          </button>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { subscribed: true, mode: 'stream', auto: 'off', dl: { b: true } };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const { subscribed, mode, auto, dl } = this.state;
+    const autoDefs = [['off', 'Off'], ['1', 'Latest 1'], ['3', 'Latest 3']];
+    const autos = autoDefs.map(([id, label]) => ({
+      label,
+      pressed: auto === id ? 'true' : 'false',
+      pick: () => this.setState({ auto: id }),
+      style: 'height: 44px; border-radius: 8px; font-size: 13px; font-weight: 600; ' +
+        (auto === id ? 'background: ' + accent + '; color: #1A1206' : 'color: #F2F3F5')
+    }));
+    const eps = [
+      { id: 'a', title: 'Ep. 215: The lighthouse keepers', meta: 'Today · 46 min', state: 'new' },
+      { id: 'b', title: 'Ep. 214: Night trains', meta: '28 min left · 30%', state: 'progress', pct: '30%' },
+      { id: 'c', title: 'Ep. 213: Salt and signal', meta: 'Last week · 52 min · Played', state: 'played' },
+      { id: 'd', title: 'Ep. 212: The long survey', meta: '2 weeks ago · 41 min · Played', state: 'played' }
+    ];
+    const episodes = eps.map((e) => {
+      const on = !!dl[e.id];
+      return {
+        title: e.title, meta: e.meta,
+        color: e.state === 'played' ? '#8A909B' : '#F2F3F5',
+        isPlayed: e.state === 'played',
+        hasProgress: e.state === 'progress',
+        pct: e.pct || '0%',
+        dl: on, notDl: !on,
+        dlLabel: on ? 'Remove download' : 'Download episode',
+        dlColor: on ? accent : '#A7ADB8',
+        toggleDl: () => { const next = Object.assign({}, dl); next[e.id] = !on; this.setState({ dl: next }); }
+      };
+    });
+    return {
+      accent,
+      autos,
+      episodes,
+      subscribed,
+      notSubscribed: !subscribed,
+      subStr: subscribed ? 'true' : 'false',
+      subLabel: subscribed ? 'Subscribed' : 'Subscribe',
+      subStyle: 'margin-top: 16px; height: 44px; padding: 0 20px; border-radius: 22px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; ' +
+        (subscribed ? 'border: 1.5px solid ' + accent + '; color: ' + accent : 'background: ' + accent + '; color: #1A1206'),
+      toggleSub: () => this.setState({ subscribed: !subscribed }),
+      modeLabel: mode === 'stream' ? 'Stream' : 'Preserve on server',
+      modeHelp: mode === 'stream'
+        ? 'Keeps nothing in the bucket and plays from the publisher.'
+        : "Copies episodes into the server's storage so they survive the feed removing them.",
+      toggleMode: () => this.setState({ mode: mode === 'stream' ? 'preserve' : 'stream' })
+    };
+  }
+}
+</script>
+</body>
+</html>

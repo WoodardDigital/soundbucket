@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Podcasts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1014}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select{font:inherit;color:inherit}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm{width:18px;height:18px}
+.scroll::-webkit-scrollbar{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; display: flex; flex-direction: column; background: #0F1014; color: #F2F3F5; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <div class="scroll" style="flex: 1; overflow-y: auto; padding: 20px 0 16px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Podcasts</h1>
+      <button onClick="{{openSheet}}" style="height: 44px; padding: 0 16px 0 12px; border-radius: 22px; background: {{accent}}; color: #1A1206; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add podcast</button>
+    </div>
+
+    <h2 style="margin: 22px 16px 12px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Subscriptions</h2>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; padding: 0 16px">
+      <sc-for list="{{shows}}" as="s" hint-placeholder-count="6">
+        <a href="Podcast.dc.html" style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+          <span style="position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 6px; background: {{s.bg}}; color: {{s.fg}}; display: flex; align-items: flex-end; padding: 8px; box-sizing: border-box; font-family: Fraunces, serif; font-size: 14px; font-weight: 600; line-height: 1.1">{{s.name}}
+            <sc-if value="{{s.hasBadge}}" hint-placeholder-val="{{ true }}"><span aria-label="{{s.badgeLabel}}" role="img" style="position: absolute; top: 6px; right: 6px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: {{accent}}; color: #1A1206; font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{s.unplayed}}</span></sc-if>
+          </span>
+          <span style="font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.name}}</span>
+        </a>
+      </sc-for>
+    </div>
+
+    <h2 style="margin: 28px 16px 8px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Latest episodes</h2>
+    <div style="display: flex; flex-direction: column">
+      <sc-for list="{{episodes}}" as="e" hint-placeholder-count="5">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 8px 16px">
+          <span style="width: 52px; height: 52px; flex: none; border-radius: 6px; background: {{e.bg}}; color: {{e.fg}}; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.05; padding: 3px; box-sizing: border-box">{{e.mark}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.title}}</span>
+            <span style="font-size: 12px; color: #A7ADB8">{{e.meta}}</span>
+          </span>
+          <button aria-label="{{e.dlLabel}}" onClick="{{e.toggleDl}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: {{e.dlColor}}">
+            <sc-if value="{{e.dl}}" hint-placeholder-val="{{ false }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></sc-if>
+            <sc-if value="{{e.notDl}}" hint-placeholder-val="{{ true }}"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></sc-if>
+          </button>
+          <a href="PlayerBook.dc.html" aria-label="Play episode" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 36px; height: 36px; border-radius: 50%; background: #F2F3F5; color: #0F1014; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 24 24" style="width: 16px; height: 16px; margin-left: 2px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></span></a>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <a href="PlayerBook.dc.html" style="margin: 0 8px; height: 58px; border-radius: 8px; background: #2A2320; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; position: relative; overflow: hidden; flex: none">
+    <span style="width: 42px; height: 42px; flex: none; border-radius: 4px; background: #7A2E3A; color: #F8E9D8; display: flex; align-items: center; justify-content: center; font-family: Fraunces, serif; font-size: 9px; font-weight: 600; text-align: center; line-height: 1.05">Pride &amp; Prej.</span>
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-size: 13px; font-weight: 600">Chapter 34</span>
+      <span style="font-size: 12px; color: #C9C2BC">Pride and Prejudice · 6h 12m left</span>
+    </span>
+    <span style="display: flex; align-items: center; color: {{accent}}"><svg class="ic sm" viewBox="0 0 24 24" role="img" aria-label="Downloaded"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></span>
+    <button aria-label="{{playLabel}}" onClick="{{togglePlay}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" style="width: 24px; height: 24px" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg></sc-if>
+      <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" style="width: 24px; height: 24px" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg></sc-if>
+    </button>
+    <span style="position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: rgba(255,255,255,0.15)"><span style="display: block; height: 2px; width: 62%; background: #F2F3F5"></span></span>
+  </a>
+  <nav aria-label="Main" style="height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: none; background: linear-gradient(transparent, #0F1014 30%)">
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="Books.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"></path><path d="M5 17a3 3 0 0 1 3-3h11"></path></svg>Books</a>
+    <a href="Music.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle></svg>Music</a>
+    <a href="Podcasts.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #F2F3F5"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v4"></path></svg>Podcasts</a>
+    <a href="Library.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #A7ADB8"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 4l5 16"></path></svg>Library</a>
+  </nav>
+
+  <sc-if value="{{sheetOpen}}" hint-placeholder-val="{{ false }}">
+    <button aria-label="Close add podcast sheet" onClick="{{closeSheet}}" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6)"></button>
+    <div role="dialog" aria-label="Add podcast" style="position: absolute; left: 0; right: 0; bottom: 0; background: #1E2027; border-radius: 16px 16px 0 0; padding: 8px 16px 24px; box-sizing: border-box; max-height: 760px; overflow-y: auto">
+      <div style="display: flex; align-items: center; justify-content: space-between">
+        <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700">Add podcast</h2>
+        <button aria-label="Close" onClick="{{closeSheet}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+      </div>
+
+      <label for="rss-url" style="display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: #D4D7DD">RSS feed URL</label>
+      <input id="rss-url" type="url" placeholder="https://example.com/feed.xml" style="margin-top: 6px; width: 100%; height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; background: #0F1014; border: 1px solid #3A3E49; font-size: 14px">
+
+      <p style="margin: 12px 0 0; text-align: center; font-size: 12px; color: #A7ADB8">or</p>
+
+      <label for="pod-search" style="display: block; font-size: 12px; font-weight: 600; color: #D4D7DD">Search for a show</label>
+      <div style="margin-top: 6px; height: 44px; border-radius: 8px; background: #0F1014; border: 1px solid #3A3E49; display: flex; align-items: center; gap: 8px; padding: 0 12px">
+        <svg class="ic sm" viewBox="0 0 24 24" style="color: #A7ADB8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input id="pod-search" type="search" placeholder="Show name or topic" style="flex: 1; min-width: 0; height: 40px; background: none; border: 0; outline: none; font-size: 14px">
+      </div>
+
+      <sc-if value="{{isAdmin}}" hint-placeholder-val="{{ true }}">
+        <div role="radiogroup" aria-label="How episodes are kept" style="margin-top: 18px">
+          <p style="margin: 0 0 8px; font-size: 12px; font-weight: 600; color: #D4D7DD">Episodes</p>
+          <sc-for list="{{modes}}" as="m" hint-placeholder-count="2">
+            <button role="radio" aria-checked="{{m.checked}}" onClick="{{m.pick}}" style="{{m.style}}">
+              <span style="{{m.dot}}"></span>
+              <span style="flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left">
+                <span style="font-size: 14px; font-weight: 700">{{m.label}}</span>
+                <span style="font-size: 12px; line-height: 1.4; color: #C4C9D2">{{m.help}}</span>
+              </span>
+            </button>
+          </sc-for>
+          <p style="margin: 8px 0 0; font-size: 12px; color: #A7ADB8">Only admins and library admins see this choice. Everyone else always streams.</p>
+        </div>
+      </sc-if>
+
+      <button onClick="{{closeSheet}}" style="margin-top: 18px; width: 100%; height: 48px; border-radius: 24px; background: {{accent}}; color: #1A1206; font-size: 14px; font-weight: 700">Add podcast</button>
+    </div>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F5B041","options":["#F5B041","#4FD1C5","#8B9CFF","#FF7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sheetOpen: false, mode: 'stream', dl: {}, playing: true };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#F5B041';
+    const { sheetOpen, mode, dl, playing } = this.state;
+    const shows = [
+      { name: 'Field Notes', bg: '#1F5E57', fg: '#E3F4EF', unplayed: 3 },
+      { name: 'Load Path', bg: '#8A3B12', fg: '#FFE8D6', unplayed: 1 },
+      { name: 'Small Hours', bg: '#2A2F5C', fg: '#E0E3FA', unplayed: 0 },
+      { name: 'Open Ledger', bg: '#5B3A75', fg: '#F2E6FA', unplayed: 5 },
+      { name: 'Deep Time', bg: '#3A1418', fg: '#F3DADC', unplayed: 0 },
+      { name: 'Harbour Radio', bg: '#7A5A14', fg: '#FFF4D9', unplayed: 2 }
+    ].map((s) => ({
+      name: s.name, bg: s.bg, fg: s.fg, unplayed: s.unplayed,
+      hasBadge: s.unplayed > 0,
+      badgeLabel: s.unplayed + ' unplayed episodes'
+    }));
+    const eps = [
+      { id: 'a', title: 'Ep. 215: The lighthouse keepers', meta: 'Field Notes · Today · 46 min', mark: 'Field Notes', bg: '#1F5E57', fg: '#E3F4EF' },
+      { id: 'b', title: 'How bridges fail', meta: 'Load Path · Yesterday · 1 hr 4 min', mark: 'Load Path', bg: '#8A3B12', fg: '#FFE8D6' },
+      { id: 'c', title: 'The ledger of small things', meta: 'Open Ledger · Yesterday · 38 min', mark: 'Open Ledger', bg: '#5B3A75', fg: '#F2E6FA' },
+      { id: 'd', title: 'Tide tables', meta: 'Harbour Radio · 2 days ago · 29 min', mark: 'Harbour Radio', bg: '#7A5A14', fg: '#FFF4D9' }
+    ];
+    const episodes = eps.map((e) => {
+      const on = !!dl[e.id];
+      return {
+        title: e.title, meta: e.meta, mark: e.mark, bg: e.bg, fg: e.fg,
+        dl: on, notDl: !on,
+        dlLabel: on ? 'Remove download' : 'Download episode',
+        dlColor: on ? accent : '#A7ADB8',
+        toggleDl: () => { const next = Object.assign({}, dl); next[e.id] = !on; this.setState({ dl: next }); }
+      };
+    });
+    const modeDefs = [
+      ['stream', 'Stream (default)', 'Keeps nothing in the bucket and plays from the publisher.'],
+      ['preserve', 'Preserve on server', "Copies episodes into the server's storage so they survive the feed removing them."]
+    ];
+    const modes = modeDefs.map(([id, label, help]) => ({
+      label, help,
+      checked: mode === id ? 'true' : 'false',
+      pick: () => this.setState({ mode: id }),
+      style: 'width: 100%; min-height: 64px; margin-bottom: 8px; padding: 10px 12px; box-sizing: border-box; border-radius: 8px; display: flex; align-items: flex-start; gap: 12px; background: #0F1014; border: 2px solid ' + (mode === id ? accent : '#3A3E49'),
+      dot: 'width: 18px; height: 18px; flex: none; margin-top: 2px; border-radius: 50%; box-sizing: border-box; border: 2px solid ' + (mode === id ? accent : '#6B717D') + '; background: ' + (mode === id ? accent : 'transparent')
+    }));
+    return {
+      accent,
+      shows,
+      episodes,
+      modes,
+      isAdmin: true,
+      sheetOpen,
+      openSheet: () => this.setState({ sheetOpen: true }),
+      closeSheet: () => this.setState({ sheetOpen: false }),
+      playing,
+      paused: !playing,
+      playLabel: playing ? 'Pause' : 'Play',
+      togglePlay: (e) => { if (e && e.preventDefault) e.preventDefault(); this.setState({ playing: !playing }); }
+    };
+  }
+}
+</script>
+</body>
+</html>
