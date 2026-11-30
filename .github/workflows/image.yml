@@ -33,10 +33,11 @@ concurrency:
 
 jobs:
   image:
-    # From CI: only a successful run of a push to main (never a pull request's run).
+    # From CI: only a successful run of a push to main, or a manual CI run on main (never a pull request's run).
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     steps:
       - id: pick

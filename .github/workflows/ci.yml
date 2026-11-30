@@ -1,7 +1,9 @@
 name: CI
 
 # Docs-only and Android-only changes skip CI (and so the image build, which waits for CI on main).
-# The Android app has its own workflow (android.yml).
+# The Android app has its own workflow (android.yml). Run it by hand (Actions > CI > Run workflow, or
+# `gh workflow run ci.yml --ref <branch>`) when a push was skipped, e.g. a history rewrite; a manual
+# run on main that passes also feeds the image build, like a push.
 on:
   push:
     branches: [main]
@@ -10,6 +12,7 @@ on:
   pull_request:
     paths-ignore:
       ["**/*.md", "docs/**", "LICENSE", "apps/android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
