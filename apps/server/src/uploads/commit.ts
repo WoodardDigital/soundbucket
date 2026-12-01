@@ -20,7 +20,13 @@ import { normalizeTags } from "../scan/music-tags.js";
 import { audioMagicOk } from "../scan/probe.js";
 import { isNoSuchUpload, ReadOnlyViolationError } from "../storage/s3.js";
 import type { Storage } from "../storage/storage.js";
-import { DRIVE_BUCKET, driveOf, isDriveLibrary, type UploadsRuntime } from "./context.js";
+import {
+  DRIVE_BUCKET,
+  driveOf,
+  isDriveLibrary,
+  libraryReadOnly,
+  type UploadsRuntime,
+} from "./context.js";
 import type { Hints } from "./paths.js";
 import {
   chunkCount,
@@ -277,7 +283,7 @@ export function createCommitter(rt: UploadsRuntime) {
     const drive = isDriveLibrary(lib);
     // Read-only storage: leave the session `completing`; a later start in write mode finishes it.
     // (`SB_S3_READ_ONLY` describes the bucket; a Drive session is governed by `SB_DRIVE_READ_ONLY`.)
-    if (drive ? rt.config.drive.readOnly : rt.readOnly) return;
+    if (drive ? rt.config.drive.readOnly : libraryReadOnly(rt, lib)) return;
     const kind = lib.kind as UploadKind;
     const files = () =>
       db
@@ -722,7 +728,7 @@ export function createCommitter(rt: UploadsRuntime) {
         .all();
       const rows = completing.filter((r) => {
         const l = db.select().from(libraries).where(eq(libraries.id, r.libraryId)).get();
-        return !rt.readOnly || isDriveLibrary(l);
+        return !l || !libraryReadOnly(rt, l);
       });
       for (const r of rows) this.enqueue(r.id);
       const unscanned = db
@@ -737,7 +743,7 @@ export function createCommitter(rt: UploadsRuntime) {
         .all();
       for (const u of unscanned) {
         const lib = db.select().from(libraries).where(eq(libraries.id, u.libraryId)).get();
-        if (!lib || (rt.readOnly && !isDriveLibrary(lib))) continue;
+        if (!lib || libraryReadOnly(rt, lib)) continue;
         const folders = db
           .select({ k: uploadFiles.finalKey })
           .from(uploadFiles)

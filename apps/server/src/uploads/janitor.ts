@@ -2,7 +2,7 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { overlapForm, prefixesOverlap } from "../auth/libraries.js";
 import { libraries, uploadedObjects, uploadFiles, uploads } from "../db/schema.js";
-import type { UploadsRuntime } from "./context.js";
+import { libraryReadOnly, type UploadsRuntime } from "./context.js";
 import { ACTIVE_SESSION, discardFiles, driveCleanup } from "./sessions.js";
 
 const DAY = 86_400_000;
@@ -62,7 +62,8 @@ export function createJanitor(rt: UploadsRuntime) {
   const buckets = (): string[] => {
     const set = new Set<string>([rt.config.s3.bucket, rt.config.uploads.userLibraryBucket]);
     for (const l of db.select({ b: libraries.bucket }).from(libraries).all()) if (l.b) set.add(l.b);
-    return [...set];
+    // Only buckets this server may write to: the janitor never lists or deletes in a read-only one.
+    return [...set].filter((b) => rt.isBucketWritable(b));
   };
 
   /** Prefixes in `bucket` that hold media or backups: libraries, the user root, backups, `_system/`. */
@@ -82,11 +83,11 @@ export function createJanitor(rt: UploadsRuntime) {
       .from(uploads)
       .where(and(eq(uploads.status, "open"), lt(uploads.expiresAt, now())))
       .all();
-    // With read-only S3 only Drive sessions are touched (Drive has its own switch).
+    // Sessions on a read-only bucket are left alone (Drive has its own switch).
     const due = all.filter((u) => {
-      if (!rt.readOnly) return true;
+      if (!rt.config.s3.readOnly) return true;
       const l = db.select().from(libraries).where(eq(libraries.id, u.libraryId)).get();
-      return l?.storageType === "gdrive";
+      return l ? !libraryReadOnly(rt, l) : false;
     });
     for (const u of due) {
       await discardFiles(rt, u.id, [...IN_FLIGHT], "expired");

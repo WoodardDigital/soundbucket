@@ -68,7 +68,7 @@ export function createUploads(ctx: UploadsContext) {
       const u = fresh(user);
       const reason = rt.readOnly ? "read_only" : cfg.enabled ? null : "disabled";
       let createReason: UploadsAvailability["createUnavailableReason"] = null;
-      if (rt.readOnly) createReason = "read_only";
+      if (!rt.isBucketWritable(cfg.userLibraryBucket)) createReason = "read_only";
       else if (!cfg.enabled) createReason = "disabled";
       else if (!cfg.userLibraryPrefix) createReason = "not_configured";
       else if (!u.isAdmin && u.maxLibraries === 0) createReason = "no_allowance";
@@ -87,7 +87,9 @@ export function createUploads(ctx: UploadsContext) {
 
     /** Checks done before the rate limiter on `POST /api/libraries` (5a.10 order). */
     assertCanCreateLibraries(): void {
-      if (rt.readOnly) throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
+      if (!rt.isBucketWritable(cfg.userLibraryBucket)) {
+        throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
+      }
       if (!cfg.enabled)
         throw err(409, "uploads_disabled", "Uploads have been turned off by an admin.");
       if (!cfg.userLibraryPrefix) {

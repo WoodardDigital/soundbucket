@@ -358,6 +358,8 @@ Music works read-only: the scan, tag probing, cover extraction, streaming and do
 
 Podcasts work read-only in stream mode: adding a feed, polling, covers, playback, the enclosure proxy and the audio cache make no bucket request at all. Keeping episodes in the bucket (`preserve`, pinning, "clear") is refused with `409 bucket_read_only`. See [Storage modes](#storage-modes).
 
+Keep the media bucket read-only and let members upload into a separate bucket with its own key: set `SB_S3_READ_ONLY=true`, `SB_USER_LIBRARY_BUCKET=<other bucket>` and `SB_UPLOADS_S3_ACCESS_KEY_ID`/`SB_UPLOADS_S3_SECRET_ACCESS_KEY`. User libraries and uploads then work in that bucket only; libraries in the media bucket still refuse uploads, and the upload janitor never touches a read-only bucket. Podcast "keep a copy" stays on the media bucket and stays refused.
+
 Read-only mode applies to the media bucket only. Backups still go to `SB_BACKUP_S3_BUCKET`, unless that is the media bucket and no separate backup key is set: then backups fall back to local storage. With `SB_BACKUP_S3_ACCESS_KEY_ID` and `SB_BACKUP_S3_SECRET_ACCESS_KEY` set, backups use their own client and go to S3 even then.
 
 ## First run and the setup token
@@ -1265,7 +1267,9 @@ that client only). No spooling to disk, so no `/tmp` sizing is needed and memory
 | `SB_UPLOAD_HISTORY_DAYS` | 30 | How long finished sessions are kept |
 | `SB_UPLOAD_STAGING_PREFIX` | `incoming/` | Staging prefix in every library bucket; reserved |
 | `SB_UPLOAD_JANITOR_CRON` | `*/15 * * * *` | Janitor schedule |
-| `SB_USER_LIBRARY_BUCKET` | media bucket | Bucket for user-created libraries (same endpoint and credentials) |
+| `SB_USER_LIBRARY_BUCKET` | media bucket | Bucket for user-created libraries (same endpoint and credentials unless `SB_UPLOADS_S3_*` is set) |
+| `SB_UPLOADS_S3_ACCESS_KEY_ID`, `SB_UPLOADS_S3_SECRET_ACCESS_KEY` | unset | Optional. Set both or neither. A separate key for uploads into `SB_USER_LIBRARY_BUCKET`, which must then be set and differ from the media bucket. That bucket stays writable through this key even with `SB_S3_READ_ONLY=true`; writes are limited to the user-library and staging prefixes of that one bucket. |
+| `SB_UPLOADS_S3_ENDPOINT`, `SB_UPLOADS_S3_REGION`, `SB_UPLOADS_S3_FORCE_PATH_STYLE` | media values | Optional. Where the user-library bucket lives. Needs the key pair above (an endpoint without keys is a config error). |
 | `SB_USER_LIBRARY_PREFIX` | unset | Root for user libraries (`users/`). Unset: users cannot create libraries |
 
 Invalid values stop startup with the variable name. The staging prefix and the user-library prefix may not

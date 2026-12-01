@@ -46,7 +46,10 @@ export interface UploadsContext {
 }
 
 export interface UploadsRuntime extends UploadsContext {
+  /** True when no S3 bucket is writable at all (`SB_S3_READ_ONLY` without a separate upload key). */
   readOnly: boolean;
+  /** Per-bucket answer: may this server write objects into `bucket`? (Drive has its own switch.) */
+  isBucketWritable: (bucket: string) => boolean;
   stallMs: number;
   limiter: UploadLimiter;
   userMutex: KeyedMutex;
@@ -57,7 +60,13 @@ export interface UploadsRuntime extends UploadsContext {
 export function createRuntime(ctx: UploadsContext): UploadsRuntime {
   return {
     ...ctx,
-    readOnly: ctx.config.s3.readOnly,
+    readOnly: ctx.config.s3.readOnly && !ctx.config.uploads.s3,
+    // Reads `rt.readOnly` late (tests flip it): the user-library bucket behind its own key is
+    // writable whatever the media flag says; every other bucket follows the media flag.
+    isBucketWritable(bucket) {
+      if (ctx.config.uploads.s3 && bucket === ctx.config.uploads.s3.bucket) return true;
+      return !this.readOnly && !ctx.config.s3.readOnly;
+    },
     stallMs: ctx.stallMs ?? 60_000,
     limiter: new UploadLimiter(
       ctx.config.uploads.maxParallelPerUser,
@@ -81,6 +90,12 @@ export const mediaBucketOf = (
   rt: UploadsRuntime,
   lib: { bucket: string | null; storageType?: string },
 ): string => (isDriveLibrary(lib) ? DRIVE_BUCKET : (lib.bucket ?? rt.config.s3.bucket));
+
+/** True when an S3 library's bucket is read-only (Drive libraries answer to their own switch). */
+export const libraryReadOnly = (
+  rt: UploadsRuntime,
+  lib: { bucket: string | null; storageType?: string },
+): boolean => !isDriveLibrary(lib) && !rt.isBucketWritable(mediaBucketOf(rt, lib));
 
 /** The Drive backend, or a `409 drive_disabled` when Drive is off (a Drive library without a backend). */
 export function driveOf(rt: UploadsRuntime): DriveUploads {

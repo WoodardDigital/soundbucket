@@ -21,7 +21,7 @@ import { immediate } from "../db/client.js";
 import { type Library, libraryPurges, type User, uploadedObjects, uploads } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
 import { DELETE_OBJECTS_MAX, unsafeKey } from "../storage/write-scope.js";
-import { mediaBucketOf, type UploadsRuntime } from "./context.js";
+import { libraryReadOnly, mediaBucketOf, type UploadsRuntime } from "./context.js";
 import { prefixReserved, READ_ONLY_MESSAGE, stagingOverlaps } from "./sessions.js";
 
 const err = (status: number, code: string, message: string) => new HttpError(status, code, message);
@@ -100,7 +100,7 @@ export function createPurge(rt: UploadsRuntime, opts: { retryDelayMs?: number } 
   function blockOf(lib: Library): PurgeBlock | null {
     // Drive libraries have no objects in the bucket; their files are never purged from here.
     if (lib.storageType === "gdrive") return "not_writable";
-    if (rt.readOnly) return "read_only";
+    if (libraryReadOnly(rt, lib)) return "read_only";
     const form = overlapForm(lib.prefix);
     const bucket = mediaBucketOf(rt, lib);
     if (prefixesOverlap(form, "_system/")) return "not_writable";
@@ -351,7 +351,7 @@ export function createPurge(rt: UploadsRuntime, opts: { retryDelayMs?: number } 
     /** Start (or retry) a purge. Returns at once; poll `job`. */
     start(user: User, libraryId: string): PurgeProgress {
       const lib = authorize(user, libraryId);
-      if (rt.readOnly) throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
+      if (libraryReadOnly(rt, lib)) throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
       if (running.has(lib.id)) throw err(409, "purge_in_progress", "A purge is already running.");
       const block = blockOf(lib);
       if (block === "overlap") {

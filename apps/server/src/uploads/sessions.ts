@@ -23,6 +23,7 @@ import {
   DRIVE_BUCKET,
   driveOf,
   isDriveLibrary,
+  libraryReadOnly,
   mediaBucketOf,
   type UploadsRuntime,
 } from "./context.js";
@@ -58,9 +59,14 @@ export function assertUploadsEnabled(rt: UploadsRuntime): void {
 }
 
 /** Read-only and kill switch for the storage a library lives on. */
-export function assertUploadsOnFor(rt: UploadsRuntime, lib: { storageType?: string } | null): void {
+export function assertUploadsOnFor(
+  rt: UploadsRuntime,
+  lib: { bucket: string | null; storageType?: string } | null,
+): void {
   if (isDriveLibrary(lib)) assertUploadsEnabled(rt);
-  else assertUploadsOn(rt);
+  else if (lib && libraryReadOnly(rt, lib)) {
+    throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
+  } else assertUploadsOn(rt);
 }
 
 export const ACTIVE_SESSION = ["open", "completing"] as const;
@@ -804,7 +810,8 @@ export function createSessions(rt: UploadsRuntime, enqueueCommit: (id: string) =
 function assertWritableForCleanup(rt: UploadsRuntime, libraryId: string): void {
   const lib = rt.db.select().from(libraries).where(eq(libraries.id, libraryId)).get();
   if (isDriveLibrary(lib)) return;
-  if (rt.readOnly) throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
+  if (!lib ? rt.readOnly : libraryReadOnly(rt, lib))
+    throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
 }
 
 /** After the files of a Drive session are discarded, the session's staging folder goes to the bin. */

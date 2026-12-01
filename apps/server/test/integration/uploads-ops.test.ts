@@ -503,6 +503,49 @@ describe("user libraries", () => {
     ).toBe("not_configured");
   });
 
+  it("read-only media with a separate upload key: members upload into the user-library bucket; media stays untouched", async () => {
+    const media = await newBucket();
+    const second = await newBucket();
+    const app = await boot(media, {
+      SB_S3_READ_ONLY: "true",
+      SB_USER_LIBRARY_PREFIX: "users/",
+      SB_USER_LIBRARY_BUCKET: second,
+      // The test container has one root user: it stands in for a key that only reaches `second`.
+      SB_UPLOADS_S3_ACCESS_KEY_ID: container.getUsername(),
+      SB_UPLOADS_S3_SECRET_ACCESS_KEY: container.getPassword(),
+    });
+    const root = await app.addUser("rootu", { admin: true });
+    const u = await app.addUser("sepkey", { maxLibraries: 1, maxStorageBytes: 50 * MB });
+    expect((await app.call("GET", "/api/me", { cookie: u.cookie })).json.uploads).toMatchObject({
+      available: true,
+      canCreateLibraries: true,
+    });
+    const made = await app.call("POST", "/api/libraries", {
+      cookie: u.cookie,
+      body: { name: "Mine", kind: "book" },
+    });
+    expect(made.status).toBe(201);
+    const buf = fx.tone("sk", { title: "Separate Key" }, 5);
+    const final = await upload(app, u.cookie, made.json.library.id, [["a.mp3", buf]], {
+      author: "S",
+      title: "Own Key",
+    });
+    expect(final.status).toBe("complete");
+    expect(await listKeys(admin, media)).toEqual([]);
+    expect((await listKeys(admin, second)).filter((k) => k.startsWith("users/"))).toHaveLength(1);
+    expect(await listKeys(admin, second, "incoming/")).toEqual([]);
+    // A library in the (read-only) media bucket still refuses uploads.
+    const books = app.library("Books", "book", "books/");
+    const refused = await app.call("POST", "/api/uploads", {
+      cookie: root.cookie,
+      body: { libraryId: books.id, files: [{ name: "a.mp3", size: 10 }] },
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error.code).toBe("storage_read_only");
+    expect(await listKeys(admin, media)).toEqual([]);
+    expect(await app.writeCalls("media")).toBe(0);
+  });
+
   it("a library in a second bucket scans, streams and takes uploads through the registry", async () => {
     const media = await newBucket();
     const second = await newBucket();

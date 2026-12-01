@@ -232,6 +232,13 @@ export interface UploadSettings {
   userLibraryBucket: string;
   /** Root prefix for user libraries (`users/`); undefined = users cannot create libraries. */
   userLibraryPrefix?: string;
+  /**
+   * Own S3 connection for uploads into the user-library bucket (set when
+   * `SB_UPLOADS_S3_ACCESS_KEY_ID` is). Lets the media bucket stay read-only while members upload to
+   * another bucket with a separate key. `bucket` is `userLibraryBucket`, `readOnly` is false. Secrets:
+   * redacted in the config dump.
+   */
+  s3?: S3Settings;
 }
 
 const MIB = 1024 * 1024;
@@ -429,6 +436,27 @@ const envSchema = z.object({
   SB_BACKUP_S3_ACCESS_KEY_ID: optionalStr,
   SB_BACKUP_S3_SECRET_ACCESS_KEY: optionalStr,
   SB_BACKUP_S3_FORCE_PATH_STYLE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v === "") return undefined;
+      if (["true", "1", "yes"].includes(v)) return true;
+      if (["false", "0", "no"].includes(v)) return false;
+      ctx.addIssue({ code: "custom", message: "must be true/false/1/0/yes/no" });
+      return z.NEVER;
+    }),
+  SB_UPLOADS_S3_ENDPOINT: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .pipe(z.url("must be a valid URL").optional()),
+  SB_UPLOADS_S3_REGION: optionalStr,
+  SB_UPLOADS_S3_ACCESS_KEY_ID: optionalStr,
+  SB_UPLOADS_S3_SECRET_ACCESS_KEY: optionalStr,
+  SB_UPLOADS_S3_FORCE_PATH_STYLE: z
     .string()
     .trim()
     .toLowerCase()
@@ -785,6 +813,52 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ? normalizeUploadPrefix(e.SB_USER_LIBRARY_PREFIX, "SB_USER_LIBRARY_PREFIX", upIssues)
     : undefined;
   const userLibraryBucket = e.SB_USER_LIBRARY_BUCKET ?? s3.bucket;
+  // Separate upload credentials: a key pair or nothing. Media keys never go to another endpoint.
+  const upKey = e.SB_UPLOADS_S3_ACCESS_KEY_ID;
+  const upSecret = e.SB_UPLOADS_S3_SECRET_ACCESS_KEY;
+  if (Boolean(upKey) !== Boolean(upSecret)) {
+    upIssues.push(
+      "SB_UPLOADS_S3_ACCESS_KEY_ID and SB_UPLOADS_S3_SECRET_ACCESS_KEY: set both or neither",
+    );
+  }
+  if (e.SB_UPLOADS_S3_ENDPOINT && !(upKey && upSecret)) {
+    upIssues.push(
+      "SB_UPLOADS_S3_ENDPOINT: needs SB_UPLOADS_S3_ACCESS_KEY_ID and SB_UPLOADS_S3_SECRET_ACCESS_KEY " +
+        "(the media keys are never sent to a different endpoint)",
+    );
+  }
+  if (upKey && upSecret) {
+    if (!e.SB_USER_LIBRARY_BUCKET) {
+      upIssues.push(
+        "SB_UPLOADS_S3_ACCESS_KEY_ID: needs SB_USER_LIBRARY_BUCKET (the bucket it writes to)",
+      );
+    } else if (userLibraryBucket === s3.bucket) {
+      upIssues.push(
+        "SB_USER_LIBRARY_BUCKET: must differ from the media bucket when SB_UPLOADS_S3_* is set",
+      );
+    }
+  }
+  const uploadsS3: S3Settings | undefined =
+    upKey && upSecret
+      ? {
+          endpoint: e.SB_UPLOADS_S3_ENDPOINT ?? s3.endpoint,
+          region: e.SB_UPLOADS_S3_REGION ?? s3.region,
+          bucket: userLibraryBucket,
+          accessKeyId: upKey,
+          secretAccessKey: upSecret,
+          forcePathStyle: e.SB_UPLOADS_S3_FORCE_PATH_STYLE ?? s3.forcePathStyle,
+          readOnly: false,
+        }
+      : undefined;
+  if (
+    !uploadsS3 &&
+    (e.SB_UPLOADS_S3_REGION !== undefined || e.SB_UPLOADS_S3_FORCE_PATH_STYLE !== undefined)
+  ) {
+    warnings.push(
+      "SB_UPLOADS_S3_REGION and SB_UPLOADS_S3_FORCE_PATH_STYLE are ignored without " +
+        "SB_UPLOADS_S3_ACCESS_KEY_ID and SB_UPLOADS_S3_SECRET_ACCESS_KEY.",
+    );
+  }
   // The janitor deletes unknown objects under staging, so it must never reach backups.
   if (
     target.kind === "s3" &&
@@ -810,7 +884,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         "SB_USER_LIBRARY_PREFIX: must not overlap the backup prefix (SB_BACKUP_S3_PREFIX)",
       );
     }
-    if (s3.readOnly) {
+    if (s3.readOnly && !uploadsS3) {
       warnings.push(
         "SB_S3_READ_ONLY=true with SB_USER_LIBRARY_PREFIX set: user libraries are off while storage is read-only.",
       );
@@ -927,6 +1001,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       historyDays: e.SB_UPLOAD_HISTORY_DAYS,
       userLibraryBucket,
       userLibraryPrefix,
+      s3: uploadsS3,
     },
     drive,
     lidarr,
@@ -1198,6 +1273,12 @@ export function redactConfig(config: Config): Record<string, unknown> {
       ...config.backup,
       s3: config.backup.s3
         ? { ...config.backup.s3, accessKeyId: REDACTED, secretAccessKey: REDACTED }
+        : undefined,
+    },
+    uploads: {
+      ...config.uploads,
+      s3: config.uploads.s3
+        ? { ...config.uploads.s3, accessKeyId: REDACTED, secretAccessKey: REDACTED }
         : undefined,
     },
     drive: {

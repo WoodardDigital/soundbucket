@@ -221,6 +221,8 @@ Google Drive settings (`SB_DRIVE_*`) are in [OPERATIONS.md](OPERATIONS.md#google
 | `SB_BACKUP_S3_ENDPOINT`, `SB_BACKUP_S3_REGION`, `SB_BACKUP_S3_FORCE_PATH_STYLE` | media values | Optional. Where backups go when they use their own account. Needs the key pair below (an endpoint without keys is a config error). |
 | `SB_BACKUP_S3_ACCESS_KEY_ID`, `SB_BACKUP_S3_SECRET_ACCESS_KEY` | media keys | Optional. Set both or neither. When set, backups use their own S3 client, which `SB_S3_READ_ONLY` does not affect, and writes are limited to the backup prefix. |
 | `SB_BACKUP_LOCAL_DIR` | `<data>/backups` | |
+| `SB_UPLOADS_S3_ACCESS_KEY_ID`, `SB_UPLOADS_S3_SECRET_ACCESS_KEY` | unset | Optional. Set both or neither. Keep the media bucket read-only and let members upload into a separate bucket with its own key: needs `SB_USER_LIBRARY_BUCKET` (different from the media bucket). Writes are limited to that bucket. |
+| `SB_UPLOADS_S3_ENDPOINT`, `SB_UPLOADS_S3_REGION`, `SB_UPLOADS_S3_FORCE_PATH_STYLE` | media values | Optional. Connection of the user-library bucket; needs the key pair above. |
 | `SB_BACKUP_CRON` / `SB_BACKUP_VERIFY_CRON` | `0 3,15 * * *` / `30 4 * * 0` | Backup every 12 h; weekly restore-test. |
 | `SB_BACKUP_KEEP_RECENT` / `_WEEKLY` / `_MONTHLY` | `14` / `8` / `6` | Retention. |
 | `SB_BACKUP_MAX_AGE_HOURS` | `24` | Startup catch-up backup if the newest is older (0 = off). |

@@ -105,13 +105,16 @@ export function createUploaded(rt: UploadsRuntime) {
     /** Delete a group (`group`) or one object (`object`). `404` hides unknown and not-yours alike. */
     async remove(user: User, by: "group" | "object", id: string): Promise<UploadedDeleteResponse> {
       // S3 read-only refuses as ever, unless every row is a Drive file (Drive has its own switch).
-      if (rt.readOnly) {
+      if (rt.config.s3.readOnly) {
         const any = db
           .select()
           .from(uploadedObjects)
           .where(by === "group" ? eq(uploadedObjects.groupId, id) : eq(uploadedObjects.id, id))
           .all();
-        if (any.length === 0 || any.some((r) => r.remoteId === null)) {
+        const stuck = any.some(
+          (r) => r.remoteId === null && !rt.isBucketWritable(r.bucket ?? rt.config.s3.bucket),
+        );
+        if (any.length === 0 || stuck) {
           throw err(409, "storage_read_only", READ_ONLY_MESSAGE);
         }
       }

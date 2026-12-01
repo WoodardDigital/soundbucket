@@ -39,11 +39,41 @@ export function createStorage(
     name === config.s3.bucket ||
     name === config.uploads?.userLibraryBucket ||
     (opts.isAllowedBucket?.(name) ?? false);
+  // Own connection for the user-library bucket (separate key, writable) while media may stay
+  // read-only. Reads and uploads of that one bucket go through this one client; every other bucket
+  // is unchanged.
+  const upS3 = config.uploads?.s3;
+  const userBucket = upS3?.bucket;
+  const userSettings = upS3 && opts.forceReadOnlyMedia ? { ...upS3, readOnly: true } : upS3;
+  // Allowlist for the user-library client: writes only into the user-library bucket (the guard in
+  // write-scope.ts still limits keys to library and staging prefixes, never the backup scope).
+  const userScope: WriteScopeResolver | undefined =
+    opts.writeScope && userBucket
+      ? { ...opts.writeScope, isAllowedBucket: (b: string) => b === userBucket }
+      : opts.writeScope;
+  const userOverrides =
+    userSettings && userBucket
+      ? new Map([
+          [
+            userBucket,
+            {
+              client: createS3Client(userSettings, {
+                label: "uploads",
+                metrics,
+                writeScope: userScope,
+                onScopeViolation: opts.onScopeViolation,
+              }),
+              readOnly: userSettings.readOnly,
+            },
+          ],
+        ])
+      : undefined;
   const registry = new S3StoreRegistry({
     client: mediaClient,
     mediaBucket: config.s3.bucket,
     readOnly: mediaSettings.readOnly,
     isAllowedBucket: allowed,
+    bucketOverrides: userOverrides,
   });
   const media = registry.media;
   const uploadsClient = createS3Client(mediaSettings, {
@@ -57,6 +87,7 @@ export function createStorage(
     mediaBucket: config.s3.bucket,
     readOnly: mediaSettings.readOnly,
     isAllowedBucket: allowed,
+    bucketOverrides: userOverrides,
   });
   const target = config.backup.target;
   if (target.kind === "local") {

@@ -693,7 +693,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
     });
     scheduler.start();
     // With read-only S3 the janitor still runs for Drive staging (Drive has its own read-only switch).
-    if (!config.s3.readOnly || drive.uploads) {
+    if (!uploads.runtime.readOnly || drive.uploads) {
       const janitorJob = new Cron(config.uploads.janitorCron, { protect: true }, () => {
         void uploads.janitor.run();
       });

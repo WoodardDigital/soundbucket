@@ -40,6 +40,11 @@ export interface S3RegistryOptions {
   readOnly: boolean;
   /** True for a bucket name stored on a library row or configured for user libraries. */
   isAllowedBucket: (name: string) => boolean;
+  /**
+   * Buckets served by their own client (their own key and endpoint), keyed by bucket name. The
+   * override wins over `client`/`readOnly`; every other bucket keeps the registry's client.
+   */
+  bucketOverrides?: ReadonlyMap<string, { client: S3Client; readOnly: boolean }>;
 }
 
 export class S3StoreRegistry implements StoreRegistry<ObjectStore> {
@@ -47,15 +52,22 @@ export class S3StoreRegistry implements StoreRegistry<ObjectStore> {
   private readonly stores = new Map<string, ObjectStore>();
 
   constructor(private readonly o: S3RegistryOptions) {
-    this.media = new ObjectStore(o.client, o.mediaBucket, o.readOnly);
+    this.media = this.make(o.mediaBucket);
     this.stores.set(o.mediaBucket, this.media);
+  }
+
+  private make(name: string): ObjectStore {
+    const own = this.o.bucketOverrides?.get(name);
+    return own
+      ? new ObjectStore(own.client, name, own.readOnly)
+      : new ObjectStore(this.o.client, name, this.o.readOnly);
   }
 
   forBucket(name: string): ObjectStore {
     const hit = this.stores.get(name);
     if (hit) return hit;
     if (!this.o.isAllowedBucket(name)) throw new UnknownBucketError();
-    const store = new ObjectStore(this.o.client, name, this.o.readOnly);
+    const store = this.make(name);
     this.stores.set(name, store);
     return store;
   }
