@@ -183,6 +183,13 @@
       "when": 1795827072002,
       "tag": "0025_guest_album_fold",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1796664551181,
+      "tag": "0026_play_history_snapshot",
+      "breakpoints": true
     }
   ]
 }

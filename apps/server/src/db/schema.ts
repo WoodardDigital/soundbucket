@@ -660,6 +660,17 @@ export const playHistory = sqliteTable(
     contextId: text("context_id"),
     /** Client UUID that makes a replayed play idempotent. */
     clientId: text("client_id"),
+    /**
+     * Snapshot of the media at play time, so the row outlives the track, book, episode or library
+     * (no foreign key anywhere). Null where unknown. Written by `progress/play-snapshot.ts`.
+     */
+    title: text("title"),
+    artist: text("artist"),
+    album: text("album"),
+    albumArtist: text("album_artist"),
+    genre: text("genre"),
+    durationMs: integer("duration_ms"),
+    libraryId: text("library_id"),
   },
   (t) => [
     index("play_history_user_started_idx").on(t.userId, t.startedAt),

@@ -94,8 +94,8 @@ describe("admin deletes a library it did not create", () => {
       "INSERT INTO bookmarks (id, user_id, book_item_id, position_ms, note, created_at, updated_at) VALUES ('b1', ?, ?, 5000, '', 1, 1)",
     ).run(alice.id, dune.itemId);
     db.prepare(
-      "INSERT INTO play_history (user_id, target_type, target_id, started_at, listened_ms) VALUES (?, 'book', ?, 1, 1000), (?, 'track', ?, 1, 1000)",
-    ).run(alice.id, dune.itemId, alice.id, trackId);
+      "INSERT INTO play_history (user_id, target_type, target_id, started_at, listened_ms, title, library_id) VALUES (?, 'book', ?, 1, 1000, 'Dune', ?), (?, 'track', ?, 1, 1000, 'Song', ?)",
+    ).run(alice.id, dune.itemId, shelf.id, alice.id, trackId, shelf.id);
     db.prepare(
       "INSERT INTO scan_runs (id, library_id, trigger, full, status, started_at) VALUES ('r1', ?, 'manual', 0, 'ok', 1)",
     ).run(shelf.id);
@@ -123,9 +123,14 @@ describe("admin deletes a library it did not create", () => {
     expect(count("SELECT count(*) n FROM scan_runs WHERE library_id = ?", shelf.id)).toBe(0);
     expect(count("SELECT count(*) n FROM progress WHERE target_id = ?", dune.itemId)).toBe(0);
     expect(count("SELECT count(*) n FROM bookmarks WHERE book_item_id = ?", dune.itemId)).toBe(0);
+    // Play history outlives the library, with its snapshot intact.
     expect(
-      count("SELECT count(*) n FROM play_history WHERE target_id IN (?, ?)", dune.itemId, trackId),
-    ).toBe(0);
+      count(
+        "SELECT count(*) n FROM play_history WHERE user_id = ? AND library_id = ? AND title IN ('Dune', 'Song')",
+        alice.id,
+        shelf.id,
+      ),
+    ).toBe(2);
     expect(count("SELECT count(*) n FROM playlist_tracks WHERE track_id = ?", trackId)).toBe(0);
     expect(count("SELECT count(*) n FROM item_search WHERE library_id = ?", shelf.id)).toBe(0);
     expect(count("SELECT count(*) n FROM music_search WHERE library_id = ?", shelf.id)).toBe(0);

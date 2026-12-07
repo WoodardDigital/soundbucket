@@ -13,6 +13,7 @@ import {
   type StoredBookmark,
   type StoredProgress,
 } from "./lww.js";
+import { playSnapshot } from "./play-snapshot.js";
 
 export interface ProgressView {
   targetType: "book" | "episode";
@@ -165,6 +166,7 @@ export function createProgressService(deps: {
             startedAt: Math.max(0, decision.row.clientUpdatedAt - listened),
             listenedMs: listened,
             deviceId: input.deviceId ?? null,
+            ...playSnapshot(tx, targetType, itemId),
           })
           .run();
       }

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { VISIBLE } from "../items/visibility.js";
 import { clampClientTime, MAX_LISTENED_MS, ProgressInputError } from "../progress/lww.js";
+import { trackSnapshot } from "../progress/play-snapshot.js";
 import type { UsageEstimator } from "../usage/estimate.js";
 import type { PlaylistService } from "./playlists.js";
 import type { MusicScope, MusicService } from "./service.js";
@@ -81,8 +82,9 @@ export function createPlaysService(deps: {
         contextType = null;
         contextId = null;
       }
+      const snap = trackSnapshot(db, body.trackId);
       const r = db.run(
-        sql`INSERT OR IGNORE INTO play_history (user_id, target_type, target_id, started_at, listened_ms, device_id, context_type, context_id, client_id) VALUES (${userId}, 'track', ${body.trackId}, ${startedAt}, ${listened}, ${body.deviceId}, ${contextType}, ${contextId}, ${body.clientId})`,
+        sql`INSERT OR IGNORE INTO play_history (user_id, target_type, target_id, started_at, listened_ms, device_id, context_type, context_id, client_id, title, artist, album, album_artist, genre, duration_ms, library_id) VALUES (${userId}, 'track', ${body.trackId}, ${startedAt}, ${listened}, ${body.deviceId}, ${contextType}, ${contextId}, ${body.clientId}, ${snap.title}, ${snap.artist}, ${snap.album}, ${snap.albumArtist}, ${snap.genre}, ${snap.durationMs ?? track.durationMs}, ${snap.libraryId ?? track.libraryId})`,
       );
       const recorded = r.changes > 0;
       if (recorded) {

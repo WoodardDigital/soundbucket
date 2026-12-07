@@ -21,16 +21,15 @@ const RESERVED_PREFIXES = ["_system/"];
  * Delete the rows of a library that carry no foreign key to it, before the library row goes (the
  * `items` and `episodes` subqueries must still see the library). These tables are keyed by a
  * polymorphic or plain id on purpose, so that user data survives a rescan; removing the library is
- * the one time it is dropped with the library. FTS tables do not cascade either.
+ * the one time it is dropped with the library. `play_history` is deliberately not purged: its rows
+ * carry a snapshot of the media (title, artist, library...) and stay as the member's listening
+ * history. FTS tables do not cascade either.
  */
 function purgeUnkeyedRows(tx: Tx, libraryId: string): void {
   const itemIds = sql`SELECT id FROM items WHERE library_id = ${libraryId}`;
   const episodeIds = sql`SELECT e.id FROM episodes e JOIN items i ON i.id = e.podcast_item_id WHERE i.library_id = ${libraryId}`;
   const trackIds = sql`SELECT id FROM tracks WHERE library_id = ${libraryId}`;
   tx.run(sql`DELETE FROM progress WHERE target_id IN (${itemIds}) OR target_id IN (${episodeIds})`);
-  tx.run(
-    sql`DELETE FROM play_history WHERE target_id IN (${itemIds}) OR target_id IN (${episodeIds}) OR target_id IN (${trackIds})`,
-  );
   tx.run(sql`DELETE FROM bookmarks WHERE book_item_id IN (${itemIds})`);
   tx.run(sql`DELETE FROM playlist_tracks WHERE track_id IN (${trackIds})`);
   tx.run(sql`DELETE FROM track_likes WHERE track_id IN (${trackIds})`);
