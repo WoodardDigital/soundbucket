@@ -4,7 +4,7 @@ import { longpress } from "$lib/music/longpress";
 import type { Selection } from "$lib/music/selection.svelte";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
-import { NOT_READY_LABEL, youtubeNotReady } from "$lib/youtube/api";
+import { NOT_READY_LABEL, notReadyFromPreserve, youtubeNotReady } from "$lib/youtube/api";
 import { effectiveProgress, playEpisode } from "./actions";
 import DlToggle from "./DlToggle.svelte";
 import { episodeMeta, episodeProgressPct, isInProgress, isPlayed } from "./format";
@@ -31,11 +31,14 @@ let {
   /** The show is a YouTube source: an episode with no copy yet says so. */
   youtube?: boolean;
 } = $props();
-const notReady = $derived(
-  youtube && !ep.preserved && !ep.pinned
-    ? NOT_READY_LABEL[youtubeNotReady.get(ep.id) ?? "not_downloaded"]
-    : null,
-);
+const notReady = $derived.by(() => {
+  if (!youtube || ep.preserved || ep.pinned) return null;
+  if (ep.preserveState !== undefined) {
+    const st = notReadyFromPreserve(ep.preserveState);
+    return st ? NOT_READY_LABEL[st] : null;
+  }
+  return NOT_READY_LABEL[youtubeNotReady.get(ep.id) ?? "not_downloaded"];
+});
 const selecting = $derived(sel?.active === true);
 
 const view = $derived({ ...ep, progress: effectiveProgress(ep) });

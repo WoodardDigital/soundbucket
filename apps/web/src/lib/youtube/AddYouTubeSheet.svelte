@@ -148,7 +148,10 @@ function onkeydown(e: KeyboardEvent) {
       </div>
 
       {#if resolved.alreadyAdded}
-        <p class="err" role="status">Already added</p>
+        <p class="err" role="status">
+          <span>Already added</span>
+          {#if resolved.podcastId}<a href="/podcasts/{resolved.podcastId}" class="link-accent" onclick={onclose}>Open it</a>{/if}
+        </p>
       {:else}
       <YouTubeOptions bind:options />
 

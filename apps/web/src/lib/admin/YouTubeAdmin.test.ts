@@ -9,6 +9,10 @@ const h = vi.hoisted(() => ({
   rollback: vi.fn(),
   setCookies: vi.fn(),
   clearCookies: vi.fn(),
+  createWorker: vi.fn(),
+  renameWorker: vi.fn(),
+  rotateWorker: vi.fn(),
+  revokeWorker: vi.fn(),
 }));
 vi.mock("$lib/youtube/api", async (orig) => ({
   ...(await orig<typeof import("$lib/youtube/api")>()),
@@ -20,11 +24,15 @@ vi.mock("$lib/youtube/api", async (orig) => ({
     adminRollbackYtdlp: h.rollback,
     adminSetCookies: h.setCookies,
     adminClearCookies: h.clearCookies,
+    adminCreateWorker: h.createWorker,
+    adminRenameWorker: h.renameWorker,
+    adminRotateWorker: h.rotateWorker,
+    adminRevokeWorker: h.revokeWorker,
   },
 }));
 
 import { ApiError } from "$lib/api/client";
-import type { YoutubeAdminStatus } from "$lib/youtube/api";
+import type { YoutubeAdminStatus, YoutubeWorkerInfo } from "$lib/youtube/api";
 import YouTubeAdmin from "./YouTubeAdmin.svelte";
 
 const status = (over: Partial<YoutubeAdminStatus> = {}): YoutubeAdminStatus => ({
@@ -277,5 +285,100 @@ describe("YouTube status", () => {
     render(YouTubeAdmin);
     expect(await screen.findByText("Working")).toBeInTheDocument();
     expect(screen.queryByText("YouTube needs attention.")).toBeNull();
+  });
+});
+
+const worker = (over: Partial<YoutubeWorkerInfo> = {}): YoutubeWorkerInfo => ({
+  id: "w1",
+  label: "Home box",
+  online: true,
+  createdAt: 1,
+  lastSeenAt: 2,
+  lastSeenAgoSec: 5,
+  version: "1.2.0",
+  ytdlpVersion: "2026.11.01",
+  revokedAt: null,
+  currentJob: null,
+  ...over,
+});
+
+describe("Fetch workers", () => {
+  beforeEach(() => {
+    h.status.mockResolvedValue(status({ enabled: true, workers: [worker()] }));
+  });
+
+  it("lists workers with their online state and the setup text", async () => {
+    render(YouTubeAdmin);
+    expect(await screen.findByText("Home box")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Online · worker 1.2.0 · yt-dlp 2026.11.01 · idle/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/worker README/)).toBeInTheDocument();
+  });
+
+  it("shows a created token once, with a warning, and does not keep it", async () => {
+    h.createWorker.mockResolvedValue({
+      worker: worker({ id: "w2", label: "Cloud" }),
+      token: "tok-secret",
+    });
+    render(YouTubeAdmin);
+    await fireEvent.input(await screen.findByLabelText("New worker name"), {
+      target: { value: "Cloud" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Add worker" }));
+    expect(await screen.findByLabelText("Worker token")).toHaveValue("tok-secret");
+    expect(screen.getByText(/won't be shown again/)).toBeInTheDocument();
+    expect(h.createWorker).toHaveBeenCalledWith("Cloud");
+    await fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByLabelText("Worker token")).toBeNull();
+    expect(document.body.textContent).not.toContain("tok-secret");
+  });
+
+  it("renames a worker", async () => {
+    h.renameWorker.mockResolvedValue(worker({ label: "Den" }));
+    render(YouTubeAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Rename Home box" }));
+    await fireEvent.input(screen.getByLabelText("Worker name"), { target: { value: "Den" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(h.renameWorker).toHaveBeenCalledWith("w1", "Den"));
+  });
+
+  it("rotates and shows the new token", async () => {
+    h.rotateWorker.mockResolvedValue({ worker: worker({ id: "w3" }), token: "tok-new" });
+    render(YouTubeAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Rotate token for Home box" }));
+    expect(await screen.findByLabelText("Worker token")).toHaveValue("tok-new");
+  });
+
+  it("asks before revoking", async () => {
+    h.revokeWorker.mockResolvedValue(undefined);
+    render(YouTubeAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Revoke Home box" }));
+    expect(h.revokeWorker).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(h.revokeWorker).toHaveBeenCalledWith("w1"));
+  });
+
+  it("says so when a save is refused for a worker or address problem", async () => {
+    h.status.mockResolvedValue(status({ availableBackends: ["ytdlp_local", "ytdlp_remote"] }));
+    h.settings.mockRejectedValue(
+      new ApiError({ kind: "http", status: 503, code: "youtube_worker_offline" }),
+    );
+    render(YouTubeAdmin);
+    await fireEvent.click(await enableBox());
+    await fireEvent.click(screen.getByLabelText(/against YouTube's terms of service/));
+    await fireEvent.click(screen.getByRole("radio", { name: /remote worker/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/No fetch worker is online/)).toBeInTheDocument();
+  });
+
+  it("keeps the Invidious address editable once Invidious is chosen", async () => {
+    h.status.mockResolvedValue(status({ availableBackends: ["ytdlp_local", "invidious"] }));
+    render(YouTubeAdmin);
+    await fireEvent.click(await screen.findByRole("radio", { name: /Invidious/ }));
+    const field = screen.getByLabelText("Invidious address");
+    expect(field).toBeEnabled();
+    await fireEvent.input(field, { target: { value: "https://i.example" } });
+    expect(field).toHaveValue("https://i.example");
   });
 });

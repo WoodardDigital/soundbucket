@@ -31,4 +31,27 @@ describe("YouTube episode without a copy", () => {
     render(EpisodeRow, { ep: episode({ id: "b", preserved: false }), variant: "show" });
     expect(screen.queryByTestId("yt-not-ready")).toBeNull();
   });
+
+  it("uses the episode's preserveState when present", () => {
+    const row = (preserveState: "none" | "queued" | "running" | "done" | "failed") =>
+      render(EpisodeRow, {
+        ep: episode({ id: `s-${preserveState}`, preserved: false, preserveState }),
+        variant: "show",
+        youtube: true,
+      });
+    row("queued");
+    expect(screen.getByTestId("yt-not-ready")).toHaveTextContent("Downloading…");
+    cleanup();
+    row("running");
+    expect(screen.getByTestId("yt-not-ready")).toHaveTextContent("Downloading…");
+    cleanup();
+    row("failed");
+    expect(screen.getByTestId("yt-not-ready")).toHaveTextContent("Download failed");
+    cleanup();
+    row("none");
+    expect(screen.getByTestId("yt-not-ready")).toHaveTextContent("Not downloaded yet");
+    cleanup();
+    row("done");
+    expect(screen.queryByTestId("yt-not-ready")).toBeNull();
+  });
 });

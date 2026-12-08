@@ -68,6 +68,16 @@ describe("Add YouTube channel or playlist", () => {
     expect(screen.getByRole("button", { name: "Add to podcasts" })).toBeDisabled();
   });
 
+  it("links to the existing show when resolve returns its podcastId", async () => {
+    h.resolve.mockResolvedValue({ ...resolved, alreadyAdded: true, podcastId: "p9" });
+    render(AddYouTubeSheet, { open: true, onclose: vi.fn() });
+    await lookUp();
+    expect(await screen.findByRole("link", { name: "Open it" })).toHaveAttribute(
+      "href",
+      "/podcasts/p9",
+    );
+  });
+
   it("adds the source with its options and opens the show", async () => {
     const onclose = vi.fn();
     const onadded = vi.fn();

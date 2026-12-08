@@ -19,6 +19,10 @@ import {
   type YoutubeSourceKind,
   type YoutubeSourceOptions,
   type YoutubeSourceOptionsPatch,
+  type YoutubeWorkerCreated,
+  YoutubeWorkerCreated as YoutubeWorkerCreatedSchema,
+  type YoutubeWorkerInfo,
+  YoutubeWorkerInfo as YoutubeWorkerInfoSchema,
 } from "@soundbucket/api";
 import { SvelteMap } from "svelte/reactivity";
 import { request } from "../api/client";
@@ -31,6 +35,8 @@ export type {
   YoutubeSourceInfo,
   YoutubeSourceKind,
   YoutubeSourceOptions,
+  YoutubeWorkerCreated,
+  YoutubeWorkerInfo,
 };
 export { YOUTUBE_TOS_TEXT };
 export type YoutubeBackend = YoutubeBackendId;
@@ -127,6 +133,26 @@ export const youtubeApi = {
   /** A Netscape `cookies.txt`. The server never sends it back. */
   adminSetCookies: (cookies: string) =>
     request<unknown>("/api/admin/youtube/cookies", { method: "PUT", body: { cookies } }),
+  adminCreateWorker: (label: string) =>
+    request<YoutubeWorkerCreated>("/api/admin/youtube/workers", {
+      method: "POST",
+      body: { label },
+      schema: YoutubeWorkerCreatedSchema,
+    }),
+  adminRenameWorker: (id: string, label: string) =>
+    request<YoutubeWorkerInfo>(`/api/admin/youtube/workers/${enc(id)}`, {
+      method: "PATCH",
+      body: { label },
+      schema: YoutubeWorkerInfoSchema,
+    }),
+  adminRotateWorker: (id: string) =>
+    request<YoutubeWorkerCreated>(`/api/admin/youtube/workers/${enc(id)}/rotate`, {
+      method: "POST",
+      body: {},
+      schema: YoutubeWorkerCreatedSchema,
+    }),
+  adminRevokeWorker: (id: string) =>
+    request<unknown>(`/api/admin/youtube/workers/${enc(id)}`, { method: "DELETE" }),
   adminClearCookies: () => request<unknown>("/api/admin/youtube/cookies", { method: "DELETE" }),
 };
 
@@ -145,6 +171,9 @@ const ERRORS: Record<string, string> = {
   invalid_youtube_input: "That isn't a YouTube channel or playlist link.",
   youtube_blocked: "YouTube is blocking this server right now. Try again later.",
   youtube_backend_unavailable: "That backend isn't available on this server yet.",
+  youtube_worker_offline:
+    "No fetch worker is online. Start your worker, or pick another backend, then try again.",
+  invidious_url_required: "Enter your Invidious address before choosing Invidious.",
   already_subscribed: "Already added",
   rate_limited: "Too many tries. Wait a moment.",
   bucket_read_only: "Storage is read-only, so YouTube audio can't be saved.",
@@ -181,6 +210,14 @@ export function notReadyMessage(err: unknown): string | null {
   if (st === "downloading") return "Downloading… try again in a moment.";
   if (st === "failed") return "Download failed. It will be retried, or ask an admin to check.";
   return "Not downloaded yet. Keep (pin) the episode to download it.";
+}
+
+/** The list-row state for an episode's copy state, or null when there is nothing to say. */
+export function notReadyFromPreserve(p: string | undefined): YoutubeNotReadyState | null {
+  if (p === "queued" || p === "running") return "downloading";
+  if (p === "failed") return "failed";
+  if (p === "none") return "not_downloaded";
+  return null;
 }
 
 /** Episodes that just failed to play for want of a copy, so the list can show why. */

@@ -9,6 +9,7 @@ import {
   YOUTUBE_TOS_TEXT,
   type YoutubeAdminStatus,
   type YoutubeBackend,
+  type YoutubeWorkerInfo,
   youtubeApi,
   youtubeErrorMessage,
   ytdlpOutcomeText,
@@ -89,7 +90,10 @@ async function save() {
           ? "Tick the box to accept the terms first."
           : e instanceof ApiError && e.code === "invalid_invidious_url"
             ? "That isn't a valid Invidious address."
-            : e instanceof ApiError && e.code === "youtube_backend_unavailable"
+            : e instanceof ApiError &&
+                (e.code === "youtube_backend_unavailable" ||
+                  e.code === "youtube_worker_offline" ||
+                  e.code === "invidious_url_required")
               ? youtubeErrorMessage(e)
               : "Couldn't save. Try again.";
   } finally {
@@ -167,6 +171,86 @@ async function removeCookies() {
   } finally {
     cookieBusy = false;
   }
+}
+
+// --- fetch workers: a token is held only in `shownToken`, shown once, and never stored ---
+let workerLabel = $state("");
+let workerBusy = $state(false);
+let workerError = $state<string | null>(null);
+let shownToken = $state<{ label: string; token: string } | null>(null);
+let renaming = $state<{ id: string; label: string } | null>(null);
+let revoking = $state<string | null>(null);
+
+const liveWorkers = $derived((status?.workers ?? []).filter((w) => !w.revokedAt));
+
+function workerErrorText(e: unknown): string {
+  if (e instanceof ApiError && e.isNetwork) return "Can't reach the server.";
+  if (
+    e instanceof ApiError &&
+    (e.code === "youtube_worker_offline" || e.code === "invidious_url_required")
+  )
+    return youtubeErrorMessage(e);
+  return "That didn't work. Try again.";
+}
+
+async function workerAct(fn: () => Promise<void>) {
+  if (workerBusy) return;
+  workerBusy = true;
+  workerError = null;
+  try {
+    await fn();
+    await load();
+  } catch (e) {
+    workerError = workerErrorText(e);
+  } finally {
+    workerBusy = false;
+  }
+}
+
+const addWorker = () =>
+  workerAct(async () => {
+    const label = workerLabel.trim();
+    if (!label) return;
+    const made = await youtubeApi.adminCreateWorker(label);
+    shownToken = { label: made.worker.label, token: made.token };
+    workerLabel = "";
+  });
+const saveRename = () =>
+  workerAct(async () => {
+    if (!renaming?.label.trim()) return;
+    await youtubeApi.adminRenameWorker(renaming.id, renaming.label.trim());
+    renaming = null;
+  });
+const rotate = (w: YoutubeWorkerInfo) =>
+  workerAct(async () => {
+    const made = await youtubeApi.adminRotateWorker(w.id);
+    shownToken = { label: made.worker.label, token: made.token };
+  });
+const revoke = (id: string) =>
+  workerAct(async () => {
+    await youtubeApi.adminRevokeWorker(id);
+    revoking = null;
+  });
+
+async function copyToken() {
+  if (!shownToken) return;
+  try {
+    await navigator.clipboard.writeText(shownToken.token);
+    toast.show("Token copied.");
+  } catch {
+    toast.show("Couldn't copy. Select the token and copy it by hand.");
+  }
+}
+
+function workerLine(w: YoutubeWorkerInfo): string {
+  const bits = [w.online ? "Online" : "Offline"];
+  if (w.version) bits.push(`worker ${w.version}`);
+  if (w.ytdlpVersion) bits.push(`yt-dlp ${w.ytdlpVersion}`);
+  if (w.currentJob) bits.push(w.currentJob.state === "uploading" ? "uploading" : "fetching");
+  else if (w.online) bits.push("idle");
+  if (!w.online && w.lastSeenAt) bits.push(`last seen ${new Date(w.lastSeenAt).toLocaleString()}`);
+  if (!w.lastSeenAt) bits.push("never connected");
+  return bits.join(" · ");
 }
 
 const available = (id: YoutubeBackend) => !status || status.availableBackends.includes(id);
@@ -288,6 +372,63 @@ const needsAttention = $derived(
         {#if status.ytdlp.canRollback}
           <button class="pill" disabled={ytBusy} onclick={() => void ytdlp("rollback")}>Roll back</button>
         {/if}
+      </div>
+
+      <h3 class="h3">Fetch workers</h3>
+      <p class="note">
+        A worker fetches audio from another machine. Run the worker container with this server's address and a token
+        from here (see the worker README).
+      </p>
+      {#if shownToken}
+        <div class="token" role="status">
+          <p class="lab">Token for {shownToken.label}</p>
+          <p class="warn">Copy it now. It won't be shown again.</p>
+          <input class="input mono" readonly aria-label="Worker token" value={shownToken.token} onfocus={(e) => e.currentTarget.select()} />
+          <div class="btns">
+            <button class="pill" onclick={() => void copyToken()}>Copy</button>
+            <button class="pill" onclick={() => (shownToken = null)}>Done</button>
+          </div>
+        </div>
+      {/if}
+      {#if liveWorkers.length === 0}
+        <p class="note">No workers yet.</p>
+      {:else}
+        <ul class="srcs">
+          {#each liveWorkers as w (w.id)}
+            <li class="src" class:bad={!w.online}>
+              {#if renaming?.id === w.id}
+                <label class="lbl" for="yt-wr-{w.id}">Worker name</label>
+                <input id="yt-wr-{w.id}" class="input" maxlength="60" bind:value={renaming.label} />
+                <div class="btns">
+                  <button class="pill" disabled={workerBusy || !renaming.label.trim()} onclick={() => void saveRename()}>Save name</button>
+                  <button class="pill" onclick={() => (renaming = null)}>Cancel</button>
+                </div>
+              {:else}
+                <span class="sname">{w.label}</span>
+                <span class="det">{workerLine(w)}</span>
+                {#if revoking === w.id}
+                  <span class="fix" role="alert">Revoke {w.label}? It stops working right away.</span>
+                  <div class="btns">
+                    <button class="pill" disabled={workerBusy} onclick={() => void revoke(w.id)}>Revoke</button>
+                    <button class="pill" onclick={() => (revoking = null)}>Keep</button>
+                  </div>
+                {:else}
+                  <div class="btns">
+                    <button class="pill" disabled={workerBusy} aria-label="Rename {w.label}" onclick={() => (renaming = { id: w.id, label: w.label })}>Rename</button>
+                    <button class="pill" disabled={workerBusy} aria-label="Rotate token for {w.label}" onclick={() => void rotate(w)}>Rotate token</button>
+                    <button class="pill" disabled={workerBusy} aria-label="Revoke {w.label}" onclick={() => (revoking = w.id)}>Revoke</button>
+                  </div>
+                {/if}
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <label class="lbl" for="yt-wnew">New worker name</label>
+      <input id="yt-wnew" class="input" maxlength="60" autocomplete="off" placeholder="Home server" bind:value={workerLabel} />
+      {#if workerError}<p class="err" role="alert">{workerError}</p>{/if}
+      <div class="btns">
+        <button class="pill" disabled={workerBusy || !workerLabel.trim()} onclick={() => void addWorker()}>Add worker</button>
       </div>
 
       <h3 class="h3">Cookies</h3>
@@ -538,6 +679,26 @@ const needsAttention = $derived(
   .cnt {
     font-size: 12px;
     color: var(--muted);
+  }
+  .token {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--bg);
+  }
+  .token p {
+    margin: 0;
+  }
+  .warn {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--danger-text);
+  }
+  .mono {
+    font-family: monospace;
+    font-size: 12px;
   }
   .link {
     align-self: flex-start;
