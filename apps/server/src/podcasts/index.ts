@@ -7,6 +7,8 @@ import type { Logger } from "../lib/logger.js";
 import type { MinIntervalLimiter } from "../lib/ratelimit-min-interval.js";
 import type { Metrics } from "../metrics.js";
 import { DownloadLimiter } from "../playback/limiter.js";
+import { createSkipService, type SkipService } from "../skip/service.js";
+import { createSponsorBlock, type SponsorBlock } from "../skip/sponsorblock.js";
 import type { ObjectStore } from "../storage/s3.js";
 import { createDiscover, type Discover } from "./discover.js";
 import { type DownloadLimits, errText, type PodcastEnv } from "./env.js";
@@ -56,6 +58,9 @@ export interface PodcastsApi {
   poller: Poller;
   cache: AudioCache;
   discover: Discover;
+  /** Skip segments (Stage 1 of the YouTube and ad-skip spec): member-facing service and the SponsorBlock lookup. */
+  skip: SkipService;
+  sponsorblock: SponsorBlock;
   /** Per-user cap of concurrent playback proxy streams. */
   playbackLimiter: DownloadLimiter;
   /** Scheduled job: poll what is due, then retention sweep, then the preserve queue. */
@@ -83,6 +88,15 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     transport: deps.transport,
     observer,
   });
+  // SponsorBlock is the only other outbound caller: https only, same SSRF policy and allow-list.
+  const sponsorFetch = createSafeFetch({
+    allow: config.podcasts.allowHosts,
+    userAgent: userAgentFor(deps.version),
+    resolver: deps.resolver,
+    transport: deps.transport,
+    observer,
+    httpsOnly: true,
+  });
   const env: PodcastEnv = {
     db: deps.db,
     fetch,
@@ -102,6 +116,15 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     store: deps.store,
     driveStore: deps.driveStore,
   };
+  const skip = createSkipService({ db: deps.db, cfg: config.skip, metrics, now });
+  const sponsorblock = createSponsorBlock({
+    db: deps.db,
+    fetch: sponsorFetch,
+    cfg: config.skip,
+    logger: deps.logger,
+    metrics,
+    now,
+  });
   const queries = createPodcastQueries({ db: deps.db, now });
   const preserve = createPreserve(env, deps.preserve);
   const poller = createPoller(env, {
@@ -140,18 +163,26 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     poller,
     cache,
     discover,
+    skip,
+    sponsorblock,
     playbackLimiter: new DownloadLimiter(config.podcasts.proxyMaxPerUser, 1),
     async runPass() {
       if (!config.podcasts.enabled) return;
       await poller.runPass();
       await preserve.sweep();
       preserve.kick();
+      try {
+        await sponsorblock.runPass(); // nothing to look up until Stage 2 supplies a source
+      } catch (e) {
+        deps.logger.error({ err: errText(e) }, "sponsorblock pass failed");
+      }
     },
     async housekeeping() {
       if (!config.podcasts.enabled) return;
       try {
         await cache.housekeeping();
         await preserve.sweep();
+        sponsorblock.purge(now());
       } catch (e) {
         deps.logger.error({ err: errText(e) }, "podcast housekeeping failed");
       }

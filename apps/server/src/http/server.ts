@@ -33,6 +33,7 @@ import { progressRoutes } from "./routes/progress.js";
 import { publicRoutes } from "./routes/public.js";
 import { type LidarrHttpDeps, requestRoutes } from "./routes/requests.js";
 import { scanRoutes } from "./routes/scan.js";
+import { skipRoutes } from "./routes/skip.js";
 import { storageRoutes } from "./routes/storage.js";
 import { uploadRoutes } from "./routes/uploads.js";
 import { type AuthHttpDeps, registerSession } from "./session.js";
@@ -248,6 +249,7 @@ export function buildServer(deps: ServerDeps) {
         const withPodcasts = { ...deps.media, podcasts: deps.media.podcasts };
         podcastRoutes(app, h, withPodcasts);
         episodeRoutes(app, h, withPodcasts);
+        skipRoutes(app, h, withPodcasts);
       }
     }
   }

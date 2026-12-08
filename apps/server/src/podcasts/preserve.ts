@@ -10,14 +10,14 @@
  * move to Drive's bin of a copy this library created. A Drive library that cannot be written right now
  * (disconnected, read-only) is paused: its work stays queued and nothing calls Google for it.
  */
-import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, rm, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { and, asc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { immediate } from "../db/client.js";
-import { episodes, files, items, libraries, podcasts, users } from "../db/schema.js";
+import { episodes, fileHashes, files, items, libraries, podcasts, users } from "../db/schema.js";
 import { ReadOnlyViolationError } from "../storage/s3.js";
 import { usedBytes } from "../uploads/quota.js";
 import { DAY_MS, DEFAULT_DOWNLOAD_LIMITS, errText, MB, type PodcastEnv } from "./env.js";
@@ -45,6 +45,13 @@ import {
 } from "./store.js";
 
 const MAX_ATTEMPTS = 5;
+
+/** SHA-256 (hex) of a local file, streamed. */
+async function hashFile(path: string): Promise<string> {
+  const h = createHash("sha256");
+  for await (const chunk of createReadStream(path)) h.update(chunk as Buffer);
+  return h.digest("hex");
+}
 /** A paused Drive library's episode waits this long before it is looked at again. */
 const PAUSED_RETRY_MS = 10 * 60_000;
 const MAX_COLLISIONS = 50;
@@ -478,6 +485,9 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
       assertSafeKey(key, row.prefix);
       const localSize = (await stat(finalPath)).size;
       if (!fits(db, localSize)) throw new PreserveFailure("storage_full", true);
+      // Of the exact bytes about to be stored (after any audio extraction); skip segments and
+      // later analysis key on it (YOUTUBE-ADSKIP-SPEC D2).
+      const sha256 = await hashFile(finalPath);
       await store.upload(key, finalPath, { contentType: mime });
       uploadedKey = key; // the key was free a moment ago (head + files check), so this object is ours
       const head = await store.head(key);
@@ -535,6 +545,7 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
             firstSeenAt: t,
           })
           .run();
+        tx.insert(fileHashes).values({ fileId, sha256, createdAt: t }).run();
         tx.update(episodes)
           .set({
             fileId,

@@ -3,6 +3,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   unique,
@@ -1398,3 +1399,110 @@ export const oauthTokens = sqliteTable(
 
 export type OAuthClient = typeof oauthClients.$inferSelect;
 export type OAuthGrant = typeof oauthGrants.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// YouTube and ad-skip spec, Stage 1: skip segments (non-destructive; audio is never cut).
+// A segment belongs to one `files` row and dies with it (hard rule 2).
+// ---------------------------------------------------------------------------------------------
+
+export const SEGMENT_CATEGORIES = ["sponsor", "selfpromo", "intro", "outro"] as const;
+export type SegmentCategory = (typeof SEGMENT_CATEGORIES)[number];
+export const SEGMENT_SOURCES = ["sponsorblock", "ai"] as const;
+export type SegmentSource = (typeof SEGMENT_SOURCES)[number];
+export const SEGMENT_STATUSES = ["active", "suppressed", "deleted"] as const;
+export type SegmentStatus = (typeof SEGMENT_STATUSES)[number];
+export const SKIP_MODES = ["auto", "button", "off"] as const;
+export type SkipMode = (typeof SKIP_MODES)[number];
+export const SEGMENT_FLAG_KINDS = ["off", "report"] as const;
+export type SegmentFlagKind = (typeof SEGMENT_FLAG_KINDS)[number];
+export const SEGMENT_REPORT_REASONS = [
+  "wrong_place",
+  "not_an_ad",
+  "too_long",
+  "too_short",
+  "other",
+] as const;
+export type SegmentReportReason = (typeof SEGMENT_REPORT_REASONS)[number];
+export const SPONSORBLOCK_CACHE_STATUSES = ["found", "none", "error"] as const;
+
+export const mediaSegments = sqliteTable(
+  "media_segments",
+  {
+    id: text("id").primaryKey(),
+    fileId: text("file_id")
+      .notNull()
+      .references(() => files.id, { onDelete: "cascade" }),
+    startMs: integer("start_ms").notNull(),
+    endMs: integer("end_ms").notNull(),
+    category: text("category", { enum: SEGMENT_CATEGORIES }).notNull(),
+    source: text("source", { enum: SEGMENT_SOURCES }).notNull(),
+    confidence: real("confidence").notNull(),
+    /** SponsorBlock segment UUID, so a refresh can match what it already stored. */
+    upstreamId: text("upstream_id"),
+    status: text("status", { enum: SEGMENT_STATUSES }).notNull().default("active"),
+    /** AI: short model note, at most 120 characters. */
+    reason: text("reason"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("media_segments_file_idx").on(t.fileId, t.startMs),
+    uniqueIndex("media_segments_upstream_uq")
+      .on(t.fileId, t.upstreamId)
+      .where(sql`${t.upstreamId} IS NOT NULL`),
+  ],
+);
+
+/** SHA-256 of a preserved file, computed once at preserve time (Stage 3 fills older files lazily). */
+export const fileHashes = sqliteTable(
+  "file_hashes",
+  {
+    fileId: text("file_id")
+      .primaryKey()
+      .references(() => files.id, { onDelete: "cascade" }),
+    sha256: text("sha256").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("file_hashes_sha_idx").on(t.sha256)],
+);
+
+export const skipPrefs = sqliteTable(
+  "skip_prefs",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** `default`, or a podcast item id (no foreign key, like progress). */
+    scope: text("scope").notNull(),
+    category: text("category", { enum: SEGMENT_CATEGORIES }).notNull(),
+    mode: text("mode", { enum: SKIP_MODES }).notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.scope, t.category] })],
+);
+
+export const segmentFlags = sqliteTable(
+  "segment_flags",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    segmentId: text("segment_id")
+      .notNull()
+      .references(() => mediaSegments.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: SEGMENT_FLAG_KINDS }).notNull(),
+    reason: text("reason", { enum: SEGMENT_REPORT_REASONS }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.segmentId, t.kind] })],
+);
+
+export const sponsorblockCache = sqliteTable("sponsorblock_cache", {
+  videoId: text("video_id").primaryKey(),
+  status: text("status", { enum: SPONSORBLOCK_CACHE_STATUSES }).notNull(),
+  videoDurationMs: integer("video_duration_ms"),
+  /** JSON, at most 64 KiB: only this video's own entry (found), or `{"attempts":n}` (error). */
+  body: text("body"),
+  fetchedAt: integer("fetched_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});

@@ -91,6 +91,11 @@ export interface Metrics {
   podcastRetentionDeleted: Counter;
   podcastSearch: Counter<"outcome">;
   episodeStreams: Counter<"source">;
+  /** Skip segments: SponsorBlock lookups and member reports (labels are fixed enums only). */
+  sponsorblockLookups: Counter<"outcome">;
+  skipReports: Counter<"kind">;
+  /** Register how `sb_skip_segments{source}` is read at scrape time. */
+  setSkipStats(fn: () => { source: string; n: number }[]): void;
   /** Register how the `sb_podcast_*` gauges are read at scrape time. */
   setPodcastStats(fn: () => PodcastStats): void;
   /** Register how `sb_tracks`, `sb_musicbrainz_pending` and `sb_playlists` are read at scrape time. */
@@ -640,6 +645,34 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     labelNames: ["source"],
     registers: [registry],
   });
+  const sponsorblockLookups = new Counter({
+    name: "sb_sponsorblock_lookups_total",
+    help: "SponsorBlock lookups by outcome (found, none, mismatch, error, cached)",
+    labelNames: ["outcome"],
+    registers: [registry],
+  });
+  const skipReports = new Counter({
+    name: "sb_skip_reports_total",
+    help: "Member flags on skip segments, by kind (off, report)",
+    labelNames: ["kind"],
+    registers: [registry],
+  });
+  let skipStats: (() => { source: string; n: number }[]) | undefined;
+  new Gauge({
+    name: "sb_skip_segments",
+    help: "Active skip segments by source",
+    labelNames: ["source"],
+    registers: [registry],
+    collect() {
+      this.reset();
+      for (const source of ["sponsorblock", "ai"]) this.set({ source }, 0);
+      try {
+        for (const r of skipStats?.() ?? []) this.set({ source: r.source }, r.n);
+      } catch {
+        // A scrape must not fail because the database is busy.
+      }
+    },
+  });
   let podcastStats: (() => PodcastStats) | undefined;
   const readPodcast = <T>(fn: (s: PodcastStats) => T): T | undefined => {
     if (!podcastStats) return undefined;
@@ -700,6 +733,11 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     podcastRetentionDeleted,
     podcastSearch,
     episodeStreams,
+    sponsorblockLookups,
+    skipReports,
+    setSkipStats(fn) {
+      skipStats = fn;
+    },
     setPodcastStats(fn) {
       podcastStats = fn;
     },

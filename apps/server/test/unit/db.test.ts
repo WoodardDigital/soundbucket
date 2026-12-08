@@ -54,6 +54,7 @@ describe("database", () => {
       "0024_home_layouts",
       "0025_guest_album_fold",
       "0026_play_history_snapshot",
+      "0027_skip_segments",
     ]);
     migrate(db);
     expect(pendingMigrations(sqlite)).toEqual([]);
@@ -74,7 +75,7 @@ describe("database", () => {
     const res = checkDatabaseFile(path);
     expect(res.ok).toBe(true);
     expect(res.problems).toEqual([]);
-    expect(res.migrationCount).toBe(27);
+    expect(res.migrationCount).toBe(28);
     expect(res.tableCounts.app_settings).toBe(1);
     expect(res.tableCounts.backup_runs).toBe(0);
   });

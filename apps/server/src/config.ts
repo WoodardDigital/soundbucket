@@ -129,6 +129,8 @@ export interface Config {
     cacheMb: number;
     extractTimeoutSeconds: number;
   };
+  /** YouTube and ad-skip spec, Stage 1: skip segments and the SponsorBlock lookup. */
+  skip: SkipSettings;
   /** Phase 5: uploads, quotas and user libraries. */
   uploads: UploadSettings;
   /** Phase 6: Google Drive libraries. */
@@ -147,6 +149,23 @@ export interface Config {
    */
   androidCertSha256: string[];
   warnings: string[];
+}
+
+export interface SkipSettings {
+  /** `SB_SPONSORBLOCK_ENABLED`: look segments up for YouTube-sourced episodes. */
+  sponsorblockEnabled: boolean;
+  /** `SB_SPONSORBLOCK_URL`, https only, no trailing slash. A private mirror needs `SB_PODCAST_ALLOW_HOSTS`. */
+  sponsorblockUrl: string;
+  /** Length of the hash prefix sent to SponsorBlock (4..8). */
+  sponsorblockPrefixLen: number;
+  /** Global requests per second to SponsorBlock. */
+  sponsorblockRps: number;
+  /** Segments with fewer votes than this are dropped. */
+  sponsorblockMinVotes: number;
+  /** Distinct members reporting one segment that suppress it for everyone. */
+  reportThreshold: number;
+  /** An AI segment below this confidence resolves `auto` to `button`. */
+  aiAutoSkipMinConfidence: number;
 }
 
 export interface McpSettings {
@@ -525,6 +544,29 @@ const envSchema = z.object({
   }),
   SB_PODCAST_CACHE_MB: int(2048, 64, 102_400),
   SB_PODCAST_EXTRACT_TIMEOUT_SECONDS: int(600, 30, 7200),
+  SB_SPONSORBLOCK_ENABLED: bool(true),
+  SB_SPONSORBLOCK_URL: withDefault("https://sponsor.ajay.app").pipe(
+    z
+      .url("must be a valid URL")
+      .refine((v) => v.startsWith("https://"), { message: "must be an https:// URL" }),
+  ),
+  SB_SPONSORBLOCK_PREFIX_LEN: int(4, 4, 8),
+  SB_SPONSORBLOCK_RPS: int(1, 1, 20),
+  SB_SPONSORBLOCK_MIN_VOTES: int(0, 0, 100),
+  SB_SKIP_REPORT_THRESHOLD: int(3, 1, 100),
+  SB_AI_AUTO_SKIP_MIN_CONFIDENCE: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v === "") return 0.85;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1) {
+        ctx.addIssue({ code: "custom", message: "must be a number between 0 and 1" });
+        return z.NEVER;
+      }
+      return n;
+    }),
   SB_UPLOADS_ENABLED: bool(true),
   SB_UPLOAD_CHUNK_BYTES: int(50 * MIB, 5 * MIB, 95 * MIB),
   SB_UPLOAD_MAX_FILE_BYTES: int(4 * 1024 * MIB, 1 * MIB, 5 * 1024 * MIB),
@@ -985,6 +1027,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       searchCountry: e.SB_PODCAST_SEARCH_COUNTRY.toUpperCase(),
       cacheMb: e.SB_PODCAST_CACHE_MB,
       extractTimeoutSeconds: e.SB_PODCAST_EXTRACT_TIMEOUT_SECONDS,
+    },
+    skip: {
+      sponsorblockEnabled: e.SB_SPONSORBLOCK_ENABLED,
+      sponsorblockUrl: e.SB_SPONSORBLOCK_URL.replace(/\/+$/, ""),
+      sponsorblockPrefixLen: e.SB_SPONSORBLOCK_PREFIX_LEN,
+      sponsorblockRps: e.SB_SPONSORBLOCK_RPS,
+      sponsorblockMinVotes: e.SB_SPONSORBLOCK_MIN_VOTES,
+      reportThreshold: e.SB_SKIP_REPORT_THRESHOLD,
+      aiAutoSkipMinConfidence: e.SB_AI_AUTO_SKIP_MIN_CONFIDENCE,
     },
     uploads: {
       enabled: e.SB_UPLOADS_ENABLED,

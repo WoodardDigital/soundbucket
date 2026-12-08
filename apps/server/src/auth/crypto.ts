@@ -118,6 +118,16 @@ export type DriveSecretField = "client" | "refresh" | "sakey" | "verifier" | "se
 export const driveAad = (credentialId: string, userId: string, field: DriveSecretField): string =>
   `drive:${credentialId}:${userId}:${field}`;
 
+export type IntegrationSecretField = "secret" | "cookies";
+
+/**
+ * AAD binding a sealed integration secret (YouTube cookies, AI provider keys; Stage 2 and 3 of the
+ * YouTube and ad-skip spec) to its row and field. Sealed with `Secrets.sealCredential`, the same key
+ * as Drive and BYO-S3 (decision: no separate key label).
+ */
+export const integrationAad = (integrationId: string, field: IntegrationSecretField): string =>
+  `integration:${integrationId}:${field}`;
+
 export function createSecrets(secretKey: string): Secrets {
   const encKey = deriveKey(secretKey, KEY_INFO.totpEncryption);
   const recoveryKey = deriveKey(secretKey, KEY_INFO.recoveryCodeHmac);

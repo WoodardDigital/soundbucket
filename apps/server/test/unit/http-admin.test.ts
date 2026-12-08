@@ -953,6 +953,10 @@ describe("audit", () => {
       "podcast.update",
       "podcast.remove",
       "episode.pin",
+      // Skip-segment admin actions are written by the skip routes (skip-segments.test.ts).
+      "segment.restore",
+      "segment.delete",
+      "segment.refresh",
       // Phase 5 upload actions are written by the upload routes (uploads-http.test.ts).
       "upload.complete",
       "upload.delete",

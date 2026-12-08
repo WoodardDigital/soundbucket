@@ -18,6 +18,7 @@ export * from "./music.js";
 export * from "./oauth.js";
 export * from "./podcasts.js";
 export * from "./requests.js";
+export * from "./skip.js";
 export * from "./storage.js";
 export * from "./uploads.js";
 
