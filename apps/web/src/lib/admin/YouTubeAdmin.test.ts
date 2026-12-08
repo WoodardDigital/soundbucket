@@ -1,10 +1,26 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ status: vi.fn(), settings: vi.fn(), unblock: vi.fn() }));
+const h = vi.hoisted(() => ({
+  status: vi.fn(),
+  settings: vi.fn(),
+  unblock: vi.fn(),
+  update: vi.fn(),
+  rollback: vi.fn(),
+  setCookies: vi.fn(),
+  clearCookies: vi.fn(),
+}));
 vi.mock("$lib/youtube/api", async (orig) => ({
   ...(await orig<typeof import("$lib/youtube/api")>()),
-  youtubeApi: { adminStatus: h.status, adminSettings: h.settings, adminUnblock: h.unblock },
+  youtubeApi: {
+    adminStatus: h.status,
+    adminSettings: h.settings,
+    adminUnblock: h.unblock,
+    adminUpdateYtdlp: h.update,
+    adminRollbackYtdlp: h.rollback,
+    adminSetCookies: h.setCookies,
+    adminClearCookies: h.clearCookies,
+  },
 }));
 
 import { ApiError } from "$lib/api/client";
@@ -13,8 +29,24 @@ import YouTubeAdmin from "./YouTubeAdmin.svelte";
 
 const status = (over: Partial<YoutubeAdminStatus> = {}): YoutubeAdminStatus => ({
   enabled: false,
+  forceDisabled: false,
   backend: "ytdlp_local",
-  backendState: { status: "ok" },
+  availableBackends: ["ytdlp_local"],
+  invidiousUrl: null,
+  tosAck: null,
+  backendState: { status: "ok", reason: null, blockedUntil: null, consecutive: 0 },
+  problem: null,
+  ytdlp: {
+    version: "2026.11.01",
+    path: "/data/yt-dlp",
+    origin: "data",
+    autoUpdate: true,
+    lastUpdateAt: 1_700_000_000_000,
+    lastUpdateOk: true,
+    canRollback: false,
+  },
+  cookies: { source: "none", setAt: null },
+  workers: [],
   queue: { queued: 0, leased: 0, failed: 0 },
   recentErrors: [],
   sources: [],
@@ -24,8 +56,12 @@ const status = (over: Partial<YoutubeAdminStatus> = {}): YoutubeAdminStatus => (
 beforeEach(() => {
   vi.clearAllMocks();
   h.status.mockResolvedValue(status());
-  h.settings.mockResolvedValue({});
+  h.settings.mockResolvedValue(status());
   h.unblock.mockResolvedValue({});
+  h.update.mockResolvedValue({ outcome: "ok" });
+  h.rollback.mockResolvedValue({ outcome: "rolled_back" });
+  h.setCookies.mockResolvedValue({ ok: true });
+  h.clearCookies.mockResolvedValue({ ok: true });
 });
 afterEach(cleanup);
 
@@ -57,6 +93,7 @@ describe("YouTube settings", () => {
   });
 
   it("chooses the backend and needs an address for Invidious", async () => {
+    h.status.mockResolvedValue(status({ availableBackends: ["ytdlp_local", "invidious"] }));
     render(YouTubeAdmin);
     await fireEvent.click(await enableBox());
     await fireEvent.click(screen.getByLabelText(/against YouTube's terms of service/));
@@ -95,6 +132,17 @@ describe("YouTube settings", () => {
     await fireEvent.click(screen.getByLabelText(/against YouTube's terms of service/));
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Tick the box/);
+  });
+
+  it("explains an unavailable backend", async () => {
+    h.settings.mockRejectedValue(
+      new ApiError({ kind: "http", status: 409, code: "youtube_backend_unavailable" }),
+    );
+    render(YouTubeAdmin);
+    await fireEvent.click(await enableBox());
+    await fireEvent.click(screen.getByLabelText(/against YouTube's terms of service/));
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/isn't available on this server/);
   });
 
   it("says when the server has no YouTube support", async () => {
@@ -154,6 +202,74 @@ describe("YouTube status", () => {
     expect(screen.getByText("Blocked: The video or source is unavailable.")).toBeInTheDocument();
     expect(screen.getAllByText(/Blocked:/)).toHaveLength(1);
     expect(screen.getByText("Channel · 12 videos")).toBeInTheDocument();
+  });
+
+  it("disables backends the server can't run yet", async () => {
+    render(YouTubeAdmin);
+    await enableBox();
+    expect(screen.getByRole("radio", { name: /yt-dlp on this server/ })).toBeEnabled();
+    expect(screen.getByRole("radio", { name: /Invidious/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /remote worker/ })).toBeDisabled();
+  });
+
+  it("shows the problem line prominently", async () => {
+    h.status.mockResolvedValue(
+      status({ enabled: true, problem: "YouTube is blocking this server. Add cookies." }),
+    );
+    render(YouTubeAdmin);
+    expect(
+      await screen.findByText("YouTube is blocking this server. Add cookies."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the yt-dlp version with Update now and Roll back", async () => {
+    h.status.mockResolvedValue(
+      status({
+        enabled: true,
+        ytdlp: { ...status().ytdlp, canRollback: true },
+      }),
+    );
+    render(YouTubeAdmin);
+    expect(await screen.findByText(/Version 2026\.11\.01/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Update now" }));
+    await waitFor(() => expect(h.update).toHaveBeenCalled());
+    await fireEvent.click(screen.getByRole("button", { name: "Roll back" }));
+    await waitFor(() => expect(h.rollback).toHaveBeenCalled());
+  });
+
+  it("hides Roll back when there is nothing to roll back to", async () => {
+    h.status.mockResolvedValue(status({ enabled: true }));
+    render(YouTubeAdmin);
+    await screen.findByRole("button", { name: "Update now" });
+    expect(screen.queryByRole("button", { name: "Roll back" })).toBeNull();
+  });
+
+  it("saves pasted cookies without showing them back, and removes stored ones", async () => {
+    h.status.mockResolvedValue(status({ enabled: true }));
+    render(YouTubeAdmin);
+    const box = await screen.findByLabelText("Paste cookies.txt");
+    expect(screen.getByRole("button", { name: "Save cookies" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Remove cookies" })).toBeNull();
+    await fireEvent.input(box, { target: { value: "# Netscape HTTP Cookie File\nsecret" } });
+    h.status.mockResolvedValue(
+      status({ enabled: true, cookies: { source: "stored", setAt: 1_700_000_000_000 } }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Save cookies" }));
+    await waitFor(() =>
+      expect(h.setCookies).toHaveBeenCalledWith("# Netscape HTTP Cookie File\nsecret"),
+    );
+    expect(await screen.findByText(/Cookies stored on the server, set/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Paste cookies.txt")).toHaveValue("");
+    expect(screen.queryByText(/secret/)).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Remove cookies" }));
+    await waitFor(() => expect(h.clearCookies).toHaveBeenCalled());
+  });
+
+  it("a mounted cookies file is read-only", async () => {
+    h.status.mockResolvedValue(status({ enabled: true, cookies: { source: "env", setAt: null } }));
+    render(YouTubeAdmin);
+    expect(await screen.findByText(/cookies file mounted on the server/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Paste cookies.txt")).toBeNull();
   });
 
   it("a healthy setup shows no warnings", async () => {

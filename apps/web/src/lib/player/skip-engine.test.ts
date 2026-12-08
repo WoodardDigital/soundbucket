@@ -275,3 +275,55 @@ describe("flags", () => {
     expect(toast.items.at(-1)?.text).toBe("You're offline");
   });
 });
+
+describe("stream file id", () => {
+  const streamWith = (fileId: string | null) =>
+    vi.spyOn(api, "episodeStream").mockResolvedValue({
+      expiresAt: Date.now() + 3_600_000,
+      source: "preserved",
+      url: "https://s3.example/e1.mp3",
+      mime: "audio/mpeg",
+      durationMs: 2_760_000,
+      mediaKind: "audio",
+      fallbackUrl: "/api/episodes/e1/fetch",
+      fileId,
+      watch: null,
+    } as never);
+
+  it("applies segments when the stream plays the same file", async () => {
+    streamWith("f1");
+    await load([seg()], { fileId: "f1" });
+    expect(player.segments.map((s) => s.id)).toEqual(["s1"]);
+  });
+
+  it("drops segments when the stream plays another file", async () => {
+    streamWith("f2");
+    segmentsCall.mockResolvedValue(resp([seg()], { fileId: "f1" }));
+    await player.loadEpisode(episodeDetail({ id: "e1" }), { startMs: 0, autoplay: true });
+    await vi.waitFor(() => expect(segmentsCall).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(player.segments).toEqual([]);
+  });
+
+  it("trusts the segments response when the stream has no file id", async () => {
+    streamWith(null);
+    await load([seg()], { fileId: "f1" });
+    expect(player.segments.length).toBe(1);
+  });
+});
+
+describe("a YouTube episode that is not ready", () => {
+  it.each([
+    ["downloading", /Downloading/],
+    ["not_downloaded", /Not downloaded yet/],
+    ["failed", /Download failed/],
+  ])("says %s instead of a generic error", async (state, text) => {
+    const err = new ApiError({ kind: "http", status: 409, code: "youtube_not_ready" });
+    err.state = state;
+    vi.spyOn(api, "episodeStream").mockRejectedValue(err);
+    segmentsCall.mockResolvedValue(resp([]));
+    player.element().removeAttribute("data-src"); // no source was ever set
+    await player.loadEpisode(episodeDetail({ id: "e1" }), { startMs: 0, autoplay: true });
+    await vi.waitFor(() => expect(String(player.error)).toMatch(text));
+  });
+});

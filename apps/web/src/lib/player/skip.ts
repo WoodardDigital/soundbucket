@@ -50,6 +50,19 @@ export function skipTarget(seg: EpisodeSegment, durationMs: number | null): numb
   return seg.endMs;
 }
 
+/**
+ * Segment ranges belong to one file. The stream says which file it plays (`null` for the publisher's
+ * enclosure); when both ids are known they must be equal. When either is null, the segments response
+ * is trusted.
+ */
+export function segmentsApply(
+  streamFileId: string | null | undefined,
+  segmentsFileId: string | null | undefined,
+): boolean {
+  if (!streamFileId || !segmentsFileId) return true;
+  return streamFileId === segmentsFileId;
+}
+
 export class SkipTracker {
   fileId: string | null = null;
   durationMs: number | null = null;

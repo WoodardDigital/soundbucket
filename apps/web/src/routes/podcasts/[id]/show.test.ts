@@ -605,7 +605,11 @@ describe("skipping and YouTube options", () => {
     const youtube = {
       kind: "channel",
       id: "UC_EXAMPLE1",
+      handle: "@example",
       options: { audioOnly: true, maxMinutes: null, skipShorts: true, backfill: 10 },
+      listError: null,
+      lastListedAt: null,
+      skippedCount: 0,
     };
     h.podcast.mockResolvedValue({ ...showDetail(), youtube });
     render(Show);
@@ -631,6 +635,28 @@ describe("skipping and YouTube options", () => {
         backfill: 10,
       }),
     );
+  });
+
+  it("shows the list error to the manager only", async () => {
+    const youtube = {
+      kind: "channel",
+      id: "UC_EXAMPLE1",
+      handle: null,
+      options: { audioOnly: true, maxMinutes: null, skipShorts: true, backfill: 10 },
+      listError: "bot_check",
+      lastListedAt: null,
+      skippedCount: 2,
+    };
+    as("library_admin");
+    h.podcast.mockResolvedValue({ ...showDetail({ canManage: true }), youtube });
+    render(Show);
+    expect(await screen.findByText(/YouTube is asking the server to prove/)).toBeInTheDocument();
+    cleanup();
+    as("listener");
+    h.podcast.mockResolvedValue({ ...showDetail(), youtube: { ...youtube, listError: null } });
+    render(Show);
+    await screen.findByRole("heading", { name: "Field Notes" });
+    expect(screen.queryByText(/YouTube is asking the server/)).toBeNull();
   });
 
   it("a plain podcast has no YouTube options", async () => {

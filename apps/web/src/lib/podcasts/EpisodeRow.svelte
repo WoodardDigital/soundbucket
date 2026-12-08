@@ -4,6 +4,7 @@ import { longpress } from "$lib/music/longpress";
 import type { Selection } from "$lib/music/selection.svelte";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
+import { NOT_READY_LABEL, youtubeNotReady } from "$lib/youtube/api";
 import { effectiveProgress, playEpisode } from "./actions";
 import DlToggle from "./DlToggle.svelte";
 import { episodeMeta, episodeProgressPct, isInProgress, isPlayed } from "./format";
@@ -18,6 +19,7 @@ let {
   onmore,
   sel,
   order,
+  youtube = false,
 }: {
   ep: EpisodeSummary;
   variant?: "list" | "show";
@@ -26,7 +28,14 @@ let {
   sel?: Selection;
   /** Row order of the list, for shift-click ranges. */
   order?: string[];
+  /** The show is a YouTube source: an episode with no copy yet says so. */
+  youtube?: boolean;
 } = $props();
+const notReady = $derived(
+  youtube && !ep.preserved && !ep.pinned
+    ? NOT_READY_LABEL[youtubeNotReady.get(ep.id) ?? "not_downloaded"]
+    : null,
+);
 const selecting = $derived(sel?.active === true);
 
 const view = $derived({ ...ep, progress: effectiveProgress(ep) });
@@ -84,6 +93,7 @@ const meta = $derived(episodeMeta(view, { withShow: variant === "list" }));
         {meta}
         {#if ep.mediaKind === "video"}<span class="tag">Video</span>{/if}
         {#if ep.preserved || ep.pinned}<span class="tag pin" title="Kept on the server">On server</span>{/if}
+        {#if notReady}<span class="tag" data-testid="yt-not-ready">{notReady}</span>{/if}
       </span>
       {#if inProgress}
         <span class="bar"><span class="fill" style="width: {episodeProgressPct(view)}%"></span></span>

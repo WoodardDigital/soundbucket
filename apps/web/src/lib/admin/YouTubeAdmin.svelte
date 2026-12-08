@@ -10,6 +10,8 @@ import {
   type YoutubeAdminStatus,
   type YoutubeBackend,
   youtubeApi,
+  youtubeErrorMessage,
+  ytdlpOutcomeText,
 } from "$lib/youtube/api";
 
 /**
@@ -26,6 +28,10 @@ let enabled = $state(false);
 let backend = $state<YoutubeBackend>("ytdlp_local");
 let invidiousUrl = $state("");
 let ack = $state(false);
+let cookieText = $state("");
+let cookieBusy = $state(false);
+let cookieError = $state<string | null>(null);
+let ytBusy = $state(false);
 
 function adopt(s: YoutubeAdminStatus) {
   status = s;
@@ -65,7 +71,7 @@ async function save() {
   busy = true;
   formError = null;
   try {
-    await youtubeApi.adminSettings({
+    const next = await youtubeApi.adminSettings({
       enabled,
       backend,
       ...(backend === "invidious" ? { invidiousUrl: invidiousUrl.trim() } : {}),
@@ -73,7 +79,8 @@ async function save() {
     });
     ack = false;
     toast.show("Saved.");
-    await load();
+    if (next && typeof next === "object" && "backendState" in next) adopt(next);
+    else await load();
   } catch (e) {
     formError =
       e instanceof ApiError && e.isNetwork
@@ -82,7 +89,9 @@ async function save() {
           ? "Tick the box to accept the terms first."
           : e instanceof ApiError && e.code === "invalid_invidious_url"
             ? "That isn't a valid Invidious address."
-            : "Couldn't save. Try again.";
+            : e instanceof ApiError && e.code === "youtube_backend_unavailable"
+              ? youtubeErrorMessage(e)
+              : "Couldn't save. Try again.";
   } finally {
     busy = false;
   }
@@ -101,6 +110,67 @@ async function unblock() {
     busy = false;
   }
 }
+
+async function ytdlp(kind: "update" | "rollback") {
+  if (ytBusy) return;
+  ytBusy = true;
+  try {
+    const r =
+      kind === "update"
+        ? await youtubeApi.adminUpdateYtdlp()
+        : await youtubeApi.adminRollbackYtdlp();
+    toast.show(ytdlpOutcomeText(r?.outcome, kind));
+    await load();
+  } catch (e) {
+    toast.show(
+      e instanceof ApiError && e.code === "nothing_to_roll_back"
+        ? "There is no previous yt-dlp version."
+        : kind === "update"
+          ? "Couldn't update yt-dlp. Try again."
+          : "Couldn't roll back. Try again.",
+    );
+  } finally {
+    ytBusy = false;
+  }
+}
+
+async function saveCookies() {
+  const text = cookieText.trim();
+  if (!text || cookieBusy) return;
+  cookieBusy = true;
+  cookieError = null;
+  try {
+    await youtubeApi.adminSetCookies(text);
+    cookieText = "";
+    toast.show("Cookies saved.");
+    await load();
+  } catch (e) {
+    cookieError =
+      e instanceof ApiError && e.isNetwork
+        ? "Can't reach the server."
+        : "Couldn't save the cookies. Check the file and try again.";
+  } finally {
+    cookieBusy = false;
+  }
+}
+
+async function removeCookies() {
+  if (cookieBusy) return;
+  cookieBusy = true;
+  cookieError = null;
+  try {
+    await youtubeApi.adminClearCookies();
+    toast.show("Cookies removed.");
+    await load();
+  } catch {
+    cookieError = "Couldn't remove the cookies. Try again.";
+  } finally {
+    cookieBusy = false;
+  }
+}
+
+const available = (id: YoutubeBackend) => !status || status.availableBackends.includes(id);
+const dateOf = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleDateString() : null);
 
 const blocked = $derived(status?.backendState.status === "blocked");
 const brokenSources = $derived((status?.sources ?? []).filter((s) => s.listError));
@@ -124,6 +194,10 @@ const needsAttention = $derived(
   {:else}
     {#if status.forceDisabled}
       <p class="note" role="status">YouTube is turned off by the server's configuration. The setting below has no effect.</p>
+    {/if}
+
+    {#if status.problem}
+      <p class="problem" role="alert">{status.problem}</p>
     {/if}
 
     {#if needsAttention}
@@ -153,10 +227,11 @@ const needsAttention = $derived(
           class="opt"
           class:on={backend === b.id}
           aria-checked={backend === b.id}
+          disabled={!available(b.id)}
           onclick={() => (backend = b.id)}
         >
           <span class="dot" class:on={backend === b.id}></span>
-          <span class="t"><span class="l">{b.label}</span><span class="h">{b.help}</span></span>
+          <span class="t"><span class="l">{b.label}</span><span class="h">{available(b.id) ? b.help : "Not available on this server yet."}</span></span>
         </button>
       {/each}
     </div>
@@ -182,18 +257,6 @@ const needsAttention = $derived(
             {/if}
           </span>
         </li>
-        {#if status.workers && status.backend === "ytdlp_remote"}
-          <li class="check2" class:bad={!status.workers.some((w) => w.online)}>
-            <span class="mark" aria-hidden="true">{status.workers.some((w) => w.online) ? "✓" : "!"}</span>
-            <span class="body">
-              <span class="lab">Workers</span>
-              <span class="det">
-                {#if status.workers.length === 0}None set up yet.
-                {:else}{status.workers.filter((w) => w.online).length} of {status.workers.length} online{/if}
-              </span>
-            </span>
-          </li>
-        {/if}
         <li class="check2" class:bad={status.queue.failed > 0}>
           <span class="mark" aria-hidden="true">{status.queue.failed > 0 ? "!" : "✓"}</span>
           <span class="body">
@@ -210,6 +273,39 @@ const needsAttention = $derived(
             <li><span class="det">{failureText(e.code)}</span> <span class="cnt">{e.count}×</span></li>
           {/each}
         </ul>
+      {/if}
+
+      <h3 class="h3">yt-dlp</h3>
+      <p class="det">
+        Version {status.ytdlp.version ?? "unknown"}{status.ytdlp.origin === "missing" ? " (not installed)" : ""}
+        {#if status.ytdlp.lastUpdateAt}
+          · last update {dateOf(status.ytdlp.lastUpdateAt)}{status.ytdlp.lastUpdateOk === false ? " (failed)" : ""}
+        {/if}
+        {#if status.ytdlp.autoUpdate} · updates itself{/if}
+      </p>
+      <div class="btns">
+        <button class="pill" disabled={ytBusy} onclick={() => void ytdlp("update")}>Update now</button>
+        {#if status.ytdlp.canRollback}
+          <button class="pill" disabled={ytBusy} onclick={() => void ytdlp("rollback")}>Roll back</button>
+        {/if}
+      </div>
+
+      <h3 class="h3">Cookies</h3>
+      <p class="det">
+        {#if status.cookies.source === "none"}No cookies set.
+        {:else if status.cookies.source === "env"}Using a cookies file mounted on the server{dateOf(status.cookies.setAt) ? `, set ${dateOf(status.cookies.setAt)}` : ""}.
+        {:else}Cookies stored on the server{dateOf(status.cookies.setAt) ? `, set ${dateOf(status.cookies.setAt)}` : ""}.{/if}
+      </p>
+      {#if status.cookies.source !== "env"}
+        <label class="lbl" for="yt-cookies">Paste cookies.txt</label>
+        <textarea id="yt-cookies" class="input area" rows="4" autocomplete="off" spellcheck="false" placeholder="# Netscape HTTP Cookie File" bind:value={cookieText}></textarea>
+        {#if cookieError}<p class="err" role="alert">{cookieError}</p>{/if}
+        <div class="btns">
+          <button class="pill" disabled={cookieBusy || !cookieText.trim()} onclick={() => void saveCookies()}>Save cookies</button>
+          {#if status.cookies.source === "stored"}
+            <button class="pill" disabled={cookieBusy} onclick={() => void removeCookies()}>Remove cookies</button>
+          {/if}
+        </div>
       {/if}
 
       <h3 class="h3">Sources</h3>
@@ -277,6 +373,29 @@ const needsAttention = $derived(
   .err,
   .alert {
     color: var(--danger-text);
+  }
+  .problem {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--bad-bg);
+    color: var(--danger-text);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .btns {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .area {
+    height: auto;
+    padding: 8px 10px;
+    font-family: monospace;
+    font-size: 12px;
+  }
+  .opt:disabled {
+    opacity: 0.5;
   }
   .alert {
     margin: 0;

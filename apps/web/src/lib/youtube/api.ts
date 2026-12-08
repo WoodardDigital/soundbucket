@@ -1,48 +1,46 @@
 /**
- * YouTube sources (YOUTUBE-ADSKIP-SPEC section 9). Every call to the YouTube routes lives here so the
- * paths are easy to adjust when the server's `packages/api` schemas land. The types below mirror
- * spec 9.1, 9.2, 9.8, 9.9 and 9.10; swap them for the shared zod types when those exist.
+ * YouTube sources (YOUTUBE-ADSKIP-SPEC section 9). Every call to the YouTube routes lives here. The
+ * request and response shapes are the server's own zod schemas from `@soundbucket/api`.
  */
+import {
+  type PodcastCreate,
+  type PodcastDetail,
+  PodcastDetail as PodcastDetailSchema,
+  YOUTUBE_TOS_TEXT,
+  type YoutubeAdminStatus,
+  YoutubeAdminStatus as YoutubeAdminStatusSchema,
+  type YoutubeBackendId,
+  type YoutubeConfigResponse,
+  YoutubeConfigResponse as YoutubeConfigSchema,
+  type YoutubeResolveResponse,
+  YoutubeResolveResponse as YoutubeResolveSchema,
+  type YoutubeSettingsPut,
+  type YoutubeSourceInfo,
+  type YoutubeSourceKind,
+  type YoutubeSourceOptions,
+  type YoutubeSourceOptionsPatch,
+} from "@soundbucket/api";
+import { SvelteMap } from "svelte/reactivity";
 import { request } from "../api/client";
 
 const enc = encodeURIComponent;
 
-export type YoutubeBackend = "ytdlp_local" | "ytdlp_remote" | "invidious";
-export type YoutubeSourceKind = "channel" | "playlist";
+export type {
+  YoutubeAdminStatus,
+  YoutubeSettingsPut,
+  YoutubeSourceInfo,
+  YoutubeSourceKind,
+  YoutubeSourceOptions,
+};
+export { YOUTUBE_TOS_TEXT };
+export type YoutubeBackend = YoutubeBackendId;
+export type YoutubeConfig = YoutubeConfigResponse;
+export type YoutubeResolved = YoutubeResolveResponse;
+/** Per-source options as the server sends them back. */
+export type YoutubeOptions = YoutubeSourceInfo["options"];
+export type YoutubeSource = YoutubeSourceInfo;
 
-/** `GET /api/youtube/config`: all a member needs to show or hide the option. */
-export interface YoutubeConfig {
-  enabled: boolean;
-}
-
-/** `POST /api/youtube/resolve`: what the input points at. Never starts a download. */
-export interface YoutubeResolved {
-  kind: YoutubeSourceKind;
-  id: string;
-  displayName: string;
-  /** Cover image URL served by the server, or null. */
-  cover: string | null;
-}
-
-/** Per-source options (spec 9.9). */
-export interface YoutubeOptions {
-  /** Audio only (default). Off keeps the video too. */
-  audioOnly: boolean;
-  /** Longest episode to fetch, in minutes; null for no limit. */
-  maxMinutes: number | null;
-  /** Skip Shorts (default on). */
-  skipShorts: boolean;
-  /** How many past videos to fetch when the source is added. */
-  backfill: number;
-}
-
-/** What a YouTube-sourced show carries (assumed to ride on the podcast detail as `youtube`). */
-export interface YoutubeSource {
-  kind: YoutubeSourceKind;
-  id: string;
-  options: YoutubeOptions;
-}
-
+/** The server's cap on `backfill` (`SB_YT_BACKFILL_MAX`); the schema itself allows up to 500. */
 export const YT_BACKFILL_MAX = 50;
 export const YT_MAX_MINUTES = 1440;
 
@@ -62,58 +60,10 @@ export function youtubeOptionsValid(o: YoutubeOptions): boolean {
 }
 
 /** The YouTube source of a show, if it is one. */
-export function youtubeOf(show: unknown): YoutubeSource | null {
-  const y = (show as { youtube?: YoutubeSource | null } | null)?.youtube;
+export function youtubeOf(show: unknown): YoutubeSourceInfo | null {
+  const y = (show as { youtube?: YoutubeSourceInfo | null } | null)?.youtube;
   return y?.kind && y.id ? y : null;
 }
-
-/** `GET /api/admin/youtube/status` (spec 9.8). */
-export interface YoutubeAdminStatus {
-  enabled: boolean;
-  backend: YoutubeBackend;
-  /** The saved Invidious URL, when the server includes it. */
-  invidiousUrl?: string | null;
-  /** When the acknowledgement was recorded, when the server includes it. */
-  tosAck?: { userId: string; at: number } | null;
-  /** `SB_YOUTUBE_DISABLE`: YouTube is off whatever the setting says. */
-  forceDisabled?: boolean;
-  backendState: {
-    status: "ok" | "blocked";
-    reason?: string | null;
-    blockedUntil?: number | null;
-    consecutive?: number;
-  };
-  ytdlp?: { version: string | null; lastUpdateAt: number; lastUpdateOk: boolean } | null;
-  workers?: {
-    id: string;
-    label: string;
-    online: boolean;
-    lastSeenAgoSec: number;
-    version: string;
-  }[];
-  queue: { queued: number; leased: number; failed: number };
-  recentErrors: { code: string; count: number; lastAt: number }[];
-  sources: {
-    itemId: string;
-    kind: YoutubeSourceKind;
-    /** Show name, when the server includes it. */
-    title?: string | null;
-    listError: string | null;
-    videos: number;
-  }[];
-}
-
-/** `PUT /api/admin/youtube/settings`. Enabling needs `tosAck: true`. */
-export interface YoutubeSettingsPut {
-  enabled?: boolean;
-  tosAck?: boolean;
-  backend?: YoutubeBackend;
-  invidiousUrl?: string | null;
-}
-
-/** The text an admin must accept to enable YouTube (spec 9.1). */
-export const YOUTUBE_TOS_TEXT =
-  "Downloading from YouTube is against YouTube's terms of service. This feature is meant for private installs. You are responsible for how you use it.";
 
 export const BACKENDS: { id: YoutubeBackend; label: string; help: string }[] = [
   {
@@ -134,22 +84,50 @@ export const BACKENDS: { id: YoutubeBackend; label: string; help: string }[] = [
 ];
 
 export const youtubeApi = {
-  config: () => request<YoutubeConfig>("/api/youtube/config"),
-  resolve: (input: string) =>
-    request<YoutubeResolved>("/api/youtube/resolve", { method: "POST", body: { input } }),
-  /** `POST /api/podcasts` with a YouTube source (the server adds `source` to the create body). */
-  createPodcast: (body: {
-    libraryId: string;
-    source: { type: "youtube"; kind: YoutubeSourceKind; id: string; options: YoutubeOptions };
-    storageMode?: "stream" | "preserve";
-    retention?: { kind: "all" | "last_n" | "days"; value: number | null };
-  }) => request<{ id: string }>("/api/podcasts", { method: "POST", body }),
-  patchOptions: (podcastId: string, options: Partial<YoutubeOptions>) =>
-    request<unknown>(`/api/podcasts/${enc(podcastId)}/youtube`, { method: "PATCH", body: options }),
-  adminStatus: () => request<YoutubeAdminStatus>("/api/admin/youtube/status"),
+  config: () => request<YoutubeConfig>("/api/youtube/config", { schema: YoutubeConfigSchema }),
+  /** `library` is optional on the server; pass the one the add flow has selected. */
+  resolve: (input: string, library?: string) =>
+    request<YoutubeResolved>("/api/youtube/resolve", {
+      method: "POST",
+      body: { input },
+      query: { library },
+      schema: YoutubeResolveSchema,
+    }),
+  /** `POST /api/podcasts` with a YouTube source: 201 with the full show detail. */
+  createPodcast: (body: PodcastCreate) =>
+    request<PodcastDetail>("/api/podcasts", {
+      method: "POST",
+      body,
+      schema: PodcastDetailSchema,
+    }),
+  patchOptions: (podcastId: string, options: YoutubeSourceOptionsPatch) =>
+    request<YoutubeSourceInfo | null>(`/api/podcasts/${enc(podcastId)}/youtube`, {
+      method: "PATCH",
+      body: options,
+    }),
+  adminStatus: () =>
+    request<YoutubeAdminStatus>("/api/admin/youtube/status", {
+      schema: YoutubeAdminStatusSchema,
+    }),
+  /** Answers with the new status. */
   adminSettings: (body: YoutubeSettingsPut) =>
-    request<unknown>("/api/admin/youtube/settings", { method: "PUT", body }),
+    request<YoutubeAdminStatus>("/api/admin/youtube/settings", {
+      method: "PUT",
+      body,
+      schema: YoutubeAdminStatusSchema,
+    }),
   adminUnblock: () => request<unknown>("/api/admin/youtube/unblock", { method: "POST", body: {} }),
+  adminUpdateYtdlp: () =>
+    request<{ outcome: string }>("/api/admin/youtube/ytdlp/update", { method: "POST", body: {} }),
+  adminRollbackYtdlp: () =>
+    request<{ outcome: string }>("/api/admin/youtube/ytdlp/rollback", {
+      method: "POST",
+      body: {},
+    }),
+  /** A Netscape `cookies.txt`. The server never sends it back. */
+  adminSetCookies: (cookies: string) =>
+    request<unknown>("/api/admin/youtube/cookies", { method: "PUT", body: { cookies } }),
+  adminClearCookies: () => request<unknown>("/api/admin/youtube/cookies", { method: "DELETE" }),
 };
 
 const ERRORS: Record<string, string> = {
@@ -157,10 +135,16 @@ const ERRORS: Record<string, string> = {
   youtube_channel_limit: "This server has reached its limit of YouTube sources.",
   youtube_video_not_supported: "That's a single video. Paste a channel or a playlist link instead.",
   youtube_mix_not_supported: "Mix and radio lists can't be followed. Use a regular playlist.",
+  youtube_list_not_supported:
+    "That kind of list can't be followed. Use a channel or a regular playlist.",
   youtube_private_list: "Private lists such as Liked and Watch Later can't be followed.",
   youtube_not_found: "Couldn't find that channel or playlist.",
   youtube_unsupported_host: "That isn't a YouTube link.",
+  youtube_host_not_supported: "That isn't a YouTube link.",
+  youtube_input_invalid: "That isn't a YouTube channel or playlist link.",
   invalid_youtube_input: "That isn't a YouTube channel or playlist link.",
+  youtube_blocked: "YouTube is blocking this server right now. Try again later.",
+  youtube_backend_unavailable: "That backend isn't available on this server yet.",
   already_subscribed: "Already added",
   rate_limited: "Too many tries. Wait a moment.",
   bucket_read_only: "Storage is read-only, so YouTube audio can't be saved.",
@@ -174,6 +158,38 @@ export function youtubeErrorMessage(
   return ERRORS[err.code ?? ""] ?? fallback;
 }
 
+export type YoutubeNotReadyState = "downloading" | "not_downloaded" | "failed";
+
+/** Short labels for a YouTube episode with no copy to play yet. */
+export const NOT_READY_LABEL: Record<YoutubeNotReadyState, string> = {
+  downloading: "Downloading…",
+  not_downloaded: "Not downloaded yet",
+  failed: "Download failed",
+};
+
+/** The `youtube_not_ready` state of an error (409 from stream, fetch and audio), or null. */
+export function notReadyState(err: unknown): YoutubeNotReadyState | null {
+  const e = err as { code?: string; state?: string } | null;
+  if (e?.code !== "youtube_not_ready") return null;
+  return e.state === "downloading" || e.state === "failed" ? e.state : "not_downloaded";
+}
+
+/** Player text for a `youtube_not_ready` error, or null for any other error. */
+export function notReadyMessage(err: unknown): string | null {
+  const st = notReadyState(err);
+  if (!st) return null;
+  if (st === "downloading") return "Downloading… try again in a moment.";
+  if (st === "failed") return "Download failed. It will be retried, or ask an admin to check.";
+  return "Not downloaded yet. Keep (pin) the episode to download it.";
+}
+
+/** Episodes that just failed to play for want of a copy, so the list can show why. */
+const notReady = new SvelteMap<string, YoutubeNotReadyState>();
+export const youtubeNotReady = {
+  set: (id: string, s: YoutubeNotReadyState) => void notReady.set(id, s),
+  get: (id: string): YoutubeNotReadyState | undefined => notReady.get(id),
+};
+
 /** Plain-language text for a backend or source failure code (spec 9.7 and 9.8). */
 const FAILURES: Record<string, string> = {
   bot_check: "YouTube is asking the server to prove it isn't a bot.",
@@ -184,16 +200,30 @@ const FAILURES: Record<string, string> = {
   lease_expired: "A worker took a job and went quiet.",
   too_long: "Longer than the maximum episode length.",
   failed: "The fetch failed.",
+  list_failed: "Couldn't read the list of videos.",
 };
 export const failureText = (code: string | null | undefined): string =>
   code ? (FAILURES[code] ?? `Error: ${code}`) : "";
 
 /** One-line backend state for the admin card. */
 export function backendStateText(s: YoutubeAdminStatus["backendState"], now = Date.now()): string {
+  if (s.status === "degraded") return `Having trouble. ${failureText(s.reason)}`.trim();
   if (s.status !== "blocked") return "Working";
   const until =
     s.blockedUntil && s.blockedUntil > now
       ? ` Retrying in ${Math.max(1, Math.ceil((s.blockedUntil - now) / 60_000))} min.`
       : "";
   return `Blocked. ${failureText(s.reason) || "YouTube is refusing the server."}${until}`;
+}
+
+/** Toast text for the outcome of a yt-dlp update or rollback. */
+export function ytdlpOutcomeText(outcome: string | undefined, kind: "update" | "rollback"): string {
+  if (outcome === "ok") return "yt-dlp updated.";
+  if (outcome === "unchanged") return "yt-dlp is already up to date.";
+  if (outcome === "rolled_back") return "Rolled back to the previous yt-dlp.";
+  if (outcome === "failed")
+    return kind === "update"
+      ? "Couldn't update yt-dlp. It may be set by the server's configuration."
+      : "There is no previous yt-dlp version.";
+  return kind === "update" ? "Update finished." : "Rolled back.";
 }

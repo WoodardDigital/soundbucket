@@ -17,6 +17,8 @@ const resolved = {
   id: "UC_EXAMPLE1",
   displayName: "Example Channel",
   cover: null,
+  handle: "@example",
+  alreadyAdded: false,
 };
 
 beforeEach(() => {
@@ -31,7 +33,7 @@ beforeEach(() => {
     preferences: {},
   } as never;
   h.resolve.mockResolvedValue(resolved);
-  h.create.mockResolvedValue({ id: "p9" });
+  h.create.mockResolvedValue({ id: "p9", title: "Example Channel" });
 });
 afterEach(cleanup);
 
@@ -52,9 +54,18 @@ describe("Add YouTube channel or playlist", () => {
     render(AddYouTubeSheet, { open: true, onclose: vi.fn() });
     await lookUp();
     expect(await screen.findByText("Example Channel")).toBeInTheDocument();
-    expect(h.resolve).toHaveBeenCalledWith("https://www.youtube.com/@example");
+    expect(h.resolve).toHaveBeenCalledWith("https://www.youtube.com/@example", "l1");
     expect(screen.getByLabelText(/Skip Shorts/)).toBeChecked();
     expect(screen.getByLabelText(/Audio only/)).toBeChecked();
+  });
+
+  it("says Already added and does not offer the form", async () => {
+    h.resolve.mockResolvedValue({ ...resolved, alreadyAdded: true });
+    render(AddYouTubeSheet, { open: true, onclose: vi.fn() });
+    await lookUp();
+    expect(await screen.findByText("Already added")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Skip Shorts/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add to podcasts" })).toBeDisabled();
   });
 
   it("adds the source with its options and opens the show", async () => {

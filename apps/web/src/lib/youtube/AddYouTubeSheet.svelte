@@ -48,7 +48,7 @@ async function lookUp() {
   resolving = true;
   changed();
   try {
-    resolved = await youtubeApi.resolve(q);
+    resolved = await youtubeApi.resolve(q, libraryId || undefined);
   } catch (e) {
     error =
       e instanceof ApiError
@@ -61,6 +61,7 @@ async function lookUp() {
 
 const valid = $derived(
   !!resolved &&
+    !resolved.alreadyAdded &&
     !!libraryId &&
     youtubeOptionsValid(options) &&
     retentionValid(retentionKind, retentionValue),
@@ -107,7 +108,7 @@ function onkeydown(e: KeyboardEvent) {
   <div class="body" {onkeydown}>
     {#if libs.length > 1}
       <label class="lbl" for="yt-lib">Library</label>
-      <select id="yt-lib" class="input" bind:value={libraryId}>
+      <select id="yt-lib" class="input" bind:value={libraryId} onchange={changed}>
         {#each libs as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
       </select>
     {/if}
@@ -140,10 +141,15 @@ function onkeydown(e: KeyboardEvent) {
         {#if resolved.cover}<img class="cv" src={resolved.cover} alt="" width="44" height="44" />{/if}
         <span class="ft">
           <span class="fn">{resolved.displayName}</span>
-          <span class="fk">{resolved.kind === "playlist" ? "Playlist" : "Channel"}</span>
+          <span class="fk">
+            {resolved.kind === "playlist" ? "Playlist" : "Channel"}{resolved.handle ? ` · ${resolved.handle}` : ""}
+          </span>
         </span>
       </div>
 
+      {#if resolved.alreadyAdded}
+        <p class="err" role="status">Already added</p>
+      {:else}
       <YouTubeOptions bind:options />
 
       <div class="field">
@@ -165,6 +171,7 @@ function onkeydown(e: KeyboardEvent) {
       </div>
 
       <p class="hint">Audio is fetched ahead of time and saved to storage, so episodes are ready to play.</p>
+      {/if}
     {/if}
 
     <button class="submit" type="button" disabled={!valid || busy} onclick={() => void submit()}>

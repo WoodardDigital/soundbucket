@@ -30,7 +30,7 @@ import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import Sheet from "$lib/ui/Sheet.svelte";
 import { toast } from "$lib/ui/toast.svelte";
-import { type YoutubeOptions, youtubeOf } from "$lib/youtube/api";
+import { failureText, type YoutubeOptions, youtubeOf } from "$lib/youtube/api";
 import YouTubeShowOptions from "$lib/youtube/YouTubeShowOptions.svelte";
 
 const id = $derived(page.params.id as string);
@@ -311,6 +311,9 @@ const modeHelp = $derived(
             <span class="mt"><span class="ml">YouTube options</span><span class="mh">{ytOptions.skipShorts ? "Skipping Shorts" : "Including Shorts"}{ytOptions.audioOnly ? " · audio only" : " · keeps video"}</span></span>
             <span class="chg">Edit<Icon name="chevron" size={18} /></span>
           </button>
+          {#if yt.listError}
+            <p class="yterr" role="alert">Couldn't update this show from YouTube: {failureText(yt.listError)}</p>
+          {/if}
           <div class="sep"></div>
         {/if}
         {#if !offline}
@@ -350,12 +353,12 @@ const modeHelp = $derived(
       <p class="empty pad">No downloaded episodes of this show.</p>
     {/if}
     {#each offlineEpisodes as e (e.id)}
-      <EpisodeRow ep={e} variant="show" onmore={(x) => (sheetEp = x)} {sel} order={shownIds} />
+      <EpisodeRow ep={e} variant="show" youtube={!!yt} onmore={(x) => (sheetEp = x)} {sel} order={shownIds} />
     {/each}
     <p class="empty pad">You're offline</p>
   {:else}
     {#each list.items as e (e.id)}
-      <EpisodeRow ep={e} variant="show" onmore={(x) => (sheetEp = x)} {sel} order={shownIds} />
+      <EpisodeRow ep={e} variant="show" youtube={!!yt} onmore={(x) => (sheetEp = x)} {sel} order={shownIds} />
     {/each}
     {#if show && !list.loading && list.items.length === 0 && !list.error}
       <p class="empty pad">No episodes yet.</p>
@@ -548,6 +551,13 @@ const modeHelp = $derived(
   .ml {
     font-size: 14px;
     font-weight: 600;
+  }
+  .yterr {
+    margin: 0;
+    padding: 0 16px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--danger-text);
   }
   .mh {
     font-size: 12px;

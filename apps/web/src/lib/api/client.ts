@@ -187,6 +187,10 @@ export class ApiError extends Error {
   details?: unknown;
   /** Set on `already_in_library`: the album that is already there. */
   itemId?: string;
+  /** Set on `youtube_not_ready`: `downloading`, `not_downloaded` or `failed`. */
+  state?: string;
+  /** Set on `youtube_not_ready` when `state` is `failed`: why. */
+  reason?: string | null;
 
   constructor(opts: {
     kind: ApiErrorKind;
@@ -301,6 +305,8 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     let podcastId: string | undefined;
     let details: unknown;
     let itemId: string | undefined;
+    let state: string | undefined;
+    let reason: string | null | undefined;
     try {
       const data = (await res.json()) as Partial<ErrorBody> & { podcastId?: string };
       if (data?.error) {
@@ -309,6 +315,10 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
         details = (data.error as { details?: unknown }).details;
         const inItem = (data.error as { itemId?: unknown }).itemId;
         if (typeof inItem === "string") itemId = inItem;
+        const inState = (data.error as { state?: unknown }).state;
+        if (typeof inState === "string") state = inState;
+        const inReason = (data.error as { reason?: unknown }).reason;
+        if (typeof inReason === "string" || inReason === null) reason = inReason;
         // `already_subscribed` carries the existing show's id (top level or inside `error`)
         const inner = (data.error as { podcastId?: unknown }).podcastId;
         const id = typeof inner === "string" ? inner : data.podcastId;
@@ -327,6 +337,8 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     if (podcastId) err.podcastId = podcastId;
     if (details !== undefined) err.details = details;
     if (itemId) err.itemId = itemId;
+    if (state) err.state = state;
+    if (reason !== undefined) err.reason = reason;
     if (res.status === 401 && !opts.public && code === "unauthorized") hooks.onUnauthorized?.();
     throw err;
   }

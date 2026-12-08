@@ -1,6 +1,6 @@
 import type { EpisodeSegment, EpisodeSegmentsResponse } from "@soundbucket/api";
 import { describe, expect, it } from "vitest";
-import { END_SNAP_MS, SkipTracker, skipTarget } from "./skip";
+import { END_SNAP_MS, SkipTracker, segmentsApply, skipTarget } from "./skip";
 
 const seg = (over: Partial<EpisodeSegment> = {}): EpisodeSegment => ({
   id: "s1",
@@ -100,5 +100,15 @@ describe("SkipTracker auto skip", () => {
   it("keeps segments ordered by start", () => {
     const t = tracker([seg({ id: "b", startMs: 500_000, endMs: 510_000 }), seg({ id: "a" })]);
     expect(t.segments.map((s) => s.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("segmentsApply", () => {
+  it("needs equal ids only when both are known", () => {
+    expect(segmentsApply("f1", "f1")).toBe(true);
+    expect(segmentsApply("f1", "f2")).toBe(false);
+    expect(segmentsApply(null, "f2")).toBe(true);
+    expect(segmentsApply(undefined, "f2")).toBe(true);
+    expect(segmentsApply("f1", null)).toBe(true);
   });
 });

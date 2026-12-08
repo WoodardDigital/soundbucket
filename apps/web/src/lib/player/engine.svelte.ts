@@ -23,6 +23,7 @@ import { getQueuedProgress } from "../offline/progress-queue";
 import { progressStore } from "../progress.svelte";
 import { syncRuntime } from "../sync-runtime.svelte";
 import { toast } from "../ui/toast.svelte";
+import { notReadyMessage, notReadyState, youtubeNotReady } from "../youtube/api";
 import {
   MAX_STREAM_RETRIES,
   nextSleepMode,
@@ -57,7 +58,7 @@ import {
   scopeAt,
 } from "./position";
 import { reportPlaybackFailure } from "./report";
-import { SKIP_TOAST_MS, SKIP_TOAST_NOUN, SkipTracker } from "./skip";
+import { SKIP_TOAST_MS, SKIP_TOAST_NOUN, SkipTracker, segmentsApply } from "./skip";
 import {
   bookTarget,
   canFallBackToProxy,
@@ -540,6 +541,14 @@ class Player {
 
   private fail(err: unknown): void {
     this.loading = false;
+    // A YouTube episode with no copy yet is not a playback failure: say what state it is in.
+    const notReady = notReadyMessage(err);
+    if (notReady) {
+      const st = notReadyState(err);
+      if (st && this.target) youtubeNotReady.set(this.target.id, st);
+      this.error = notReady;
+      return;
+    }
     this.error =
       err instanceof ApiError && !err.isNetwork && err.status === 404
         ? `This ${this.target?.targetType === "episode" ? "episode" : "book"} is no longer available.`
@@ -871,8 +880,13 @@ class Player {
       if (r) {
         this.skipTracker.set(r);
         this.segEtag = tag;
-        this.syncSegments();
       }
+      // Ranges belong to one file: a stream playing a different file than the segments describe gets none.
+      if (!segmentsApply(this.epStream?.fileId, this.skipTracker.fileId)) {
+        this.skipTracker.clear();
+        this.segEtag = null;
+      }
+      this.syncSegments();
     } catch {
       // offline or a server hiccup: keep what we have
     }
@@ -1023,6 +1037,7 @@ class Player {
     if (item.targetType === "episode") {
       try {
         this.epStream = await api.episodeStream(item.id);
+        void this.refreshSegments();
         const pick = pickEpisodeSource(false, this.epStream, this.proxyFor.has(item.id));
         const url = pick?.kind === "url" ? pick.url : null;
         if (url && this.audio && this.audio.src !== url) {
