@@ -114,6 +114,7 @@ export const spawnRunner: YtdlpRunner = (req) =>
     });
   });
 
+const META_FILE = "sb-meta.txt";
 const AUDIO_FORMAT = "ba[ext=m4a]/ba/b";
 const VIDEO_FORMAT = "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b";
 
@@ -148,6 +149,64 @@ function parseUploadDate(s: string): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
+/** Exact upload time from `upload_date|timestamp` (what `--print-to-file` wrote), or null. */
+export function parseUploadedAt(text: string): number | null {
+  const [date = "", ts = ""] = text.trim().split("|");
+  const t = Number(ts.trim());
+  const ms = ts.trim() !== "" && Number.isFinite(t) && t > 0 ? Math.round(t * 1000) : null;
+  const picked = ms ?? parseUploadDate(date.trim());
+  // Nothing before YouTube existed, nothing from the future (a clock or parser fault).
+  return picked !== null && picked >= Date.UTC(2005, 3, 23) && picked <= Date.now() + 86_400_000
+    ? picked
+    : null;
+}
+
+/** Hosts YouTube serves avatars and thumbnails from; anything else in yt-dlp's output is ignored. */
+const IMAGE_HOST = /(^|\.)(ytimg\.com|googleusercontent\.com|ggpht\.com|youtube\.com)$/i;
+
+interface Thumb {
+  url?: unknown;
+  id?: unknown;
+  width?: unknown;
+  height?: unknown;
+}
+
+/**
+ * The cover of a source from yt-dlp's `thumbnails` list: a channel's avatar (not its banner), or a
+ * playlist's largest thumbnail. Only https URLs on YouTube's image hosts qualify; the server fetches
+ * it through `safeFetch`, never a client.
+ */
+export function pickCover(kind: YoutubeKind, thumbsJson: string): string | null {
+  let list: Thumb[];
+  try {
+    const v: unknown = JSON.parse(thumbsJson);
+    if (!Array.isArray(v)) return null;
+    list = v as Thumb[];
+  } catch {
+    return null;
+  }
+  const ok = (t: Thumb): t is Thumb & { url: string } => {
+    if (typeof t?.url !== "string" || t.url.length > 1024) return false;
+    try {
+      const u = new URL(t.url);
+      return u.protocol === "https:" && IMAGE_HOST.test(u.hostname);
+    } catch {
+      return false;
+    }
+  };
+  const area = (t: Thumb) => (Number(t.width) || 0) * (Number(t.height) || 0);
+  const good = list.filter(ok);
+  if (kind === "channel") {
+    const avatar = good.filter((t) => typeof t.id === "string" && /avatar/i.test(t.id));
+    const pool = avatar.length > 0 ? avatar : good.filter((t) => !/banner/i.test(String(t.id)));
+    // Prefer an uncropped, largest avatar.
+    const best = [...pool].sort((a, b) => area(b) - area(a))[0];
+    return best?.url ?? null;
+  }
+  const best = [...good].sort((a, b) => area(b) - area(a))[0];
+  return best?.url ?? null;
+}
+
 function parseLive(s: string): VideoMeta["liveStatus"] {
   if (s === "is_live") return "live";
   if (s === "is_upcoming") return "upcoming";
@@ -178,6 +237,76 @@ export function parseListing(stdout: string): VideoMeta[] {
     });
   }
   return out;
+}
+
+/** yt-dlp arguments (after the common ones) that name a source; shared with the remote worker. */
+export function resolveArgs(input: ParsedYoutubeInput): string[] {
+  const url = input.kind === "handle" ? handleUrl(input.handle) : sourceUrl(input.kind, input.id);
+  return [
+    "--flat-playlist",
+    "--playlist-items",
+    "1",
+    "--print",
+    "playlist:%(channel_id)s|%(uploader_id)s|%(channel)s|%(title)s|%(id)s",
+    "--print",
+    "playlist:T:%(thumbnails)j",
+    url,
+  ];
+}
+
+export const LIST_PRINT = "%(id)s|%(duration)s|%(live_status)s|%(upload_date)s|%(title)s";
+
+/** yt-dlp arguments (after the common ones) of a flat listing; shared with the remote worker. */
+export function listArgs(src: { kind: YoutubeKind; id: string }, limit: number): string[] {
+  return [
+    "--flat-playlist",
+    // Flat tab listings carry no upload dates; this asks yt-dlp for approximate ones.
+    "--extractor-args",
+    "youtubetab:approximate_date",
+    "--playlist-end",
+    String(limit),
+    "--print",
+    LIST_PRINT,
+    sourceUrl(src.kind, src.id),
+  ];
+}
+
+/** Parse what `resolveArgs` printed (from a local run, or the raw stdout a worker sent). */
+export function parseResolveOutput(input: ParsedYoutubeInput, stdout: string): ResolvedSource {
+  const lines = stdout.split("\n");
+  const thumbs = lines.find((l) => l.startsWith("T:"))?.slice(2) ?? "";
+  const line = lines.find((l) => !l.startsWith("T:") && l.split("|").length >= 5);
+  if (!line) throw new YoutubeBackendError("list_failed", "no source information");
+  const [channelId, uploaderId, channel, ...rest] = line.split("|") as [
+    string,
+    string,
+    string,
+    ...string[],
+  ];
+  rest.pop(); // the playlist id
+  const title = rest.join("|").trim();
+  const clean = (v: string) => (v && v !== "NA" ? v : null);
+  if (input.kind === "playlist") {
+    return {
+      kind: "playlist",
+      id: input.id,
+      title: (clean(title) ?? input.id).slice(0, 200),
+      handle: null,
+      coverUrl: pickCover("playlist", thumbs),
+    };
+  }
+  const id = input.kind === "channel" ? input.id : clean(channelId);
+  if (!id || !/^UC[A-Za-z0-9_-]{22}$/.test(id)) {
+    throw new YoutubeBackendError("list_failed", "could not resolve the channel");
+  }
+  const handleRaw = input.kind === "handle" ? input.handle : clean(uploaderId);
+  return {
+    kind: "channel",
+    id,
+    title: (clean(channel) ?? clean(title)?.replace(/ - Videos$/, "") ?? id).slice(0, 200),
+    handle: handleRaw && /^@[A-Za-z0-9._-]{3,30}$/.test(handleRaw) ? handleRaw : null,
+    coverUrl: pickCover("channel", thumbs),
+  };
 }
 
 export interface YtdlpLocalDeps {
@@ -217,13 +346,9 @@ export function createYtdlpLocal(deps: YtdlpLocalDeps): YoutubeBackend {
     }
   }
 
-  async function list(url: string, limit: number, print: string[]) {
+  async function list(src: { kind: YoutubeKind; id: string }, limit: number) {
     return withDir(async (dir) => {
-      const res = await run(
-        ["--flat-playlist", "--playlist-end", String(limit), ...print, url],
-        dir,
-        LIST_TIMEOUT_MS,
-      );
+      const res = await run(listArgs(src, limit), dir, LIST_TIMEOUT_MS);
       if (res.code !== 0) throw classifyYtdlpFailure(res.stderr, res);
       return res.stdout;
     });
@@ -233,63 +358,16 @@ export function createYtdlpLocal(deps: YtdlpLocalDeps): YoutubeBackend {
     id: "ytdlp_local",
 
     async resolveSource(input: ParsedYoutubeInput): Promise<ResolvedSource> {
-      const url =
-        input.kind === "handle" ? handleUrl(input.handle) : sourceUrl(input.kind, input.id);
       const stdout = await withDir(async (dir) => {
-        const res = await run(
-          [
-            "--flat-playlist",
-            "--playlist-items",
-            "1",
-            "--print",
-            "playlist:%(channel_id)s|%(uploader_id)s|%(channel)s|%(title)s|%(id)s",
-            url,
-          ],
-          dir,
-          LIST_TIMEOUT_MS,
-        );
+        const res = await run(resolveArgs(input), dir, LIST_TIMEOUT_MS);
         if (res.code !== 0) throw classifyYtdlpFailure(res.stderr, res);
         return res.stdout;
       });
-      const line = stdout.split("\n").find((l) => l.split("|").length >= 5);
-      if (!line) throw new YoutubeBackendError("list_failed", "no source information");
-      const [channelId, uploaderId, channel, ...rest] = line.split("|") as [
-        string,
-        string,
-        string,
-        ...string[],
-      ];
-      const plId = rest.pop() ?? "";
-      const title = rest.join("|").trim();
-      const clean = (v: string) => (v && v !== "NA" ? v : null);
-      if (input.kind === "playlist") {
-        return {
-          kind: "playlist",
-          id: input.id,
-          title: clean(title) ?? input.id,
-          handle: null,
-        };
-      }
-      const id = input.kind === "channel" ? input.id : clean(channelId);
-      if (!id || !/^UC[A-Za-z0-9_-]{22}$/.test(id)) {
-        throw new YoutubeBackendError("list_failed", "could not resolve the channel");
-      }
-      void plId;
-      const handleRaw = input.kind === "handle" ? input.handle : clean(uploaderId);
-      return {
-        kind: "channel",
-        id,
-        title: clean(channel) ?? clean(title)?.replace(/ - Videos$/, "") ?? id,
-        handle: handleRaw?.startsWith("@") ? handleRaw : null,
-      };
+      return parseResolveOutput(input, stdout);
     },
 
     async listVideos(src: { kind: YoutubeKind; id: string }, opts: { limit: number }) {
-      const stdout = await list(sourceUrl(src.kind, src.id), opts.limit, [
-        "--print",
-        "%(id)s|%(duration)s|%(live_status)s|%(upload_date)s|%(title)s",
-      ]);
-      return parseListing(stdout);
+      return parseListing(await list(src, opts.limit));
     },
 
     async acquireAudio(job: AcquireJob, dir: string): Promise<AcquireResult> {
@@ -303,6 +381,10 @@ export function createYtdlpLocal(deps: YtdlpLocalDeps): YoutubeBackend {
         join(dir, "%(id)s.%(ext)s"),
         "--paths",
         `temp:${dir}`,
+        // The exact upload date, from the video's own metadata (a flat listing only has an estimate).
+        "--print-to-file",
+        "%(upload_date)s|%(timestamp)s",
+        join(dir, META_FILE),
       ];
       if (!job.audioOnly) args.push("--merge-output-format", "mp4");
       if (job.maxMinutes !== null) {
@@ -326,7 +408,16 @@ export function createYtdlpLocal(deps: YtdlpLocalDeps): YoutubeBackend {
       if ((await stat(path)).size > job.maxBytes) {
         throw new YoutubeBackendError("too_large", "output over the size cap");
       }
-      return { kind: "file", path, ext: name.slice(name.lastIndexOf(".") + 1).toLowerCase() };
+      const uploadedAt = await readFile(join(dir, META_FILE), "utf8").then(
+        (t) => parseUploadedAt(t),
+        () => null,
+      );
+      return {
+        kind: "file",
+        path,
+        ext: name.slice(name.lastIndexOf(".") + 1).toLowerCase(),
+        uploadedAt,
+      };
     },
 
     async status(): Promise<BackendStatus> {

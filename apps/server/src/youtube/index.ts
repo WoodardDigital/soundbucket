@@ -32,9 +32,16 @@ import {
 import { HttpError } from "../http/errors.js";
 import type { Logger } from "../lib/logger.js";
 import type { Metrics } from "../metrics.js";
-import { errText, feedUrlHash, MB, type PodcastEnv, sortTitleOf } from "../podcasts/env.js";
+import {
+  DEFAULT_DOWNLOAD_LIMITS,
+  errText,
+  feedUrlHash,
+  MB,
+  type PodcastEnv,
+  sortTitleOf,
+} from "../podcasts/env.js";
 import type { ParsedEpisode, ParsedFeed } from "../podcasts/feed.js";
-import { ingestFeed } from "../podcasts/poller.js";
+import { ingestFeed, refreshCover } from "../podcasts/poller.js";
 import {
   type AcquireContext,
   type Acquired,
@@ -48,7 +55,6 @@ import {
   type AcquireResult,
   BACKEND_WIDE_CODES,
   type ResolvedSource,
-  unavailableBackend,
   type VideoMeta,
   type YoutubeBackend,
   YoutubeBackendError,
@@ -63,6 +69,9 @@ import {
   YoutubeInputError,
   type YoutubeKind,
 } from "./input.js";
+import { createInvidious } from "./invidious.js";
+import { createRemoteBackend } from "./remote.js";
+import { createWorkers, type FetchWorkers } from "./workers.js";
 import {
   createYtdlpLocal,
   createYtdlpTool,
@@ -106,6 +115,12 @@ export interface YoutubeDeps {
   runner?: YtdlpRunner;
   /** Test seam: backends by id, replacing the built-in ones. */
   backends?: Partial<Record<YoutubeBackendId, YoutubeBackend>>;
+  /** A `safeFetch` bound to one Invidious origin (https only, that host only). Absent: Invidious is unavailable. */
+  invidiousFetch?: (origin: string) => import("../podcasts/safe-fetch.js").SafeFetch;
+  /** Test seam: how long a resolve or listing waits for a remote worker (ms). */
+  listWaitMs?: number;
+  /** Test seam: sleep of the worker long-poll and of the list wait. */
+  sleep?: (ms: number) => Promise<void>;
   /** The `safeFetch` for yt-dlp updates (release host allow-list). Absent: updates are refused. */
   fetchRelease?: import("../podcasts/safe-fetch.js").SafeFetch;
 }
@@ -258,17 +273,37 @@ export function createYoutube(deps: YoutubeDeps) {
     tmpDir: config.tmpDir,
   });
   const local = createYtdlpLocal({ cfg, runner, tool, cookies: cookiesFile, tmpDir });
+  // The workers are created below (they need the backend state); the remote backend reads them lazily.
+  let workers!: FetchWorkers;
+  const remote = createRemoteBackend({
+    db,
+    now,
+    anyWorkerOnline: () => workers.anyOnline(),
+    anyWorker: () => workers.anyWorker(),
+    listWaitMs: deps.listWaitMs ?? 60_000,
+    sleep: deps.sleep,
+  });
+  const invidious = createInvidious({
+    cfg,
+    baseUrl: () => settings().invidiousUrl,
+    fetchFor: (origin) => {
+      if (!deps.invidiousFetch) {
+        throw new YoutubeBackendError("misconfigured", "Invidious is not available on this server");
+      }
+      return deps.invidiousFetch(origin);
+    },
+    mediaLimits: { ...DEFAULT_DOWNLOAD_LIMITS, ...deps.env.downloadLimits },
+  });
   const registry = new Map<YoutubeBackendId, YoutubeBackend>([
     ["ytdlp_local", local],
-    ["ytdlp_remote", unavailableBackend("ytdlp_remote")],
-    ["invidious", unavailableBackend("invidious")],
+    ["ytdlp_remote", remote],
+    ["invidious", invidious],
   ]);
   for (const [id, b] of Object.entries(deps.backends ?? {})) {
     if (b) registry.set(id as YoutubeBackendId, b);
   }
   /** Backends that can run on this server now (the rest answer "not available yet"). */
-  const availableBackends = (): YoutubeBackendId[] =>
-    YOUTUBE_BACKENDS.filter((id) => id === "ytdlp_local" || Boolean(deps.backends?.[id]));
+  const availableBackends = (): YoutubeBackendId[] => [...YOUTUBE_BACKENDS];
   const backend = (): YoutubeBackend => registry.get(settings().backend) ?? local;
 
   // --- backend state: the circuit breaker --------------------------------------------------------
@@ -391,6 +426,13 @@ export function createYoutube(deps: YoutubeDeps) {
           503,
           "youtube_blocked",
           "YouTube is blocking this server right now. Try again later.",
+        );
+      }
+      if (e.code === "worker_offline") {
+        return new HttpError(
+          503,
+          "youtube_worker_offline",
+          "No fetch worker is online to look that up. Try again in a minute.",
         );
       }
       if (e.code === "not_available_yet") {
@@ -536,15 +578,42 @@ export function createYoutube(deps: YoutubeDeps) {
           (prev.status === "unavailable" || (prev.status === "kept" && prev.episodeId))
         );
       });
+      // A kept video that never had a date (an episode from before listings carried one) takes the
+      // first estimate; an existing date, and an exact one above all, is never moved by a listing.
+      for (const c of classified) {
+        const prev = seen.get(c.meta.id);
+        if (
+          prev?.status === "kept" &&
+          prev.episodeId &&
+          prev.uploadedAt === null &&
+          c.meta.uploadedAt
+        ) {
+          tx.update(youtubeVideos)
+            .set({ uploadedAt: c.meta.uploadedAt })
+            .where(and(eq(youtubeVideos.itemId, itemId), eq(youtubeVideos.videoId, c.meta.id)))
+            .run();
+          tx.update(episodes)
+            .set({ pubDate: c.meta.uploadedAt })
+            .where(eq(episodes.id, prev.episodeId))
+            .run();
+        }
+      }
       const keptNow = live.filter((c) => c.status === "kept");
       const parsed: ParsedEpisode[] = keptNow.map((c, i) => {
         const isNew = !existingGuids.has(`yt:${c.meta.id}`);
+        const prevDate = seen.get(c.meta.id)?.uploadedAt ?? null;
         return {
           guid: `yt:${c.meta.id}`,
           title: c.meta.title,
           description: null,
-          // A date YouTube did not give: keep the listing order (newest first) for new episodes only.
-          pubDate: c.meta.uploadedAt ?? (isNew ? t - i * 1000 : null),
+          // Listings give an approximate date (the exact one arrives with the download and replaces
+          // it). It is taken once: a later listing's estimate drifts, so it never moves a date. When
+          // there is none, new episodes keep the listing order (newest first) by `now - index`.
+          pubDate: isNew
+            ? (c.meta.uploadedAt ?? t - i * 1000)
+            : prevDate === null
+              ? c.meta.uploadedAt
+              : null,
           durationMs: c.meta.durationMs,
           season: null,
           number: null,
@@ -598,6 +667,10 @@ export function createYoutube(deps: YoutubeDeps) {
           liveStatus: c.meta.liveStatus,
           uploadedAt: c.meta.uploadedAt,
         };
+        const prevRow = seen.get(c.meta.id);
+        // An exact date (from the download) is never replaced by a listing's estimate.
+        const keepDate =
+          prevRow !== undefined && (prevRow.uploadedExact || prevRow.uploadedAt !== null);
         if (seen.has(c.meta.id)) {
           tx.update(youtubeVideos)
             .set({
@@ -606,7 +679,7 @@ export function createYoutube(deps: YoutubeDeps) {
               durationMs: c.meta.durationMs,
               isShort: c.isShort,
               liveStatus: c.meta.liveStatus,
-              uploadedAt: c.meta.uploadedAt,
+              ...(keepDate ? {} : { uploadedAt: c.meta.uploadedAt }),
             })
             .where(and(eq(youtubeVideos.itemId, itemId), eq(youtubeVideos.videoId, c.meta.id)))
             .run();
@@ -639,6 +712,37 @@ export function createYoutube(deps: YoutubeDeps) {
         skipped: live.length - keptNow.length,
       };
     });
+  }
+
+  /** The show's cover: the channel avatar or the playlist thumbnail, stored like an RSS cover. Best effort. */
+  async function storeCover(itemId: string, url: string | null): Promise<void> {
+    if (!url) return;
+    await refreshCover(deps.env, itemId, url);
+  }
+
+  const coverTried = new Map<string, number>();
+  /** A show without a cover (the first try failed, or it predates this) asks again, at most daily. */
+  async function ensureCover(itemId: string): Promise<void> {
+    const row = db
+      .select({ art: items.coverArtId, kind: youtubeSources.kind, id: youtubeSources.sourceId })
+      .from(items)
+      .innerJoin(youtubeSources, eq(youtubeSources.itemId, items.id))
+      .where(eq(items.id, itemId))
+      .get();
+    if (!row || row.art !== null) return;
+    const t = now();
+    if (t - (coverTried.get(itemId) ?? 0) < 24 * HOUR) return;
+    coverTried.set(itemId, t);
+    try {
+      const r = await resolve(
+        row.kind === "channel"
+          ? `https://www.youtube.com/channel/${row.id}`
+          : `https://www.youtube.com/playlist?list=${row.id}`,
+      );
+      await storeCover(itemId, r.coverUrl ?? null);
+    } catch {
+      // resolving is optional here; the next day tries again
+    }
   }
 
   const inflight = new Map<string, Promise<ListState | null>>();
@@ -847,6 +951,7 @@ export function createYoutube(deps: YoutubeDeps) {
     // The first listing, with its backfill. A failure is recorded on the source for the admin and the
     // manager; the show exists and the next scheduled listing retries.
     await listSource(itemId, { initial: true });
+    await storeCover(itemId, resolved.coverUrl ?? null);
     return { podcastId: itemId, host: "youtube.com" };
   }
 
@@ -953,6 +1058,20 @@ export function createYoutube(deps: YoutubeDeps) {
       .run();
   }
 
+  /** The video's own upload date replaces the listing's estimate, on the video row and the episode. */
+  function setExactDate(episodeId: string, uploadedAt: number): void {
+    immediate(db, (tx) => {
+      tx.update(youtubeVideos)
+        .set({ uploadedAt, uploadedExact: true })
+        .where(eq(youtubeVideos.episodeId, episodeId))
+        .run();
+      tx.update(episodes)
+        .set({ pubDate: uploadedAt, updatedAt: now() })
+        .where(eq(episodes.id, episodeId))
+        .run();
+    });
+  }
+
   const setVideoStatus = (
     episodeId: string,
     status: "unavailable" | "skipped_long" | "skipped_live",
@@ -983,7 +1102,8 @@ export function createYoutube(deps: YoutubeDeps) {
   ): Promise<Acquired> {
     if (!isEnabled()) throw new AcquireFailure("youtube_disabled", false, now() + HOUR);
     const b = backend();
-    const until = blockedUntil(b.id) ?? downloadGate();
+    // A remote worker is gated when it claims, not here: this only (re)creates and reads the job.
+    const until = blockedUntil(b.id) ?? (b.id === "ytdlp_remote" ? null : downloadGate());
     if (until !== null)
       throw new AcquireFailure(
         blockedUntil(b.id) !== null ? "backend_blocked" : "youtube_wait",
@@ -993,12 +1113,15 @@ export function createYoutube(deps: YoutubeDeps) {
     const prevJob = jobBase(episodeId);
     const botRetries = prevJob?.botRetries ?? 0;
     const t0 = now();
-    lastStart = t0;
-    startedAt.push(t0);
+    if (b.id !== "ytdlp_remote") {
+      lastStart = t0;
+      startedAt.push(t0);
+    }
     let result: AcquireResult;
     try {
       result = await b.acquireAudio(
         {
+          episodeId,
           videoId: row.videoId,
           audioOnly: ctx.keepVideo ? false : row.audioOnly,
           maxMinutes: row.maxMinutes,
@@ -1011,6 +1134,7 @@ export function createYoutube(deps: YoutubeDeps) {
     }
     if (result.kind === "pending") return result;
     noteSuccess(b.id);
+    if (result.uploadedAt) setExactDate(episodeId, result.uploadedAt);
     const size = await stat(result.path).then(
       (s) => s.size,
       () => 0,
@@ -1122,6 +1246,50 @@ export function createYoutube(deps: YoutubeDeps) {
 
   preserve.setAcquirer(acquirerFor);
 
+  // --- remote fetch workers (spec 10) --------------------------------------------------------------
+
+  workers = createWorkers({
+    db,
+    cfg,
+    now,
+    random: deps.random,
+    metrics: deps.metrics,
+    uploadDir: join(tmpDir, "uploads"),
+    sleep: deps.sleep,
+    hooks: {
+      active: () => isEnabled() && settings().backend === "ytdlp_remote",
+      blockedUntil: () => blockedUntil("ytdlp_remote"),
+      noteFailure: (code, retryAfterSec) => noteFailure("ytdlp_remote", code, retryAfterSec),
+      noteSuccess: () => noteSuccess("ytdlp_remote"),
+      gate: downloadGate,
+      noteStart: () => {
+        const t = now();
+        lastStart = t;
+        startedAt.push(t);
+      },
+      audioOptions(episodeId) {
+        const o = workers.sourceOptions(episodeId);
+        if (!o) return null;
+        return {
+          videoId: o.videoId,
+          audioOnly: o.audioOnly && !o.keepVideo,
+          maxBytes: Math.min(deps.env.cfg.maxEpisodeMb, cfg.maxMb) * MB,
+          maxMinutes: o.maxMinutes,
+          expectedDurationMs: o.durationMs,
+        };
+      },
+      finish: (a) => preserve.finishUploaded(a),
+      setExactDate,
+      nudge(episodeId) {
+        db.update(episodes)
+          .set({ preserveNextAt: now() })
+          .where(and(eq(episodes.id, episodeId), eq(episodes.preserveState, "queued")))
+          .run();
+        preserve.kick();
+      },
+    },
+  });
+
   // --- SponsorBlock source (Stage 1 hook) --------------------------------------------------------
 
   /**
@@ -1231,6 +1399,15 @@ export function createYoutube(deps: YoutubeDeps) {
         }
         invidious = c.url.origin;
       }
+    }
+    const resultBackend = put.backend ?? cur.backend;
+    const resultUrl = invidious === undefined ? cur.invidiousUrl : invidious;
+    if (resultBackend === "invidious" && !resultUrl) {
+      throw new HttpError(
+        422,
+        "invidious_url_required",
+        "Set the Invidious address before choosing that backend.",
+      );
     }
     immediate(db, (tx) => {
       const set = (key: string, value: string) =>
@@ -1357,7 +1534,7 @@ export function createYoutube(deps: YoutubeDeps) {
       problem,
       ytdlp: { ...info, path: null, autoUpdate: cfg.autoUpdate && !cfg.ytdlpPath },
       cookies: cookiesInfo(),
-      workers: [],
+      workers: workers.list(),
       queue: { queued: count("queued"), leased: count("leased"), failed: count("failed") },
       recentErrors: recent.map((r) => ({ code: r.code as string, count: r.n, lastAt: r.last })),
       sources: sources.map((x) => ({ ...x, kind: x.kind })),
@@ -1380,6 +1557,7 @@ export function createYoutube(deps: YoutubeDeps) {
       blockedSeconds: Math.max(0, Math.ceil((until - now()) / 1000)),
       queue: { queued: c("queued"), leased: c("leased"), failed: c("failed") },
       ytdlpVersion: lastKnownVersion,
+      workers: workers.stats(),
     };
   });
   let lastKnownVersion: string | null = null;
@@ -1439,6 +1617,7 @@ export function createYoutube(deps: YoutubeDeps) {
     acquirerFor,
     skipSource,
     backend,
+    workers,
     tool,
     /** Admin "Update now" (and the daily job). */
     update: () => updateYtdlp("manual"),
@@ -1463,7 +1642,9 @@ export function createYoutube(deps: YoutubeDeps) {
       }
       for (const id of dueSources(2)) {
         await listSource(id);
+        await ensureCover(id);
       }
+      await workers.sweep();
       if (
         cfg.autoUpdate &&
         !cfg.ytdlpPath &&

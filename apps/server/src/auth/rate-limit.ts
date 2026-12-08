@@ -142,6 +142,8 @@ export interface AuthRateLimiters {
   drivePicker: RateLimiter;
   /** Client error reports (`POST /api/client-errors`) per session, or per IP when signed out: 30 per 10 min. */
   clientErrors: RateLimiter;
+  /** Failed fetch-worker token checks per clientIp: 30 per 15 min. */
+  workerAuthFail: RateLimiter;
   /** Phase 9a: OAuth dynamic client registrations per IP: 10 per hour. */
   oauthRegister: RateLimiter;
   /** OAuth client metadata document fetches (unauthenticated `/oauth/authorize`) per IP: 20 per hour. */
@@ -179,6 +181,7 @@ export function createAuthRateLimiters(now?: () => number): AuthRateLimiters {
     driveShare: new RateLimiter({ limit: 30, windowMs: 3_600_000, now }),
     drivePicker: new RateLimiter({ limit: 30, windowMs: 3_600_000, now }),
     clientErrors: new RateLimiter({ limit: 30, windowMs: 10 * 60_000, now }),
+    workerAuthFail: new RateLimiter({ limit: 30, windowMs: FIFTEEN_MIN, now }),
     oauthRegister: new RateLimiter({ limit: 10, windowMs: 3_600_000, now }),
     oauthMetadata: new RateLimiter({ limit: 20, windowMs: 3_600_000, now }),
   };

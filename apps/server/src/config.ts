@@ -198,6 +198,16 @@ export interface YoutubeSettings {
   breakThreshold: number;
   /** `SB_YT_JS_RUNTIME`: the JavaScript runtime handed to yt-dlp (`node` or `node:/path`). */
   jsRuntime: string;
+  /** `SB_YT_WORKER_RPM`: requests per minute per worker token. */
+  workerRpm: number;
+  /** `SB_YT_LEASE_SECONDS`: a job lease; every heartbeat or chunk extends it. */
+  leaseSeconds: number;
+  /** `SB_YT_UPLOAD_CHUNK_MB` in bytes: the largest chunk the server accepts (under Cloudflare's 100 MB). */
+  uploadChunkBytes: number;
+  /** `SB_YT_WORKER_STALE_MIN`: no worker seen for this long with jobs queued is a problem. */
+  workerStaleMinutes: number;
+  /** `SB_YT_WORKER_CLAIM_WAIT_SECONDS`: how long a claim long-polls. */
+  claimWaitSeconds: number;
 }
 
 export interface McpSettings {
@@ -605,6 +615,11 @@ const envSchema = z.object({
   SB_YT_BOT_RETRY_MAX: int(20, 1, 1000),
   SB_YT_BREAK_THRESHOLD: int(3, 1, 100),
   SB_YT_JS_RUNTIME: withDefault("node"),
+  SB_YT_WORKER_RPM: int(120, 10, 6000),
+  SB_YT_LEASE_SECONDS: int(600, 30, 3600),
+  SB_YT_UPLOAD_CHUNK_MB: int(8, 1, 95),
+  SB_YT_WORKER_STALE_MIN: int(10, 1, 1440),
+  SB_YT_WORKER_CLAIM_WAIT_SECONDS: int(25, 0, 25),
   SB_AI_AUTO_SKIP_MIN_CONFIDENCE: z
     .string()
     .trim()
@@ -1108,6 +1123,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       botRetryMax: e.SB_YT_BOT_RETRY_MAX,
       breakThreshold: e.SB_YT_BREAK_THRESHOLD,
       jsRuntime: e.SB_YT_JS_RUNTIME,
+      workerRpm: e.SB_YT_WORKER_RPM,
+      leaseSeconds: e.SB_YT_LEASE_SECONDS,
+      uploadChunkBytes: e.SB_YT_UPLOAD_CHUNK_MB * 1024 * 1024,
+      workerStaleMinutes: e.SB_YT_WORKER_STALE_MIN,
+      claimWaitSeconds: e.SB_YT_WORKER_CLAIM_WAIT_SECONDS,
     },
     uploads: {
       enabled: e.SB_UPLOADS_ENABLED,

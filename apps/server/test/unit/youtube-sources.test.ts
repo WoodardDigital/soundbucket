@@ -68,6 +68,10 @@ class FakeYtdlp {
   /** A snapshot of cookies the runner saw: path, mode and text, at call time. */
   cookies: { path: string; mode: number; text: string }[] = [];
   acquired: string[] = [];
+  /** `thumbnails` JSON printed for a source (yt-dlp `%(thumbnails)j`). */
+  thumbs: string | null = null;
+  /** `upload_date|timestamp` the download writes to the meta file, by video id. */
+  meta = new Map<string, string>();
 
   runner = async (req: YtdlpRequest) => {
     const a = req.args;
@@ -87,7 +91,9 @@ class FakeYtdlp {
     const print = a[a.indexOf("--print") + 1] ?? "";
     if (print.startsWith("playlist:")) {
       return out(
-        `${CHANNEL}|@example_handle|Example Channel|Example Channel - Videos|${CHANNEL}\n`,
+        `${CHANNEL}|@example_handle|Example Channel|Example Channel - Videos|${CHANNEL}\n${
+          this.thumbs ? `T:${this.thumbs}\n` : ""
+        }`,
       );
     }
     if (a.includes("--flat-playlist")) return out(`${(this.listing.get(url) ?? []).join("\n")}\n`);
@@ -96,6 +102,9 @@ class FakeYtdlp {
     const err = this.failAudio.get(id);
     if (err) return { code: 1, stdout: "", stderr: err, timedOut: false };
     writeFileSync(join(req.dir, `${id}.mp3`), fx.mp3);
+    const meta = this.meta.get(id);
+    const mi = a.indexOf("--print-to-file");
+    if (meta && mi >= 0) writeFileSync(a[mi + 2] as string, meta);
     return out("");
   };
   /** Calls that fetched a video (not listings). */
@@ -107,8 +116,13 @@ class FakeYtdlp {
 const line = (id: string, dur: number | "NA", live = "NA", date = "NA", title = `Title ${id}`) =>
   `${id}|${dur}|${live}|${date}|${title}`;
 
-function mk(settings: Record<string, string> = {}, fake = new FakeYtdlp()) {
+function mk(
+  settings: Record<string, string> = {},
+  fake = new FakeYtdlp(),
+  extra: Partial<Parameters<typeof makePodcastEnv>[0]> = {},
+) {
   const e = makePodcastEnv({
+    ...extra,
     settings: {
       SB_YT_DLP_PATH: fakeBin,
       SB_YT_MIN_INTERVAL_SECONDS: "0",
@@ -320,14 +334,14 @@ describe("the admin gate: off by default, enabling needs the acknowledgement", (
     expect(e.auditActions()).toContain("youtube.enabled");
     const cfg = await e.api.get("/api/youtube/config", { cookie: w.cookies.listener });
     expect(cfg.json()).toEqual({ enabled: true });
-    // Switching the backend to one that is not built yet is refused plainly.
+    // Choosing Invidious needs its address first.
     const inv = await e.api.put(
       "/api/admin/youtube/settings",
       { backend: "invidious" },
       { cookie: w.cookies.admin },
     );
-    expect(inv.statusCode).toBe(409);
-    expect(inv.json().error.code).toBe("youtube_backend_unavailable");
+    expect(inv.statusCode).toBe(422);
+    expect(inv.json().error.code).toBe("invidious_url_required");
     const off = await e.api.put(
       "/api/admin/youtube/settings",
       { enabled: false },
@@ -1038,18 +1052,180 @@ describe("cookies are a sealed secret", () => {
 });
 
 describe("the update tool and the not-yet backends", () => {
-  it("answers a plain 'not available yet' for the remote and Invidious backends", async () => {
+  it("offers all three backends, and starts on the local one", async () => {
     const { e } = mk();
     const w = await e.world();
     await enable(e, w);
     const st = YoutubeAdminStatus.parse(
       (await e.api.get("/api/admin/youtube/status", { cookie: w.cookies.admin })).json(),
     );
-    expect(st.availableBackends).toEqual(["ytdlp_local"]);
+    expect(st.availableBackends).toEqual(["ytdlp_local", "ytdlp_remote", "invidious"]);
     expect(st.ytdlp.version).toBe("2026.12.06");
     expect(st.ytdlp.origin).toBe("operator");
     expect(st.ytdlp.autoUpdate).toBe(false);
     const be = await e.pods.youtube.backend();
     expect(be.id).toBe("ytdlp_local");
+  });
+});
+
+describe("client compatibility: resolve without ?library=", () => {
+  it("works with no library (any podcast library the member may add to), and keeps ?library= semantics", async () => {
+    const { e, fake } = mk();
+    const w = await e.world();
+    await enable(e, w);
+    fake.listing.set(channelUrl, [line(V(1), 1800)]);
+    const body = { input: `https://www.youtube.com/channel/${CHANNEL}` };
+    const plain = await e.api.post("/api/youtube/resolve", body, { cookie: w.cookies.listener });
+    expect(plain.statusCode, plain.body).toBe(200);
+    expect(plain.json().alreadyAdded).toBe(false);
+    // A member with no podcast library at all is told there is none, not that the input is bad.
+    const none = await e.api.post("/api/youtube/resolve", body, { cookie: w.cookies.outsider });
+    expect(none.statusCode).toBe(404);
+    // With ?library= for a library the member cannot reach: 404, as before.
+    const hidden = await e.api.post(`/api/youtube/resolve?library=${w.lib2.id}`, body, {
+      cookie: w.cookies.listener,
+    });
+    expect(hidden.statusCode).toBe(404);
+    const scoped = await e.api.post(`/api/youtube/resolve?library=${w.lib.id}`, body, {
+      cookie: w.cookies.listener,
+    });
+    expect(scoped.statusCode, scoped.body).toBe(200);
+    // POST /api/podcasts answers the show detail with its `id` (what the clients decode).
+    const added = await addChannel(e, w);
+    expect(added.statusCode, added.body).toBe(201);
+    const detail = PodcastDetail.parse(added.json());
+    expect(typeof detail.id).toBe("string");
+    expect(added.json().id).toBe(detail.id);
+    // Without ?library= the dedupe covers every library the member could add to.
+    const again = await e.api.post("/api/youtube/resolve", body, { cookie: w.cookies.libAdmin });
+    expect(again.json().alreadyAdded).toBe(true);
+    expect(again.json().podcastId).toBe(detail.id);
+    expect(YoutubeResolveResponse.parse(again.json()).podcastId).toBe(detail.id);
+    expect(plain.json().podcastId).toBeUndefined();
+    // Episode list rows carry the copy state.
+    const eps = await e.api.get(`/api/podcasts/${detail.id}/episodes`, {
+      cookie: w.cookies.libAdmin,
+    });
+    expect(eps.statusCode, eps.body).toBe(200);
+    for (const row of eps.json().episodes) {
+      expect(["none", "queued", "running", "done", "failed"]).toContain(row.preserveState);
+    }
+    const otherLib = await e.api.post("/api/youtube/resolve", body, {
+      cookie: w.cookies.otherAdmin,
+    });
+    expect(otherLib.json().alreadyAdded).toBe(false);
+  });
+});
+
+describe("artwork and upload dates", () => {
+  const AVATAR = "https://yt3.googleusercontent.com/avatar-uncropped=s900";
+  const thumbs = JSON.stringify([
+    {
+      id: "banner_uncropped",
+      url: "https://yt3.googleusercontent.com/banner",
+      width: 2560,
+      height: 424,
+    },
+    { id: "avatar_uncropped", url: AVATAR, width: 900, height: 900 },
+    { id: "evil", url: "https://evil.example/avatar.png", width: 9999, height: 9999 },
+  ]);
+
+  it("stores the channel avatar as the show cover, like an RSS cover, fetched by the server", async () => {
+    const net = makeFakeNet();
+    const seen: string[] = [];
+    net.site("yt3.googleusercontent.com", "93.184.216.34", (path) => {
+      seen.push(path);
+      return { status: 200, headers: { "content-type": "image/jpeg" }, body: fx.jpg };
+    });
+    const fake = new FakeYtdlp();
+    fake.thumbs = thumbs;
+    const { e } = mk({}, fake, { resolver: net.resolver, transport: net.transport });
+    const w = await e.world();
+    await enable(e, w);
+    fake.listing.set(channelUrl, [line(V(1), 1800)]);
+    // Resolving never fetches the image and never hands YouTube's URL to a client.
+    const r = await e.api.post(
+      "/api/youtube/resolve",
+      { input: `https://www.youtube.com/channel/${CHANNEL}` },
+      { cookie: w.cookies.libAdmin },
+    );
+    expect(r.json().cover).toBeNull();
+    expect(seen).toHaveLength(0);
+    const added = await addChannel(e, w);
+    const detail = PodcastDetail.parse(added.json());
+    expect(seen).toEqual(["/avatar-uncropped=s900"]); // the avatar, not the banner or the foreign host
+    expect(detail.coverHash).toMatch(/^[0-9a-f]+$/);
+    expect(
+      sql1<{ cover_url: string }>(e, "SELECT cover_url FROM podcasts WHERE item_id = ?", detail.id)
+        .cover_url,
+    ).toBe(AVATAR);
+    const cover = await e.api.get(`/api/items/${detail.id}/cover`, { cookie: w.cookies.libAdmin });
+    expect(cover.statusCode).toBe(200);
+  });
+
+  it("only takes images from YouTube's own hosts, and a failed image never fails adding the show", async () => {
+    const fake = new FakeYtdlp();
+    fake.thumbs = JSON.stringify([{ id: "avatar_uncropped", url: "https://evil.example/a.png" }]);
+    const { e } = mk({}, fake);
+    const w = await e.world();
+    await enable(e, w);
+    fake.listing.set(channelUrl, [line(V(1), 1800)]);
+    const added = await addChannel(e, w);
+    expect(added.statusCode, added.body).toBe(201);
+    expect(PodcastDetail.parse(added.json()).coverHash).toBeNull();
+  });
+
+  it("asks yt-dlp for approximate dates, keeps them, and replaces them with the exact one on download", async () => {
+    const { e, fake } = mk();
+    const w = await e.world();
+    await enable(e, w);
+    fake.listing.set(channelUrl, [
+      line(V(1), 3000, "NA", "20260105"),
+      line(V(2), 2400), // no date at all: the listing-order fallback
+    ]);
+    // Downloads are held back by a bot check until the test lifts it, so the listing's estimate
+    // is what the episodes carry first (the background preserve loop cannot race the assertions).
+    const BOT = "ERROR: Sign in to confirm you're not a bot. Use --cookies";
+    fake.failAudio.set(V(1), BOT);
+    fake.failAudio.set(V(2), BOT);
+    fake.meta.set(V(1), "20260103|1767484800"); // 2026-01-04T00:00:00Z, the exact timestamp
+    const listCall = () =>
+      fake.calls.find((c) => c.includes("--flat-playlist") && c.includes("--playlist-end"));
+    const id = PodcastDetail.parse((await addChannel(e, w, { backfill: 2 })).json()).id;
+    const args = listCall() as string[];
+    expect(args[args.indexOf("--extractor-args") + 1]).toBe("youtubetab:approximate_date");
+    const pub = (v: string) =>
+      sql1<{ pub_date: number; uploaded_at: number | null; uploaded_exact: number }>(
+        e,
+        "SELECT ep.pub_date, v.uploaded_at, v.uploaded_exact FROM youtube_videos v JOIN episodes ep ON ep.id = v.episode_id WHERE v.item_id = ? AND v.video_id = ?",
+        id,
+        v,
+      );
+    expect(pub(V(1)).pub_date).toBe(Date.UTC(2026, 0, 5));
+    expect(pub(V(1)).uploaded_exact).toBe(0);
+    expect(pub(V(2)).uploaded_at).toBeNull();
+    expect(pub(V(2)).pub_date).toBeLessThanOrEqual(e.clock.t); // fallback, never null
+    // A later listing's estimate never moves an existing date.
+    fake.listing.set(channelUrl, [
+      line(V(1), 3000, "NA", "20260110"),
+      line(V(2), 2400, "NA", "20260108"),
+    ]);
+    await e.pods.youtube.listSource(id);
+    expect(pub(V(1)).pub_date).toBe(Date.UTC(2026, 0, 5));
+    // A video that had no date takes the first one a listing gives.
+    expect(pub(V(2)).pub_date).toBe(Date.UTC(2026, 0, 8));
+    // The download carries the exact date.
+    fake.failAudio.clear();
+    await e.pods.idle();
+    e.pods.youtube.unblock();
+    await e.pods.preserve.runWorker();
+    expect(pub(V(1))).toMatchObject({
+      pub_date: 1767484800000,
+      uploaded_at: 1767484800000,
+      uploaded_exact: 1,
+    });
+    fake.listing.set(channelUrl, [line(V(1), 3000, "NA", "20260120")]);
+    await e.pods.youtube.listSource(id);
+    expect(pub(V(1)).pub_date).toBe(1767484800000);
   });
 });

@@ -21,7 +21,8 @@ export type YoutubeErrorCode =
   | "timeout"
   | "list_failed"
   | "not_available_yet"
-  | "misconfigured";
+  | "misconfigured"
+  | "worker_offline";
 
 /** Stable codes that never burn a normal attempt: the IP or the backend is the problem, not the video. */
 export const BACKEND_WIDE_CODES: ReadonlySet<YoutubeErrorCode> = new Set([
@@ -51,7 +52,10 @@ export interface VideoMeta {
   title: string;
   /** Null when the listing did not carry it. */
   durationMs: number | null;
-  /** Epoch ms of the upload date, null when unknown (flat listings often lack it). */
+  /**
+   * Epoch ms of the upload date, null when unknown. Flat listings give at best an approximate date
+   * (yt-dlp `approximate_date`, Invidious `published`); the exact one arrives with the download.
+   */
   uploadedAt: number | null;
   liveStatus: LiveStatus;
 }
@@ -63,9 +67,13 @@ export interface ResolvedSource {
   title: string;
   /** `@name` when known. */
   handle: string | null;
+  /** The channel avatar or the playlist's thumbnail, when the backend gave one. Fetched by the server, never by clients. */
+  coverUrl?: string | null;
 }
 
 export interface AcquireJob {
+  /** The episode being fetched (the remote backend keys its job on it). */
+  episodeId?: string;
   videoId: string;
   /** False keeps the video stream too. */
   audioOnly: boolean;
@@ -81,6 +89,8 @@ export interface AcquiredFile {
   path: string;
   /** Lower-case extension without a dot, as written by the backend. */
   ext: string;
+  /** Exact upload time (epoch ms) from the video's own metadata, when the backend had it. */
+  uploadedAt?: number | null;
 }
 
 /** The remote backend hands the work to a worker; the episode is looked at again at `retryAt`. */
@@ -109,7 +119,7 @@ export interface YoutubeBackend {
   status(): Promise<BackendStatus>;
 }
 
-/** A backend that is named but cannot run yet (remote worker, Invidious). */
+/** A backend that is named but cannot run (a test seam; every shipped backend is real). */
 export function unavailableBackend(id: YoutubeBackendId): YoutubeBackend {
   const err = () =>
     new YoutubeBackendError("not_available_yet", `the ${id} backend is not available yet`);

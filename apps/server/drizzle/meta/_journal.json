@@ -204,6 +204,13 @@
       "when": 1796736409632,
       "tag": "0028_youtube",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1796737765235,
+      "tag": "0029_youtube_worker",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,51 @@
+# SoundBucket fetch worker: runs yt-dlp on a home connection and uploads the audio to the server.
+# Rootless-Podman friendly: non-root user, no inbound ports, read-only root filesystem, no media or
+# database volume. Build with the repository root as context:
+#   podman build -f apps/fetch-worker/Containerfile -t soundbucket-fetch-worker .
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY apps/fetch-worker/package.json apps/fetch-worker/tsconfig.json apps/fetch-worker/tsconfig.build.json ./
+COPY apps/fetch-worker/src src
+# No server code, no secrets and no workspace links: only the compiler is installed here.
+RUN npm install --no-package-lock --no-audit --no-fund --ignore-scripts typescript@6.0.3 @types/node@24 \
+ && npx tsc -p tsconfig.build.json
+
+# The pinned standalone yt-dlp (bundles its own Python). Same release and SHA-256 sums as the server
+# image; bump the version and both hashes together (the release's SHA2-256SUMS entries).
+FROM node:24-bookworm-slim AS ytdlp
+ARG TARGETARCH
+ARG YTDLP_VERSION=2026.12.06
+ARG YTDLP_SHA256_AMD64=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
+ARG YTDLP_SHA256_ARM64=08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && case "${TARGETARCH:-amd64}" in \
+      amd64) asset=yt-dlp_linux; sum="$YTDLP_SHA256_AMD64" ;; \
+      arm64) asset=yt-dlp_linux_aarch64; sum="$YTDLP_SHA256_ARM64" ;; \
+      *) echo "unsupported arch ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && mkdir -p /opt/yt-dlp \
+ && curl -fsSL -o /opt/yt-dlp/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/${asset}" \
+ && echo "${sum}  /opt/yt-dlp/yt-dlp" | sha256sum -c - \
+ && chmod 0755 /opt/yt-dlp/yt-dlp
+
+FROM node:24-bookworm-slim AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg tini ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /state \
+ && chown node:node /state
+COPY --from=ytdlp /opt/yt-dlp/yt-dlp /opt/yt-dlp/yt-dlp
+COPY --from=build /app/package.json /app/package.json
+COPY --from=build /app/dist /app/dist
+# The updatable copy of yt-dlp lives in the /state volume (the root filesystem is read-only); it is
+# seeded from the pinned one above and updates itself (SBF_YTDLP_UPDATE=daily|startup|off).
+ENV NODE_ENV=production \
+    SBF_STATE_DIR=/state \
+    SBF_YTDLP_PATH=/state/yt-dlp \
+    SBF_YTDLP_BAKED_PATH=/opt/yt-dlp/yt-dlp \
+    SBF_TOKEN_FILE=/run/secrets/sbf_token
+USER node
+VOLUME ["/state"]
+ENTRYPOINT ["/usr/bin/tini", "--", "node", "/app/dist/index.js"]

@@ -1567,7 +1567,9 @@ export const youtubeVideos = sqliteTable(
     durationMs: integer("duration_ms"),
     isShort: integer("is_short", { mode: "boolean" }),
     liveStatus: text("live_status"),
+    /** Epoch ms of the upload. From a flat listing it is approximate; `uploadedExact` once the video's own metadata gave it. */
     uploadedAt: integer("uploaded_at"),
+    uploadedExact: integer("uploaded_exact", { mode: "boolean" }).notNull().default(false),
     segmentsCheckedAt: integer("segments_checked_at"),
   },
   (t) => [
@@ -1605,13 +1607,19 @@ export const youtubeJobs = sqliteTable(
     nextAt: integer("next_at").notNull(),
     errorCode: text("error_code"),
     receivedBytes: integer("received_bytes").notNull().default(0),
+    /** When the current lease was first taken (the hard timeout counts from here). */
+    claimedAt: integer("claimed_at"),
+    /** `list` jobs: what to list (JSON). Audio jobs read their options from the show at claim time. */
+    payload: text("payload"),
+    /** `list` jobs: the sanitised answer of the worker (JSON). */
+    result: text("result"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [index("youtube_jobs_due_idx").on(t.state, t.nextAt)],
 );
 
-/** Remote fetch workers (the worker routes arrive with the remote backend). */
+/** Remote fetch workers (YOUTUBE-ADSKIP-SPEC 10): only the sha256 of the token is stored. */
 export const fetchWorkers = sqliteTable("fetch_workers", {
   id: text("id").primaryKey(),
   label: text("label").notNull(),

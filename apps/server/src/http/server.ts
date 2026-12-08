@@ -36,6 +36,7 @@ import { scanRoutes } from "./routes/scan.js";
 import { skipRoutes } from "./routes/skip.js";
 import { storageRoutes } from "./routes/storage.js";
 import { uploadRoutes } from "./routes/uploads.js";
+import { workerRoutes } from "./routes/worker.js";
 import { youtubeRoutes } from "./routes/youtube.js";
 import { type AuthHttpDeps, registerSession } from "./session.js";
 import { registerWeb } from "./web.js";
@@ -252,6 +253,7 @@ export function buildServer(deps: ServerDeps) {
         episodeRoutes(app, h, withPodcasts);
         skipRoutes(app, h, withPodcasts);
         youtubeRoutes(app, h, withPodcasts);
+        workerRoutes(app, h, withPodcasts);
       }
     }
   }

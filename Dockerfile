@@ -8,6 +8,7 @@ RUN apt-get update \
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+COPY apps/fetch-worker/package.json apps/fetch-worker/
 COPY packages/api/package.json packages/api/
 RUN npm ci
 COPY packages/api packages/api

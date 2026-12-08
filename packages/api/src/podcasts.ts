@@ -95,6 +95,8 @@ export const EpisodeSummary = z.object({
   pinned: z.boolean(),
   canDownload: z.boolean(),
   coverHash: z.string().nullable(),
+  /** Copy state, so a list row can say "Downloading", "Not downloaded yet" or "Download failed". */
+  preserveState: PreserveState.optional(),
   progress: EpisodeProgress.nullable(),
 });
 export type EpisodeSummary = z.infer<typeof EpisodeSummary>;
@@ -145,20 +147,22 @@ export const RetentionInput = z.object({
 });
 export type RetentionInput = z.infer<typeof RetentionInput>;
 
-export const PodcastCreate = z.object({
-  libraryId: z.string().min(1).max(100),
-  /** Required unless `source` is given. */
-  feedUrl: z.string().trim().min(1).max(4096).optional(),
-  /** A YouTube channel or playlist (needs the admin to have enabled YouTube). */
-  source: YoutubeSourceInput.optional(),
-  storageMode: StorageMode.optional(),
-  retention: RetentionInput.optional(),
-  keepVideo: z.boolean().optional(),
-  backfill: z.number().int().min(0).optional(),
-}).refine((v) => v.feedUrl !== undefined || v.source !== undefined, {
-  message: "feedUrl or source is required",
-  path: ["feedUrl"],
-});
+export const PodcastCreate = z
+  .object({
+    libraryId: z.string().min(1).max(100),
+    /** Required unless `source` is given. */
+    feedUrl: z.string().trim().min(1).max(4096).optional(),
+    /** A YouTube channel or playlist (needs the admin to have enabled YouTube). */
+    source: YoutubeSourceInput.optional(),
+    storageMode: StorageMode.optional(),
+    retention: RetentionInput.optional(),
+    keepVideo: z.boolean().optional(),
+    backfill: z.number().int().min(0).optional(),
+  })
+  .refine((v) => v.feedUrl !== undefined || v.source !== undefined, {
+    message: "feedUrl or source is required",
+    path: ["feedUrl"],
+  });
 export type PodcastCreate = z.infer<typeof PodcastCreate>;
 
 export const PodcastPatch = z.object({

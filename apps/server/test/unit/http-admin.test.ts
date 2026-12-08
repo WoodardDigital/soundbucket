@@ -964,6 +964,12 @@ describe("audit", () => {
       "youtube.cookies",
       "youtube.ytdlp_update",
       "youtube.unblock",
+      // Written by the fetch-worker admin routes (youtube-worker.test.ts).
+      "youtube.worker_create",
+      "youtube.worker_rename",
+      "youtube.worker_revoke",
+      "youtube.worker_rotate",
+      "youtube.worker_first_seen",
       // Phase 5 upload actions are written by the upload routes (uploads-http.test.ts).
       "upload.complete",
       "upload.delete",

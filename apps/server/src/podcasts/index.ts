@@ -56,6 +56,9 @@ export interface PodcastsDeps {
   secrets?: Secrets;
   /** Test seam: every yt-dlp invocation (default: a real, shell-less `spawn`). */
   ytdlpRunner?: YtdlpRunner;
+  /** Test seams: how long a remote resolve/listing waits for a worker, and the sleep of worker polls. */
+  youtubeListWaitMs?: number;
+  youtubeSleep?: (ms: number) => Promise<void>;
   /** Test seam: YouTube backends by id. */
   youtubeBackends?: Partial<Record<YoutubeBackendId, YoutubeBackend>>;
 }
@@ -165,6 +168,19 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     runner: deps.ytdlpRunner,
     backends: deps.youtubeBackends,
     fetchRelease: releaseFetch,
+    // Invidious: bound to the one configured host, https only; a LAN instance needs the env allow-list.
+    invidiousFetch: (origin) =>
+      createSafeFetch({
+        allow: config.podcasts.allowHosts,
+        userAgent: userAgentFor(deps.version),
+        resolver: deps.resolver,
+        transport: deps.transport,
+        observer,
+        httpsOnly: true,
+        allowHosts: [new URL(origin).hostname],
+      }),
+    listWaitMs: deps.youtubeListWaitMs,
+    sleep: deps.youtubeSleep,
   });
   sponsorblock.setSource(youtube.skipSource);
   const poller = createPoller(env, {

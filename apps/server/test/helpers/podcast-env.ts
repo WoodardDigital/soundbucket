@@ -338,6 +338,8 @@ export interface PodcastEnvOptions {
   discoverLimiter?: PodcastsDeps["discoverLimiter"];
   /** YouTube: the fake yt-dlp runner and backends (no test may start yt-dlp or touch YouTube). */
   ytdlpRunner?: PodcastsDeps["ytdlpRunner"];
+  youtubeSleep?: PodcastsDeps["youtubeSleep"];
+  youtubeListWaitMs?: PodcastsDeps["youtubeListWaitMs"];
   youtubeBackends?: PodcastsDeps["youtubeBackends"];
   downloads?: { maxPerUser: number; maxBgPerUser: number };
   /** Phase 9b: mount the OAuth and MCP endpoints. */
@@ -436,6 +438,8 @@ export function makePodcastEnv(o: PodcastEnvOptions = {}) {
         service: o.service,
         discoverLimiter: o.discoverLimiter,
         ytdlpRunner: o.ytdlpRunner,
+        youtubeSleep: o.youtubeSleep,
+        youtubeListWaitMs: o.youtubeListWaitMs,
         youtubeBackends: o.youtubeBackends,
       }),
   });

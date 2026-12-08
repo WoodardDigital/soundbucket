@@ -196,6 +196,7 @@ export function createPodcastQueries(deps: { db: Db; now: () => number }) {
     pinned: r.pinned === 1,
     canDownload: canDownload(s, r.library_id),
     coverHash: r.cover_hash,
+    preserveState: r.preserve_state,
     progress:
       r.pr_position === null
         ? null

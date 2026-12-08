@@ -3,6 +3,8 @@ import {
   YoutubeResolveRequest,
   YoutubeSettingsPut,
   YoutubeSourceOptionsPatch,
+  YoutubeWorkerCreate,
+  YoutubeWorkerRename,
 } from "@soundbucket/api";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -11,7 +13,12 @@ import { items } from "../../db/schema.js";
 import type { PodcastsApi } from "../../podcasts/index.js";
 import type { HttpContext } from "../context.js";
 import { HttpError, notFound, parse } from "../errors.js";
-import { type MediaHttpDeps, podcastScope, requireDriveOwnerForWrites } from "../media.js";
+import {
+  isDriveOwnerOrBucket,
+  type MediaHttpDeps,
+  podcastScope,
+  requireDriveOwnerForWrites,
+} from "../media.js";
 import type { HttpApp } from "../session.js";
 
 const idParam = z.string().min(1).max(100);
@@ -45,29 +52,39 @@ export function youtubeRoutes(
     const { user } = requireUser(req);
     const body = parse(YoutubeResolveRequest, req.body);
     const query = parse(resolveQuery, req.query);
-    // Whoever may add a podcast (any member with a podcast library) may resolve a source.
+    // `?library=` is optional (the clients do not send it). With it: that library, which must be
+    // reachable (404 otherwise). Without it: every podcast library where the member may add a source,
+    // i.e. any they can reach except a Google Drive library they do not own (`POST /api/podcasts`
+    // refuses those with `drive_owner_only`).
     const scope = podcastScope(h, req, query.library);
-    if (scope.libraryIds.length === 0) throw notFound("library");
+    const addable = scope.libraryIds.filter(
+      (libId) => query.library !== undefined || isDriveOwnerOrBucket(h, user, libId),
+    );
+    if (addable.length === 0) throw notFound("library");
     p.service.requireEnabled();
     yt.requireEnabled();
     limit(req);
-    void user;
     const r = await yt.resolve(body.input);
-    const dup = (query.library ? [query.library] : scope.libraryIds).some(
-      (libId) =>
-        p.env.db
-          .select({ id: items.id })
-          .from(items)
-          .where(and(eq(items.libraryId, libId), eq(items.sourceKey, `yt:${r.kind}:${r.id}`)))
-          .get() !== undefined,
-    );
+    let existing: string | undefined;
+    for (const libId of addable) {
+      const row = p.env.db
+        .select({ id: items.id })
+        .from(items)
+        .where(and(eq(items.libraryId, libId), eq(items.sourceKey, `yt:${r.kind}:${r.id}`)))
+        .get();
+      if (row) {
+        existing = row.id;
+        break;
+      }
+    }
     return {
       kind: r.kind,
       id: r.id,
       displayName: r.title,
       cover: null,
       handle: r.handle,
-      alreadyAdded: dup,
+      alreadyAdded: existing !== undefined,
+      ...(existing ? { podcastId: existing } : {}),
     };
   });
 
@@ -151,4 +168,50 @@ export function youtubeRoutes(
     h.audit(req, { action: "youtube.unblock", details: {} });
     return { ok: true };
   });
+
+  // --- fetch workers (tokens are shown once, at creation or rotation, and never stored) ------------
+
+  const workerId = (req: { params: unknown }) => parse(idParam, (req.params as { id: string }).id);
+
+  app.get("/api/admin/youtube/workers", async () => ({
+    workers: yt.workers.list({ includeRevoked: true }),
+  }));
+
+  app.post("/api/admin/youtube/workers", async (req, reply) => {
+    const { user } = requireUser(req);
+    const body = parse(YoutubeWorkerCreate, req.body);
+    const made = yt.workers.create(user.id, body.label);
+    h.audit(req, { action: "youtube.worker_create", details: { workerId: made.worker.id } });
+    return reply.code(201).send(made);
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/admin/youtube/workers/:id", async (req) => {
+    const body = parse(YoutubeWorkerRename, req.body);
+    const w = yt.workers.rename(workerId(req), body.label);
+    if (!w) throw notFound("worker");
+    h.audit(req, { action: "youtube.worker_rename", details: { workerId: w.id } });
+    return w;
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/admin/youtube/workers/:id", async (req, reply) => {
+    const id = workerId(req);
+    if (!(await yt.workers.revoke(id))) throw notFound("worker");
+    h.audit(req, { action: "youtube.worker_revoke", details: { workerId: id } });
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>(
+    "/api/admin/youtube/workers/:id/rotate",
+    async (req, reply) => {
+      const { user } = requireUser(req);
+      const id = workerId(req);
+      const made = await yt.workers.rotate(user.id, id);
+      if (!made) throw notFound("worker");
+      h.audit(req, {
+        action: "youtube.worker_rotate",
+        details: { workerId: id, newWorkerId: made.worker.id },
+      });
+      return reply.code(201).send(made);
+    },
+  );
 }

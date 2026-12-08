@@ -122,6 +122,10 @@ export function registerSession(app: HttpApp, deps: AuthHttpDeps, authorizer: Au
     // handler without touching the session.
     const pattern = req.routeOptions.url;
     if (!pattern?.startsWith("/api/")) return;
+    // Fetch workers authenticate with their own token on their own routes (`routes/worker.ts`): no
+    // cookie, no session, no CSRF. A session or MCP token means nothing there, and a worker token
+    // means nothing anywhere else (it is not a session, so every other route answers 401).
+    if (pattern.startsWith("/api/worker/")) return;
     const isPublic = req.routeOptions.config?.public === true;
 
     const bearer = BEARER.exec(req.headers.authorization ?? "")?.[1];

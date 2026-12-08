@@ -64,6 +64,7 @@ class PreserveFailure extends Error {
       | "not_audio"
       | "unsupported_audio_codec"
       | "storage_full"
+      | "duration_mismatch"
       | "failed",
     readonly terminal: boolean,
     readonly detail = "",
@@ -363,8 +364,9 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
 
   // --- one episode ------------------------------------------------------------------------------
 
-  async function processEpisode(id: string): Promise<void> {
-    const row = db
+  /** The episode with what the finish step needs (show, library, storage), or undefined. */
+  function loadRow(id: string) {
+    return db
       .select({
         ep: episodes,
         libraryId: items.libraryId,
@@ -381,18 +383,27 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
       .innerJoin(libraries, eq(libraries.id, items.libraryId))
       .where(eq(episodes.id, id))
       .get();
-    if (row?.ep.preserveState !== "queued") return;
-    const store = podcastStoreFor(env, row.libraryId, row.storageType);
+  }
+  type Row = NonNullable<ReturnType<typeof loadRow>>;
+
+  /** Does `bytes` more still fit the adder's allowance? Admins, unattributed feeds and Drive: always. */
+  function fitsFor(row: Row) {
     // Copies in Drive use the owner's Google storage, not this server's allowance (P2).
     const onDrive = row.storageType === "gdrive";
-    /** Does `bytes` more still fit the adder's allowance? Admins and unattributed feeds: always. */
-    const fits = (reader: Parameters<typeof usedBytes>[0], bytes: number): boolean => {
+    return (reader: Parameters<typeof usedBytes>[0], bytes: number): boolean => {
       if (onDrive) return true;
       if (!row.addedBy) return true;
       const u = db.select().from(users).where(eq(users.id, row.addedBy)).get();
       if (!u || u.isAdmin) return true;
       return usedBytes(reader, u.id) + bytes <= u.maxStorageBytes;
     };
+  }
+
+  async function processEpisode(id: string): Promise<void> {
+    const row = loadRow(id);
+    if (row?.ep.preserveState !== "queued") return;
+    const store = podcastStoreFor(env, row.libraryId, row.storageType);
+    const fits = fitsFor(row);
     const ep = row.ep;
     if (!ep.pinned && row.mode !== "preserve") {
       // The feed switched to stream (or the pin went) while this was queued: no bucket write.
@@ -473,6 +484,8 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
     dir: string;
     /** The acquired local file. */
     part: string;
+    /** When known (a worker's upload), the probed duration must be close to it. */
+    expectedDurationMs?: number | null;
   }
 
   /**
@@ -492,6 +505,18 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
       // An HTML error page saved as .mp3 stops here.
       if (!probe?.hasAudio || !(probe.durationMs && probe.durationMs > 0)) {
         throw new PreserveFailure("not_audio", true);
+      }
+      const want = a.expectedDurationMs ?? null;
+      if (want !== null && want > 0) {
+        // Untrusted input: a worker could hand over some other, shorter or longer, file.
+        const tolerance = Math.max(15_000, want * 0.1);
+        if (Math.abs(probe.durationMs - want) > tolerance) {
+          throw new PreserveFailure(
+            "duration_mismatch",
+            false,
+            "duration differs from the video's",
+          );
+        }
       }
       const videoContainer = ep.mediaKind === "video" && probe.hasVideo;
       // Video containers are judged after extraction (or kept as is); audio files must be playable.
@@ -648,6 +673,75 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
       // A failed commit (or anything after the upload) leaves an unreferenced object: remove it.
       if (uploadedKey !== null) await deleteOwnUpload(store, uploadedKey);
       throw e;
+    }
+  }
+
+  /**
+   * A file acquired elsewhere and uploaded to this server (the remote worker): run the same finish
+   * step as a local download, with the same untrusted-input checks (probe, codec, size cap, and the
+   * duration against what YouTube said). The episode is claimed (`queued` to `running`) atomically, so
+   * the worker loop and this call can never both finish it. Failures follow `handleFailure`.
+   */
+  async function finishUploaded(a: {
+    episodeId: string;
+    path: string;
+    expectedDurationMs: number | null;
+    maxBytes: number;
+  }): Promise<
+    | { ok: true }
+    | { ok: false; code: string; terminal: boolean; reason: "failed" | "busy" | "gone" }
+  > {
+    const row = loadRow(a.episodeId);
+    if (!row) return { ok: false, code: "gone", terminal: true, reason: "gone" };
+    const claimed = db
+      .update(episodes)
+      .set({ preserveState: "running", preserveAttempts: row.ep.preserveAttempts + 1 })
+      .where(and(eq(episodes.id, a.episodeId), eq(episodes.preserveState, "queued")))
+      .run().changes;
+    if (claimed === 0) {
+      // Being finished by the loop right now: try again later. Anything else: no longer wanted.
+      return row.ep.preserveState === "running"
+        ? { ok: false, code: "busy", terminal: false, reason: "busy" }
+        : { ok: false, code: "gone", terminal: true, reason: "gone" };
+    }
+    const attempts = row.ep.preserveAttempts + 1;
+    await mkdir(work, { recursive: true });
+    const dir = await mkdtemp(join(work, "job-"));
+    try {
+      if (!row.ep.pinned && row.mode !== "preserve") {
+        db.update(episodes)
+          .set({ preserveState: "none", preserveNextAt: null, preserveAttempts: 0 })
+          .where(and(eq(episodes.id, a.episodeId), isNull(episodes.fileId)))
+          .run();
+        return { ok: false, code: "unwanted", terminal: true, reason: "gone" };
+      }
+      if ((await stat(a.path)).size > a.maxBytes) throw new PreserveFailure("too_large", true);
+      await finishPreserve({
+        id: a.episodeId,
+        ep: row.ep,
+        row,
+        store: podcastStoreFor(env, row.libraryId, row.storageType),
+        fits: fitsFor(row),
+        dir,
+        part: a.path,
+        expectedDurationMs: a.expectedDurationMs,
+      });
+      return { ok: true };
+    } catch (e) {
+      handleFailure(a.episodeId, attempts, e);
+      const st = db
+        .select({ state: episodes.preserveState, code: episodes.preserveError })
+        .from(episodes)
+        .where(eq(episodes.id, a.episodeId))
+        .get();
+      return {
+        ok: false,
+        code: st?.code ?? "failed",
+        terminal: st?.state === "failed",
+        reason: "failed",
+      };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   }
 
@@ -1066,6 +1160,7 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
       acquirerFor = lookup;
     },
     recoverInterrupted,
+    finishUploaded,
     backfill,
     queueEpisode,
     retryFailed,

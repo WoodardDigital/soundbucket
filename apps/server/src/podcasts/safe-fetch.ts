@@ -57,7 +57,8 @@ export type FetchPurpose =
   | "drive"
   | "oauth"
   | "sponsorblock"
-  | "youtube";
+  | "youtube"
+  | "youtube_media";
 export type FetchOutcome =
   | "ok"
   | "blocked"

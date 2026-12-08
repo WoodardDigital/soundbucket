@@ -15,6 +15,7 @@ export interface YoutubeStats {
   blockedSeconds: number;
   queue: { queued: number; leased: number; failed: number };
   ytdlpVersion: string | null;
+  workers: { online: number; stale: number; revoked: number; lastSeenSeconds: number | null };
 }
 
 export interface Metrics {
@@ -757,6 +758,30 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
       this.reset();
       const s = readYoutube();
       if (s?.ytdlpVersion) this.set({ version: s.ytdlpVersion }, 1);
+    },
+  });
+  new Gauge({
+    name: "sb_youtube_workers",
+    help: "Remote fetch workers by status (online, stale, revoked)",
+    labelNames: ["status"],
+    registers: [registry],
+    collect() {
+      this.reset();
+      const w = readYoutube()?.workers;
+      if (!w) return;
+      this.set({ status: "online" }, w.online);
+      this.set({ status: "stale" }, w.stale);
+      this.set({ status: "revoked" }, w.revoked);
+    },
+  });
+  new Gauge({
+    name: "sb_youtube_worker_last_seen_seconds",
+    help: "Seconds since the freshest fetch worker was seen (absent when none has been)",
+    registers: [registry],
+    collect() {
+      this.reset();
+      const v = readYoutube()?.workers.lastSeenSeconds;
+      if (v !== null && v !== undefined) this.set(v);
     },
   });
   let skipStats: (() => { source: string; n: number }[]) | undefined;

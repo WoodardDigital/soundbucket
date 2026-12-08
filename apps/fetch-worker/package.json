@@ -1,0 +1,22 @@
+{
+  "name": "@soundbucket/fetch-worker",
+  "version": "1.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "Outbound-only YouTube fetch worker for SoundBucket (runs yt-dlp on a home connection)",
+  "type": "module",
+  "bin": {
+    "soundbucket-fetch-worker": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  }
+}

@@ -77,6 +77,8 @@ export const YoutubeResolveResponse = z.object({
   handle: z.string().nullable(),
   /** A show for this source already exists in the requested library. */
   alreadyAdded: z.boolean(),
+  /** The existing show's id (in the first library that has it) when `alreadyAdded`. */
+  podcastId: z.string().optional(),
 });
 export type YoutubeResolveResponse = z.infer<typeof YoutubeResolveResponse>;
 
@@ -99,6 +101,44 @@ export const YoutubeBackendState = z.object({
   blockedUntil: z.number().nullable(),
   consecutive: z.number(),
 });
+
+/** One remote fetch worker as the admin sees it. No token material, no video ids or titles. */
+export const YoutubeWorkerInfo = z.object({
+  id: z.string(),
+  label: z.string(),
+  /** Seen within the last 90 seconds (a worker polls at least every 30). */
+  online: z.boolean(),
+  createdAt: z.number(),
+  lastSeenAt: z.number().nullable(),
+  lastSeenAgoSec: z.number().nullable(),
+  version: z.string().nullable(),
+  ytdlpVersion: z.string().nullable(),
+  revokedAt: z.number().nullable(),
+  /** What it holds right now: the kind of job, its state and since when; null when idle. */
+  currentJob: z
+    .object({
+      kind: z.enum(["audio", "list"]),
+      state: z.enum(["leased", "uploading"]),
+      since: z.number().nullable(),
+    })
+    .nullable(),
+});
+export type YoutubeWorkerInfo = z.infer<typeof YoutubeWorkerInfo>;
+
+export const YoutubeWorkerCreate = z.object({ label: z.string().trim().min(1).max(60) });
+export type YoutubeWorkerCreate = z.infer<typeof YoutubeWorkerCreate>;
+export const YoutubeWorkerRename = YoutubeWorkerCreate;
+export type YoutubeWorkerRename = z.infer<typeof YoutubeWorkerRename>;
+
+/** `POST /api/admin/youtube/workers` and `.../:id/rotate`: the only time the token is ever shown. */
+export const YoutubeWorkerCreated = z.object({
+  worker: YoutubeWorkerInfo,
+  token: z.string(),
+});
+export type YoutubeWorkerCreated = z.infer<typeof YoutubeWorkerCreated>;
+
+export const YoutubeWorkersResponse = z.object({ workers: z.array(YoutubeWorkerInfo) });
+export type YoutubeWorkersResponse = z.infer<typeof YoutubeWorkersResponse>;
 
 export const YoutubeAdminStatus = z.object({
   enabled: z.boolean(),
@@ -127,7 +167,8 @@ export const YoutubeAdminStatus = z.object({
     source: z.enum(["env", "stored", "none"]),
     setAt: z.number().nullable(),
   }),
-  workers: z.array(z.never()),
+  /** Remote fetch workers (never carries a token or its hash). */
+  workers: z.array(YoutubeWorkerInfo),
   queue: z.object({ queued: z.number(), leased: z.number(), failed: z.number() }),
   /** No titles, URLs or video ids. */
   recentErrors: z.array(z.object({ code: z.string(), count: z.number(), lastAt: z.number() })),
