@@ -957,6 +957,13 @@ describe("audit", () => {
       "segment.restore",
       "segment.delete",
       "segment.refresh",
+      // YouTube admin actions are written by the YouTube routes (youtube-sources.test.ts).
+      "youtube.enabled",
+      "youtube.disabled",
+      "youtube.settings",
+      "youtube.cookies",
+      "youtube.ytdlp_update",
+      "youtube.unblock",
       // Phase 5 upload actions are written by the upload routes (uploads-http.test.ts).
       "upload.complete",
       "upload.delete",

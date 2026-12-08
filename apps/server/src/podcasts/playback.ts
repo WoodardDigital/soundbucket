@@ -57,7 +57,7 @@ export interface StreamRow {
   mediaKind: "audio" | "video";
   durationMs: number | null;
   keepVideo: boolean;
-  copy: { key: string; mime: string } | null;
+  copy: { key: string; mime: string; fileId?: string } | null;
   /** The episode's library: a copy in a Drive podcast library is streamed by the server. */
   libraryId?: string;
 }
@@ -131,6 +131,11 @@ export async function chooseStream(
     durationMs: row.durationMs,
     mediaKind: row.mediaKind,
     fallbackUrl: proxyUrl,
+    // Segments apply only to this exact file; the publisher's enclosure has none.
+    fileId:
+      source === "presigned" || (row.copy && source === "proxy" && drive)
+        ? (row.copy?.fileId ?? null)
+        : null,
     watch,
   };
 }

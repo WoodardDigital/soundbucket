@@ -1,8 +1,10 @@
 /** Wires the podcast modules together (phase 4). */
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { createSecrets, type Secrets } from "../auth/crypto.js";
 import type { Config } from "../config.js";
 import type { Db } from "../db/client.js";
+import type { YoutubeBackendId } from "../db/schema.js";
 import type { Logger } from "../lib/logger.js";
 import type { MinIntervalLimiter } from "../lib/ratelimit-min-interval.js";
 import type { Metrics } from "../metrics.js";
@@ -10,6 +12,9 @@ import { DownloadLimiter } from "../playback/limiter.js";
 import { createSkipService, type SkipService } from "../skip/service.js";
 import { createSponsorBlock, type SponsorBlock } from "../skip/sponsorblock.js";
 import type { ObjectStore } from "../storage/s3.js";
+import type { YoutubeBackend } from "../youtube/backend.js";
+import { createYoutube, type Youtube, type YtdlpRunner } from "../youtube/index.js";
+import { RELEASE_ALLOW_HOSTS, RELEASE_REDIRECT_SUFFIXES } from "../youtube/ytdlp.js";
 import { createDiscover, type Discover } from "./discover.js";
 import { type DownloadLimits, errText, type PodcastEnv } from "./env.js";
 import { AudioCache, type AudioCacheDeps } from "./extract.js";
@@ -47,6 +52,12 @@ export interface PodcastsDeps {
   service?: ServiceOptions;
   /** Test seam: the process-wide discovery limiter (default one call per 3 s). */
   discoverLimiter?: MinIntervalLimiter;
+  /** Sealed secrets (YouTube cookies). Default: derived from the configured secret key. */
+  secrets?: Secrets;
+  /** Test seam: every yt-dlp invocation (default: a real, shell-less `spawn`). */
+  ytdlpRunner?: YtdlpRunner;
+  /** Test seam: YouTube backends by id. */
+  youtubeBackends?: Partial<Record<YoutubeBackendId, YoutubeBackend>>;
 }
 
 export interface PodcastsApi {
@@ -61,6 +72,8 @@ export interface PodcastsApi {
   /** Skip segments (Stage 1 of the YouTube and ad-skip spec): member-facing service and the SponsorBlock lookup. */
   skip: SkipService;
   sponsorblock: SponsorBlock;
+  /** YouTube sources (Stage 2): off until an admin enables them. */
+  youtube: Youtube;
   /** Per-user cap of concurrent playback proxy streams. */
   playbackLimiter: DownloadLimiter;
   /** Scheduled job: poll what is due, then retention sweep, then the preserve queue. */
@@ -125,8 +138,35 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     metrics,
     now,
   });
+  // yt-dlp updates: the release host only (github.com, its asset CDN as a redirect target).
+  const releaseFetch = createSafeFetch({
+    allow: config.podcasts.allowHosts,
+    userAgent: userAgentFor(deps.version),
+    resolver: deps.resolver,
+    transport: deps.transport,
+    observer,
+    httpsOnly: true,
+    httpsOnlyStrict: true,
+    allowHosts: RELEASE_ALLOW_HOSTS,
+    redirectHostSuffixes: RELEASE_REDIRECT_SUFFIXES,
+  });
   const queries = createPodcastQueries({ db: deps.db, now });
   const preserve = createPreserve(env, deps.preserve);
+  const youtube = createYoutube({
+    db: deps.db,
+    env,
+    config,
+    secrets: deps.secrets ?? createSecrets(config.secretKey),
+    preserve,
+    logger: deps.logger,
+    metrics,
+    now,
+    random: deps.random ?? Math.random,
+    runner: deps.ytdlpRunner,
+    backends: deps.youtubeBackends,
+    fetchRelease: releaseFetch,
+  });
+  sponsorblock.setSource(youtube.skipSource);
   const poller = createPoller(env, {
     afterPoll(itemId) {
       preserve.evaluateFeed(itemId);
@@ -144,7 +184,7 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     downloadLimits: deps.downloadLimits,
     ...deps.cache,
   });
-  const service = createPodcastService(env, { poller, preserve, cache }, deps.service);
+  const service = createPodcastService(env, { poller, preserve, cache, youtube }, deps.service);
   const discover = createDiscover(env, { fetch, limiter: deps.discoverLimiter });
   try {
     statSync(join(config.dataDir, "podcast-cache"));
@@ -165,14 +205,20 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     discover,
     skip,
     sponsorblock,
+    youtube,
     playbackLimiter: new DownloadLimiter(config.podcasts.proxyMaxPerUser, 1),
     async runPass() {
       if (!config.podcasts.enabled) return;
       await poller.runPass();
+      try {
+        await youtube.runPass(); // lists due YouTube sources; nothing at all while YouTube is off
+      } catch (e) {
+        deps.logger.error({ err: errText(e) }, "youtube pass failed");
+      }
       await preserve.sweep();
       preserve.kick();
       try {
-        await sponsorblock.runPass(); // nothing to look up until Stage 2 supplies a source
+        await sponsorblock.runPass(); // only looks up videos of YouTube-sourced episodes
       } catch (e) {
         deps.logger.error({ err: errText(e) }, "sponsorblock pass failed");
       }

@@ -82,6 +82,7 @@ interface EpisodeRow {
   cover_hash: string | null;
   description: string | null;
   enclosure_size: number | null;
+  file_id: string | null;
   preserve_state: "none" | "queued" | "running" | "done" | "failed";
   pr_position: number | null;
   pr_duration: number | null;
@@ -170,7 +171,7 @@ export function createPodcastQueries(deps: { db: Db; now: () => number }) {
 
   const EP_COLS = sql`e.id, e.podcast_item_id, p.title AS podcast_title, p.library_id, e.title, e.pub_date,
     e.duration_ms, e.media_kind, e.season, e.number, e.episode_type, e.explicit, e.pinned, e.description,
-    e.enclosure_size, e.preserve_state,
+    e.enclosure_size, e.file_id, e.preserve_state,
     (e.file_id IS NOT NULL AND f.missing_since IS NULL AND f.probe_status = 'ok') AS preserved,
     a.hash AS cover_hash,
     pr.position_ms AS pr_position, pr.duration_ms AS pr_duration, pr.is_finished AS pr_finished, pr.client_updated_at AS pr_updated`;
@@ -211,6 +212,7 @@ export function createPodcastQueries(deps: { db: Db; now: () => number }) {
     description: r.description,
     enclosureSize: r.enclosure_size,
     preserveState: r.preserve_state,
+    fileId: r.file_id,
     canPin: canManage(s, r.library_id),
   });
 
@@ -441,8 +443,11 @@ export function createPodcastQueries(deps: { db: Db; now: () => number }) {
         mime: string | null;
         missing_since: number | null;
         probe_status: string | null;
+        yt: number;
+        preserve_state: string;
+        preserve_error: string | null;
       }>(
-        sql`SELECT e.id, e.podcast_item_id, p.library_id, e.title, e.enclosure_url, e.enclosure_type, e.media_kind, e.duration_ms, pc.keep_video, e.file_id, f.key, f.size, f.etag, f.mime, f.missing_since, f.probe_status FROM episodes e JOIN items p ON p.id = e.podcast_item_id JOIN podcasts pc ON pc.item_id = e.podcast_item_id LEFT JOIN files f ON f.id = e.file_id WHERE e.id = ${id} AND p.library_id IN (${list(libraryIds)}) AND ${EPISODE_VISIBLE}`,
+        sql`SELECT e.id, EXISTS(SELECT 1 FROM youtube_videos yv WHERE yv.episode_id = e.id) AS yt, e.preserve_state, e.preserve_error, e.podcast_item_id, p.library_id, e.title, e.enclosure_url, e.enclosure_type, e.media_kind, e.duration_ms, pc.keep_video, e.file_id, f.key, f.size, f.etag, f.mime, f.missing_since, f.probe_status FROM episodes e JOIN items p ON p.id = e.podcast_item_id JOIN podcasts pc ON pc.item_id = e.podcast_item_id LEFT JOIN files f ON f.id = e.file_id WHERE e.id = ${id} AND p.library_id IN (${list(libraryIds)}) AND ${EPISODE_VISIBLE}`,
       );
       if (!r) return null;
       const healthy =
@@ -457,8 +462,13 @@ export function createPodcastQueries(deps: { db: Db; now: () => number }) {
         mediaKind: r.media_kind,
         durationMs: r.duration_ms,
         keepVideo: r.keep_video === 1,
+        /** A YouTube-sourced episode: its "enclosure" is a YouTube page, never played or fetched. */
+        youtube: r.yt === 1,
+        preserveState: r.preserve_state,
+        preserveError: r.preserve_error,
         copy: healthy
           ? {
+              fileId: r.file_id as string,
               key: r.key as string,
               size: r.size ?? 0,
               etag: r.etag,

@@ -94,6 +94,40 @@ export function episodeRoutes(
     return q.getEpisode(user.id, scope, id);
   });
 
+  /**
+   * A YouTube episode's "enclosure" is a YouTube page: until its copy exists there is nothing to play,
+   * and the page must never be fetched or proxied. The error says whether it is still coming.
+   */
+  const requireCopyIfYoutube = (row: {
+    youtube: boolean;
+    copy: unknown;
+    preserveState: string;
+    preserveError: string | null;
+  }) => {
+    if (!row.youtube || row.copy) return;
+    const state =
+      row.preserveState === "failed"
+        ? "failed"
+        : row.preserveState === "none"
+          ? "not_downloaded"
+          : "downloading";
+    const message = {
+      failed: "This YouTube episode couldn't be downloaded.",
+      not_downloaded: "This YouTube episode isn't downloaded yet. Keep it (pin) to download it.",
+      downloading: "This YouTube episode is still downloading.",
+    }[state];
+    throw new HttpError(
+      409,
+      "youtube_not_ready",
+      message,
+      {},
+      {
+        state,
+        reason: state === "failed" ? row.preserveError : null,
+      },
+    );
+  };
+
   // Source choice only: a local computation, no bucket request.
   app.get<{ Params: { id: string } }>("/api/episodes/:id/stream", async (req) => {
     requireUser(req);
@@ -101,6 +135,7 @@ export function episodeRoutes(
     const row = q.playbackRow(podcastScope(h, req).libraryIds, id);
     if (!row) throw notFound("episode");
     app.authorizer.requireLibraryRole(req, row.libraryId, "listener");
+    requireCopyIfYoutube(row);
     return chooseStream(p.env, row, m.config.stream.urlTtlSeconds);
   });
 
@@ -114,6 +149,7 @@ export function episodeRoutes(
     const row = q.playbackRow(scope.libraryIds, id);
     if (!row) throw notFound("episode");
     app.authorizer.requireLibraryRole(req, row.libraryId, "listener");
+    requireCopyIfYoutube(row);
     const download = query.dl || query.bg || query.audio;
     const background = query.bg;
     if (download && !scope.grants.get(row.libraryId)?.canDownload) {
@@ -243,6 +279,7 @@ export function episodeRoutes(
     if (!scope.grants.get(row.libraryId)?.canDownload) {
       throw forbidden("downloads are not allowed on this library", "download_forbidden");
     }
+    requireCopyIfYoutube(row);
     return row;
   };
   const failed = (reason: string) =>

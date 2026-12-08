@@ -8,6 +8,15 @@ export interface MetricsOptions {
   dbPath: string;
 }
 
+export interface YoutubeStats {
+  backend: string;
+  /** 1 ok, 0 blocked. */
+  up: 0 | 1;
+  blockedSeconds: number;
+  queue: { queued: number; leased: number; failed: number };
+  ytdlpVersion: string | null;
+}
+
 export interface Metrics {
   registry: Registry;
   httpRequestDuration: Histogram<"method" | "route" | "status">;
@@ -94,6 +103,14 @@ export interface Metrics {
   /** Skip segments: SponsorBlock lookups and member reports (labels are fixed enums only). */
   sponsorblockLookups: Counter<"outcome">;
   skipReports: Counter<"kind">;
+  /** YouTube sources (labels are fixed enums only: no title, URL, host, video id or user). */
+  youtubeJobs: Counter<"backend" | "outcome">;
+  youtubeJobDuration: Histogram<"backend">;
+  youtubeFetchBytes: Counter<"backend">;
+  youtubeYtdlpUpdates: Counter<"outcome">;
+  youtubeSourcePolls: Counter<"outcome">;
+  /** Register how the `sb_youtube_*` gauges are read at scrape time. */
+  setYoutubeStats(fn: () => YoutubeStats): void;
   /** Register how `sb_skip_segments{source}` is read at scrape time. */
   setSkipStats(fn: () => { source: string; n: number }[]): void;
   /** Register how the `sb_podcast_*` gauges are read at scrape time. */
@@ -657,6 +674,91 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     labelNames: ["kind"],
     registers: [registry],
   });
+  const youtubeJobs = new Counter({
+    name: "sb_youtube_jobs_total",
+    help: "YouTube fetch jobs by backend and outcome",
+    labelNames: ["backend", "outcome"],
+    registers: [registry],
+  });
+  const youtubeJobDuration = new Histogram({
+    name: "sb_youtube_job_duration_seconds",
+    help: "Duration of one YouTube audio fetch",
+    labelNames: ["backend"],
+    buckets: [5, 15, 30, 60, 120, 300, 900, 1800, 3600],
+    registers: [registry],
+  });
+  const youtubeFetchBytes = new Counter({
+    name: "sb_youtube_fetch_bytes_total",
+    help: "Bytes fetched from YouTube by backend",
+    labelNames: ["backend"],
+    registers: [registry],
+  });
+  const youtubeYtdlpUpdates = new Counter({
+    name: "sb_youtube_ytdlp_update_total",
+    help: "yt-dlp updates by outcome (ok, failed, rolled_back, unchanged)",
+    labelNames: ["outcome"],
+    registers: [registry],
+  });
+  const youtubeSourcePolls = new Counter({
+    name: "sb_youtube_source_polls_total",
+    help: "YouTube source listings by outcome",
+    labelNames: ["outcome"],
+    registers: [registry],
+  });
+  let youtubeStats: (() => YoutubeStats) | undefined;
+  const readYoutube = (): YoutubeStats | undefined => {
+    try {
+      return youtubeStats?.();
+    } catch {
+      return undefined; // A scrape must not fail because the database is busy.
+    }
+  };
+  new Gauge({
+    name: "sb_youtube_backend_up",
+    help: "1 when the YouTube backend is usable, 0 when blocked",
+    labelNames: ["backend"],
+    registers: [registry],
+    collect() {
+      this.reset();
+      const s = readYoutube();
+      if (s) this.set({ backend: s.backend }, s.up);
+    },
+  });
+  new Gauge({
+    name: "sb_youtube_blocked_seconds",
+    help: "Seconds until the blocked YouTube backend is tried again (0 when ok)",
+    labelNames: ["backend"],
+    registers: [registry],
+    collect() {
+      this.reset();
+      const s = readYoutube();
+      if (s) this.set({ backend: s.backend }, s.blockedSeconds);
+    },
+  });
+  new Gauge({
+    name: "sb_youtube_queue_depth",
+    help: "YouTube fetch jobs by state",
+    labelNames: ["state"],
+    registers: [registry],
+    collect() {
+      this.reset();
+      const s = readYoutube();
+      for (const state of ["queued", "leased", "failed"] as const) {
+        this.set({ state }, s?.queue[state] ?? 0);
+      }
+    },
+  });
+  new Gauge({
+    name: "sb_youtube_ytdlp_info",
+    help: "The yt-dlp version in use (always 1)",
+    labelNames: ["version"],
+    registers: [registry],
+    collect() {
+      this.reset();
+      const s = readYoutube();
+      if (s?.ytdlpVersion) this.set({ version: s.ytdlpVersion }, 1);
+    },
+  });
   let skipStats: (() => { source: string; n: number }[]) | undefined;
   new Gauge({
     name: "sb_skip_segments",
@@ -735,6 +837,14 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     episodeStreams,
     sponsorblockLookups,
     skipReports,
+    youtubeJobs,
+    youtubeJobDuration,
+    youtubeFetchBytes,
+    youtubeYtdlpUpdates,
+    youtubeSourcePolls,
+    setYoutubeStats(fn) {
+      youtubeStats = fn;
+    },
     setSkipStats(fn) {
       skipStats = fn;
     },

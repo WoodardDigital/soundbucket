@@ -22,6 +22,7 @@ import {
 import { HttpError } from "../http/errors.js";
 import { ReadOnlyViolationError } from "../storage/s3.js";
 import { storageState } from "../uploads/quota.js";
+import type { Youtube } from "../youtube/index.js";
 import {
   errText,
   FeedError,
@@ -83,7 +84,7 @@ function validateRetention(
 
 export function createPodcastService(
   env: PodcastEnv,
-  deps: { poller: Poller; preserve: Preserve; cache: AudioCache },
+  deps: { poller: Poller; preserve: Preserve; cache: AudioCache; youtube: Youtube },
   opts: ServiceOptions = {},
 ) {
   const { db } = env;
@@ -175,9 +176,15 @@ export function createPodcastService(
       if (lib.kind !== "podcast") {
         throw new HttpError(400, "wrong_library_kind", "that library is not a podcast library");
       }
-      const mode = input.storageMode ?? "stream";
+      // A YouTube source is always kept (there is no enclosure to stream), and has its own backfill.
+      const isYoutube = input.source !== undefined;
+      if (isYoutube) deps.youtube.requireEnabled();
+      else if (input.feedUrl === undefined) {
+        throw new HttpError(422, "feed_url_invalid", "That doesn't look like a feed address.");
+      }
+      const mode = isYoutube ? "preserve" : (input.storageMode ?? "stream");
       const retention = validateRetention(input.retention) ?? { kind: "all" as const, value: null };
-      const backfill = input.backfill ?? 0;
+      const backfill = isYoutube ? 0 : (input.backfill ?? 0);
       if (backfill > env.cfg.backfillMax) {
         throw new HttpError(
           400,
@@ -191,7 +198,10 @@ export function createPodcastService(
         if (lib.storageType !== "gdrive") requireStorageRoom(actorUserId);
       }
 
-      const checked = checkUrl(input.feedUrl, { allow: env.cfg.allowHosts });
+      if (input.source) {
+        return deps.youtube.add(actorUserId, lib, { source: input.source, retention });
+      }
+      const checked = checkUrl(input.feedUrl as string, { allow: env.cfg.allowHosts });
       if (!checked.ok) {
         if (checked.kind === "invalid") {
           throw new HttpError(422, "feed_url_invalid", "That doesn't look like a feed address.");
@@ -325,6 +335,22 @@ export function createPodcastService(
         .where(eq(podcasts.itemId, itemId))
         .get();
       if (!row) throw new HttpError(404, "not_found", "podcast not found");
+      if (deps.youtube.isYoutubeShow(itemId)) {
+        if (input.storageMode === "stream") {
+          throw new HttpError(
+            409,
+            "youtube_requires_preserve",
+            "YouTube episodes can only be kept, not streamed.",
+          );
+        }
+        if (input.keepVideo !== undefined) {
+          throw new HttpError(
+            409,
+            "youtube_use_options",
+            "Change audio only in the YouTube options of this show.",
+          );
+        }
+      }
       const retention = validateRetention(input.retention);
       const mode = input.storageMode ?? row.mode;
       if (input.backfill !== undefined && input.backfill > env.cfg.backfillMax) {
@@ -528,7 +554,9 @@ export function createPodcastService(
       }
       lastManualRefresh.set(itemId, t);
       if (opts.retryFailed !== false) deps.preserve.retryFailed(itemId);
-      track(deps.poller.poll(itemId));
+      // A YouTube show is listed through its backend, never through the feed poller.
+      if (deps.youtube.isYoutubeShow(itemId)) track(deps.youtube.listSource(itemId));
+      else track(deps.poller.poll(itemId));
     },
 
     /** Pin or unpin an episode (any feed mode). Pinning on a read-only bucket changes nothing. */

@@ -86,6 +86,10 @@ export function podcastRoutes(
     app.authorizer.requireLibraryRole(req, ref.libraryId, "library_admin");
   };
 
+  /** The show detail plus its YouTube block (null for an ordinary feed). */
+  const withYoutube = <T extends { id: string; canManage: boolean } | null>(d: T) =>
+    d === null ? d : { ...d, youtube: p.youtube.infoFor(d.id, d.canManage) };
+
   /** What this caller may do with storage: drives the add sheet ("Save episodes to storage"). */
   const capabilitiesFor = (user: ReturnType<typeof requireUser>["user"]) => {
     const enabled = p.env.cfg.enabled;
@@ -146,7 +150,7 @@ export function podcastRoutes(
     const id = parse(idParam, req.params.id);
     const detail = q.getPodcast(user.id, podcastScope(h, req), id);
     if (!detail) throw notFound("podcast");
-    return detail;
+    return withYoutube(detail);
   });
 
   app.get<{ Params: { id: string } }>("/api/podcasts/:id/episodes", async (req) => {
@@ -168,7 +172,7 @@ export function podcastRoutes(
     const body = parse(PodcastCreate, req.body);
     // Any user with access to the library may add a feed; storage rules are in the service.
     app.authorizer.requireLibraryRole(req, body.libraryId, "listener");
-    if (body.storageMode === "preserve" || (body.backfill ?? 0) > 0) {
+    if (body.storageMode === "preserve" || (body.backfill ?? 0) > 0 || body.source !== undefined) {
       requireDriveOwnerForWrites(h, user, body.libraryId);
     }
     p.service.requireEnabled();
@@ -176,10 +180,15 @@ export function podcastRoutes(
     const added = await p.service.add(user.id, body);
     h.audit(req, {
       action: "podcast.add",
-      details: { libraryId: body.libraryId, podcastId: added.podcastId, host: added.host },
+      details: {
+        libraryId: body.libraryId,
+        podcastId: added.podcastId,
+        host: added.host,
+        ...(body.source ? { youtube: body.source.kind } : {}),
+      },
     });
     const detail = q.getPodcast(user.id, podcastScope(h, req), added.podcastId);
-    return reply.code(201).send(detail);
+    return reply.code(201).send(withYoutube(detail));
   });
 
   app.patch<{ Params: { id: string } }>("/api/podcasts/:id", async (req) => {
@@ -200,7 +209,7 @@ export function podcastRoutes(
       action: "podcast.update",
       details: { libraryId: ref.libraryId, podcastId: id, host: done.host },
     });
-    return q.getPodcast(user.id, scope, id);
+    return withYoutube(q.getPodcast(user.id, scope, id));
   });
 
   app.delete<{ Params: { id: string } }>("/api/podcasts/:id", async (req, reply) => {

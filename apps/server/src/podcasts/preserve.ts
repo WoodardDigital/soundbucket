@@ -72,6 +72,39 @@ class PreserveFailure extends Error {
   }
 }
 
+/**
+ * A failure raised by an acquirer (the YouTube backends). `deferUntil` means the problem is the
+ * source, not this episode (a bot check, a rate limit): the episode goes back to the queue at that
+ * time and no attempt is spent.
+ */
+export class AcquireFailure extends Error {
+  constructor(
+    readonly code: string,
+    readonly terminal: boolean,
+    readonly deferUntil?: number,
+  ) {
+    super(code);
+    this.name = "AcquireFailure";
+  }
+}
+
+export interface AcquireContext {
+  episodeId: string;
+  /** Private, empty job directory; the acquirer writes its file here. */
+  dir: string;
+  /** Size cap of the file. */
+  maxBytes: number;
+  keepVideo: boolean;
+}
+
+/** What acquiring produced: a local file, or "a worker has it, look again at `retryAt`". */
+export type Acquired = { kind: "file"; path: string } | { kind: "pending"; retryAt: number };
+
+/** The acquire step of a non-RSS episode (YouTube). Throws `AcquireFailure`. */
+export type EpisodeAcquirer = (ctx: AcquireContext) => Promise<Acquired>;
+/** Returns the acquirer of an episode that is not fetched from its enclosure URL, else null. */
+export type AcquirerLookup = (episodeId: string) => EpisodeAcquirer | null;
+
 export interface PreserveOptions {
   /** Free space kept after a download (default 1 GiB). Tests lower it. */
   headroomBytes?: number;
@@ -85,6 +118,7 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
   let current: Promise<void> | null = null;
   let again = false;
   let warnedReadOnly = false;
+  let acquirerFor: AcquirerLookup = () => null;
 
   // --- queueing ---------------------------------------------------------------------------------
 
@@ -376,8 +410,6 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
     await mkdir(work, { recursive: true });
     // Private, empty work directory for this job (ffmpeg and ffprobe only ever see this).
     const dir = await mkdtemp(join(work, "job-"));
-    // Set once this worker has uploaded `key`: the only object it may delete on failure.
-    let uploadedKey: string | null = null;
     try {
       // 0. the adder's storage allowance (known size first, so a full allowance downloads nothing)
       if (!fits(db, ep.enclosureSize ?? 0)) throw new PreserveFailure("storage_full", true);
@@ -396,24 +428,63 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
         env.logger.warn("podcast preserve postponed: not enough free space in tmp");
         return;
       }
-      // 2. download
-      const part = join(dir, `${randomUUID()}.part`);
+      // 2. acquire: the enclosure download (RSS), or the episode's own acquirer (YouTube)
       const cap = env.cfg.maxEpisodeMb * MB;
-      const limits = { ...DEFAULT_DOWNLOAD_LIMITS, ...env.downloadLimits };
-      const res = await env.fetch({
-        url: ep.enclosureUrl,
-        purpose: "preserve",
-        maxBytes: cap,
-        decode: false,
-        totalTimeoutMs: limits.totalTimeoutMs,
-        minBytesPerSec: limits.minBytesPerSec,
-        throughputWindowMs: limits.throughputWindowMs,
-      });
-      if (res.status !== 200) {
-        res.destroy();
-        throw new PreserveFailure("failed", false, `HTTP ${res.status}`);
+      const acquired = await acquire(ep, row.keepVideo, dir, cap);
+      if (acquired.kind === "pending") {
+        // A remote worker holds the job: the episode stays queued, looked at again later.
+        db.update(episodes)
+          .set({
+            preserveState: "queued",
+            preserveAttempts: attempts - 1,
+            preserveNextAt: acquired.retryAt,
+          })
+          .where(eq(episodes.id, id))
+          .run();
+        return;
       }
-      await pipeline(res.body, createWriteStream(part));
+      await finishPreserve({
+        id,
+        ep,
+        row,
+        store,
+        fits,
+        dir,
+        part: acquired.path,
+      });
+    } catch (e) {
+      handleFailure(id, attempts, e);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  interface FinishArgs {
+    id: string;
+    ep: typeof episodes.$inferSelect;
+    row: {
+      libraryId: string;
+      showTitle: string;
+      keepVideo: boolean;
+      prefix: string;
+    };
+    store: PodcastStore;
+    fits: (reader: Parameters<typeof usedBytes>[0], bytes: number) => boolean;
+    dir: string;
+    /** The acquired local file. */
+    part: string;
+  }
+
+  /**
+   * The finish step (after acquire): probe, optional audio extraction, key and collision check,
+   * upload, `files` row and episode commit. Shared by every acquisition path. An upload this run made
+   * and could not record is removed before the error propagates.
+   */
+  async function finishPreserve(a: FinishArgs): Promise<void> {
+    const { id, ep, row, store, fits, dir, part } = a;
+    // Set once this worker has uploaded `key`: the only object it may delete on failure.
+    let uploadedKey: string | null = null;
+    try {
       // 3. probe the local file
       // The container is pinned from the magic bytes and the enclosure class; a mismatch is refused.
       const klass = ep.mediaKind === "video" ? "video" : "audio";
@@ -576,10 +647,36 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
     } catch (e) {
       // A failed commit (or anything after the upload) leaves an unreferenced object: remove it.
       if (uploadedKey !== null) await deleteOwnUpload(store, uploadedKey);
-      handleFailure(id, attempts, e);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
+      throw e;
     }
+  }
+
+  /** Step 2 for one episode: the strategy by where its bytes come from. */
+  async function acquire(
+    ep: typeof episodes.$inferSelect,
+    keepVideo: boolean,
+    dir: string,
+    cap: number,
+  ): Promise<Acquired> {
+    const special = acquirerFor(ep.id);
+    if (special) return special({ episodeId: ep.id, dir, maxBytes: cap, keepVideo });
+    const part = join(dir, `${randomUUID()}.part`);
+    const limits = { ...DEFAULT_DOWNLOAD_LIMITS, ...env.downloadLimits };
+    const res = await env.fetch({
+      url: ep.enclosureUrl,
+      purpose: "preserve",
+      maxBytes: cap,
+      decode: false,
+      totalTimeoutMs: limits.totalTimeoutMs,
+      minBytesPerSec: limits.minBytesPerSec,
+      throughputWindowMs: limits.throughputWindowMs,
+    });
+    if (res.status !== 200) {
+      res.destroy();
+      throw new PreserveFailure("failed", false, `HTTP ${res.status}`);
+    }
+    await pipeline(res.body, createWriteStream(part));
+    return { kind: "file", path: part };
   }
 
   /** Delete a key this worker uploaded in this very run and never recorded. */
@@ -623,12 +720,27 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
       );
       return;
     }
+    if (e instanceof AcquireFailure && e.deferUntil !== undefined) {
+      // The source is blocked or rate limiting, not this episode: wait, spend no attempt.
+      db.update(episodes)
+        .set({
+          preserveState: "queued",
+          preserveAttempts: attempts - 1,
+          preserveError: e.code,
+          preserveNextAt: e.deferUntil,
+        })
+        .where(eq(episodes.id, id))
+        .run();
+      env.metrics.podcastPreserve.inc({ outcome: e.code });
+      env.logger.info({ code: e.code }, "podcast preserve deferred");
+      return;
+    }
     let code: string;
     let terminal = false;
     if (e instanceof PodcastStorageFullError) {
       code = "storage_full";
       terminal = true;
-    } else if (e instanceof PreserveFailure) {
+    } else if (e instanceof PreserveFailure || e instanceof AcquireFailure) {
       code = e.code;
       terminal = e.terminal;
     } else if (e instanceof FetchError) {
@@ -949,6 +1061,10 @@ export function createPreserve(env: PodcastEnv, opts: PreserveOptions = {}) {
   }
 
   return {
+    /** Wire the acquirer of non-RSS episodes (YouTube). Unset: every episode downloads its enclosure. */
+    setAcquirer(lookup: AcquirerLookup): void {
+      acquirerFor = lookup;
+    },
     recoverInterrupted,
     backfill,
     queueEpisode,

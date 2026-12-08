@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { type Db, immediate, type Tx } from "../db/client.js";
-import { art, episodes, items, podcasts } from "../db/schema.js";
+import { art, episodes, items, podcasts, youtubeSources } from "../db/schema.js";
 import { buildCover, isImageBytes } from "../scan/covers.js";
 import {
   DAY_MS,
@@ -450,6 +450,16 @@ export function createPoller(env: PodcastEnv, hooks: PollHooks) {
       .where(eq(podcasts.itemId, itemId))
       .get();
     if (!row) return "skipped";
+    // A YouTube show is listed through its backend (`youtube/`), never as a feed.
+    if (
+      db
+        .select({ id: youtubeSources.itemId })
+        .from(youtubeSources)
+        .where(eq(youtubeSources.itemId, itemId))
+        .get()
+    ) {
+      return "skipped";
+    }
     const t0 = performance.now();
     const t = env.now();
     let result: PollResult;

@@ -26,6 +26,29 @@ RUN npm run build -w @soundbucket/web
 FROM build AS prod-deps
 RUN npm ci --omit=dev -w @soundbucket/server
 
+# yt-dlp for YouTube sources (off unless an admin enables it). The standalone release binary (bundles
+# its own Python, so none is installed), pinned with its published SHA-256 and checked here. It is only
+# the fallback: the server keeps an updatable copy on the /data volume (/data/tools/yt-dlp) because
+# the root filesystem is read-only, seeding it from this one. Bump version and both hashes together;
+# the hashes are the release's SHA2-256SUMS entries for yt-dlp_linux and yt-dlp_linux_aarch64.
+FROM node:24-bookworm-slim AS ytdlp
+ARG TARGETARCH
+ARG YTDLP_VERSION=2026.12.06
+ARG YTDLP_SHA256_AMD64=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
+ARG YTDLP_SHA256_ARM64=08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && case "${TARGETARCH:-amd64}" in \
+      amd64) asset=yt-dlp_linux; sum="$YTDLP_SHA256_AMD64" ;; \
+      arm64) asset=yt-dlp_linux_aarch64; sum="$YTDLP_SHA256_ARM64" ;; \
+      *) echo "unsupported arch ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && mkdir -p /opt/yt-dlp \
+ && curl -fsSL -o /opt/yt-dlp/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/${asset}" \
+ && echo "${sum}  /opt/yt-dlp/yt-dlp" | sha256sum -c - \
+ && chmod 0755 /opt/yt-dlp/yt-dlp
+
 FROM node:24-bookworm-slim AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg tini \
@@ -37,6 +60,8 @@ ENV NODE_ENV=production \
     SB_DATA_DIR=/data \
     SB_WEB_DIR=/app/web
 WORKDIR /app/apps/server
+# The image's own Node doubles as the JavaScript runtime yt-dlp needs for YouTube (--js-runtimes node).
+COPY --from=ytdlp /opt/yt-dlp/yt-dlp /opt/yt-dlp/yt-dlp
 COPY --from=prod-deps /app/node_modules /app/node_modules
 COPY --from=build /app/packages/api/package.json /app/packages/api/package.json
 COPY --from=build /app/packages/api/dist /app/packages/api/dist

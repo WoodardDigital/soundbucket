@@ -1506,3 +1506,122 @@ export const sponsorblockCache = sqliteTable("sponsorblock_cache", {
   fetchedAt: integer("fetched_at").notNull(),
   expiresAt: integer("expires_at").notNull(),
 });
+
+// --- YouTube sources (YOUTUBE-ADSKIP-SPEC Stage 2, migration 0028_youtube) -----------------------
+
+export const YOUTUBE_BACKENDS = ["ytdlp_local", "ytdlp_remote", "invidious"] as const;
+export type YoutubeBackendId = (typeof YOUTUBE_BACKENDS)[number];
+export const YOUTUBE_SOURCE_KINDS = ["channel", "playlist"] as const;
+export type YoutubeSourceKind = (typeof YOUTUBE_SOURCE_KINDS)[number];
+export const YOUTUBE_VIDEO_STATUSES = [
+  "new",
+  "kept",
+  "skipped_short",
+  "skipped_long",
+  "skipped_live",
+  "unavailable",
+] as const;
+export type YoutubeVideoStatus = (typeof YOUTUBE_VIDEO_STATUSES)[number];
+export const YOUTUBE_BACKEND_STATUSES = ["ok", "blocked", "degraded"] as const;
+export const YOUTUBE_JOB_STATES = [
+  "queued",
+  "leased",
+  "uploading",
+  "done",
+  "failed",
+  "cancelled",
+] as const;
+
+/** A show that follows a YouTube channel or playlist. */
+export const youtubeSources = sqliteTable(
+  "youtube_sources",
+  {
+    itemId: text("item_id")
+      .primaryKey()
+      .references(() => items.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: YOUTUBE_SOURCE_KINDS }).notNull(),
+    /** `UC...` or `PL...`. */
+    sourceId: text("source_id").notNull(),
+    /** `@name`, display only. */
+    handle: text("handle"),
+    audioOnly: integer("audio_only", { mode: "boolean" }).notNull().default(true),
+    maxMinutes: integer("max_minutes"),
+    skipShorts: integer("skip_shorts", { mode: "boolean" }).notNull().default(true),
+    backfillCount: integer("backfill_count").notNull().default(10),
+    lastListedAt: integer("last_listed_at"),
+    listError: text("list_error"),
+  },
+  (t) => [index("youtube_sources_kind_id_idx").on(t.kind, t.sourceId)],
+);
+
+/** Every video ever seen for a show, kept or skipped. */
+export const youtubeVideos = sqliteTable(
+  "youtube_videos",
+  {
+    videoId: text("video_id").notNull(),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    episodeId: text("episode_id").references(() => episodes.id, { onDelete: "set null" }),
+    status: text("status", { enum: YOUTUBE_VIDEO_STATUSES }).notNull(),
+    durationMs: integer("duration_ms"),
+    isShort: integer("is_short", { mode: "boolean" }),
+    liveStatus: text("live_status"),
+    uploadedAt: integer("uploaded_at"),
+    segmentsCheckedAt: integer("segments_checked_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.videoId] }),
+    index("youtube_videos_episode_idx").on(t.episodeId),
+  ],
+);
+
+export const youtubeBackendState = sqliteTable("youtube_backend_state", {
+  backend: text("backend", { enum: YOUTUBE_BACKENDS }).primaryKey(),
+  status: text("status", { enum: YOUTUBE_BACKEND_STATUSES }).notNull().default("ok"),
+  /** bot_check | rate_limited | extractor_broken | unreachable */
+  reason: text("reason"),
+  blockedUntil: integer("blocked_until"),
+  consecutive: integer("consecutive").notNull().default(0),
+  ytdlpVersion: text("ytdlp_version"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const youtubeJobs = sqliteTable(
+  "youtube_jobs",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["audio", "list"] }).notNull(),
+    episodeId: text("episode_id").references(() => episodes.id, { onDelete: "cascade" }),
+    itemId: text("item_id").references(() => items.id, { onDelete: "cascade" }),
+    videoId: text("video_id"),
+    backend: text("backend", { enum: YOUTUBE_BACKENDS }).notNull(),
+    state: text("state", { enum: YOUTUBE_JOB_STATES }).notNull().default("queued"),
+    leaseId: text("lease_id"),
+    workerId: text("worker_id"),
+    leaseExpiresAt: integer("lease_expires_at"),
+    attempts: integer("attempts").notNull().default(0),
+    botRetries: integer("bot_retries").notNull().default(0),
+    nextAt: integer("next_at").notNull(),
+    errorCode: text("error_code"),
+    receivedBytes: integer("received_bytes").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("youtube_jobs_due_idx").on(t.state, t.nextAt)],
+);
+
+/** Remote fetch workers (the worker routes arrive with the remote backend). */
+export const fetchWorkers = sqliteTable("fetch_workers", {
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  /** sha256 of the bearer token; the token itself is never stored. */
+  tokenHash: text("token_hash").notNull().unique(),
+  scope: text("scope").notNull().default("youtube_fetch"),
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: integer("created_at").notNull(),
+  lastSeenAt: integer("last_seen_at"),
+  version: text("version"),
+  ytdlpVersion: text("ytdlp_version"),
+  revokedAt: integer("revoked_at"),
+});

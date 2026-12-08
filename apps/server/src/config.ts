@@ -131,6 +131,8 @@ export interface Config {
   };
   /** YouTube and ad-skip spec, Stage 1: skip segments and the SponsorBlock lookup. */
   skip: SkipSettings;
+  /** YouTube and ad-skip spec, Stage 2: YouTube sources (the admin setting, not this, turns them on). */
+  youtube: YoutubeSettings;
   /** Phase 5: uploads, quotas and user libraries. */
   uploads: UploadSettings;
   /** Phase 6: Google Drive libraries. */
@@ -166,6 +168,36 @@ export interface SkipSettings {
   reportThreshold: number;
   /** An AI segment below this confidence resolves `auto` to `button`. */
   aiAutoSkipMinConfidence: number;
+}
+
+export interface YoutubeSettings {
+  /** `SB_YOUTUBE_DISABLE=true`: force-off regardless of the admin setting. */
+  forceDisabled: boolean;
+  /** `SB_YT_DLP_PATH`: an operator-managed binary (never auto-updated). Unset: the data-volume copy. */
+  ytdlpPath?: string;
+  /** `SB_YT_DLP_BAKED_PATH`: the pinned fallback shipped in the image. */
+  bakedPath: string;
+  /** `SB_YT_AUTO_UPDATE`. */
+  autoUpdate: boolean;
+  /** `SB_YT_DLP_CHANNEL`: stable or nightly. */
+  channel: "stable" | "nightly";
+  /** `SB_YT_COOKIES_FILE`: a mounted cookies file; wins over a stored one. */
+  cookiesFile?: string;
+  maxSources: number;
+  backfillMax: number;
+  pollMinMinutes: number;
+  /** Videos asked for from a listing (first listing / later polls). */
+  listLimit: number;
+  concurrency: number;
+  minIntervalSeconds: number;
+  maxDownloadsPerHour: number;
+  limitRateKbps: number;
+  jobTimeoutMinutes: number;
+  maxMb: number;
+  botRetryMax: number;
+  breakThreshold: number;
+  /** `SB_YT_JS_RUNTIME`: the JavaScript runtime handed to yt-dlp (`node` or `node:/path`). */
+  jsRuntime: string;
 }
 
 export interface McpSettings {
@@ -554,6 +586,25 @@ const envSchema = z.object({
   SB_SPONSORBLOCK_RPS: int(1, 1, 20),
   SB_SPONSORBLOCK_MIN_VOTES: int(0, 0, 100),
   SB_SKIP_REPORT_THRESHOLD: int(3, 1, 100),
+  SB_YOUTUBE_DISABLE: bool(false),
+  SB_YT_DLP_PATH: optionalStr,
+  SB_YT_DLP_BAKED_PATH: withDefault("/opt/yt-dlp/yt-dlp"),
+  SB_YT_AUTO_UPDATE: bool(true),
+  SB_YT_DLP_CHANNEL: withDefault("stable").pipe(z.enum(["stable", "nightly"])),
+  SB_YT_COOKIES_FILE: optionalStr,
+  SB_YT_MAX_SOURCES: int(25, 1, 1000),
+  SB_YT_BACKFILL_MAX: int(50, 0, 500),
+  SB_YT_POLL_MIN_MINUTES: int(30, 1, 1440),
+  SB_YT_LIST_LIMIT: int(30, 5, 200),
+  SB_YT_CONCURRENCY: int(1, 1, 2),
+  SB_YT_MIN_INTERVAL_SECONDS: int(30, 0, 3600),
+  SB_YT_MAX_DOWNLOADS_PER_HOUR: int(12, 1, 1000),
+  SB_YT_LIMIT_RATE_KBPS: int(0, 0, 1_000_000),
+  SB_YT_JOB_TIMEOUT_MIN: int(120, 1, 1440),
+  SB_YT_MAX_MB: int(1024, 16, 8192),
+  SB_YT_BOT_RETRY_MAX: int(20, 1, 1000),
+  SB_YT_BREAK_THRESHOLD: int(3, 1, 100),
+  SB_YT_JS_RUNTIME: withDefault("node"),
   SB_AI_AUTO_SKIP_MIN_CONFIDENCE: z
     .string()
     .trim()
@@ -1036,6 +1087,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       sponsorblockMinVotes: e.SB_SPONSORBLOCK_MIN_VOTES,
       reportThreshold: e.SB_SKIP_REPORT_THRESHOLD,
       aiAutoSkipMinConfidence: e.SB_AI_AUTO_SKIP_MIN_CONFIDENCE,
+    },
+    youtube: {
+      forceDisabled: e.SB_YOUTUBE_DISABLE,
+      ytdlpPath: e.SB_YT_DLP_PATH,
+      bakedPath: e.SB_YT_DLP_BAKED_PATH,
+      autoUpdate: e.SB_YT_AUTO_UPDATE,
+      channel: e.SB_YT_DLP_CHANNEL,
+      cookiesFile: e.SB_YT_COOKIES_FILE,
+      maxSources: e.SB_YT_MAX_SOURCES,
+      backfillMax: e.SB_YT_BACKFILL_MAX,
+      pollMinMinutes: e.SB_YT_POLL_MIN_MINUTES,
+      listLimit: e.SB_YT_LIST_LIMIT,
+      concurrency: e.SB_YT_CONCURRENCY,
+      minIntervalSeconds: e.SB_YT_MIN_INTERVAL_SECONDS,
+      maxDownloadsPerHour: e.SB_YT_MAX_DOWNLOADS_PER_HOUR,
+      limitRateKbps: e.SB_YT_LIMIT_RATE_KBPS,
+      jobTimeoutMinutes: e.SB_YT_JOB_TIMEOUT_MIN,
+      maxMb: e.SB_YT_MAX_MB,
+      botRetryMax: e.SB_YT_BOT_RETRY_MAX,
+      breakThreshold: e.SB_YT_BREAK_THRESHOLD,
+      jsRuntime: e.SB_YT_JS_RUNTIME,
     },
     uploads: {
       enabled: e.SB_UPLOADS_ENABLED,

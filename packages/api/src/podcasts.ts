@@ -3,6 +3,7 @@
  * the management request bodies. Names are stable; change them only compatibly.
  */
 import { z } from "zod";
+import { YoutubeSourceInfo, YoutubeSourceInput } from "./youtube.js";
 
 export const StorageMode = z.enum(["stream", "preserve"]);
 export type StorageMode = z.infer<typeof StorageMode>;
@@ -64,6 +65,8 @@ export const PodcastDetail = PodcastSummary.extend({
   consecutiveFailures: z.number().nullable(),
   nextPollAt: z.number().nullable(),
   pollIntervalMinutes: z.number().nullable(),
+  /** Present for a YouTube show, null otherwise. */
+  youtube: YoutubeSourceInfo.nullable().optional(),
 });
 export type PodcastDetail = z.infer<typeof PodcastDetail>;
 
@@ -100,6 +103,8 @@ export const EpisodeDetail = EpisodeSummary.extend({
   description: z.string().nullable(),
   enclosureSize: z.number().nullable(),
   preserveState: PreserveState,
+  /** The episode's current preserved file, or null; segments apply only to this file. */
+  fileId: z.string().nullable().optional(),
   canPin: z.boolean(),
 });
 export type EpisodeDetail = z.infer<typeof EpisodeDetail>;
@@ -142,11 +147,17 @@ export type RetentionInput = z.infer<typeof RetentionInput>;
 
 export const PodcastCreate = z.object({
   libraryId: z.string().min(1).max(100),
-  feedUrl: z.string().trim().min(1).max(4096),
+  /** Required unless `source` is given. */
+  feedUrl: z.string().trim().min(1).max(4096).optional(),
+  /** A YouTube channel or playlist (needs the admin to have enabled YouTube). */
+  source: YoutubeSourceInput.optional(),
   storageMode: StorageMode.optional(),
   retention: RetentionInput.optional(),
   keepVideo: z.boolean().optional(),
   backfill: z.number().int().min(0).optional(),
+}).refine((v) => v.feedUrl !== undefined || v.source !== undefined, {
+  message: "feedUrl or source is required",
+  path: ["feedUrl"],
 });
 export type PodcastCreate = z.infer<typeof PodcastCreate>;
 
@@ -192,6 +203,8 @@ export const EpisodeStreamResponse = z.object({
   durationMs: z.number().nullable(),
   mediaKind: MediaKind,
   fallbackUrl: z.string(),
+  /** The file the url plays (a preserved copy); null when playing the publisher's enclosure. */
+  fileId: z.string().nullable().optional(),
   watch: z.object({ source: EpisodeStreamSource, url: z.string() }).nullable(),
 });
 export type EpisodeStreamResponse = z.infer<typeof EpisodeStreamResponse>;

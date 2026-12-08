@@ -21,6 +21,7 @@ export * from "./requests.js";
 export * from "./skip.js";
 export * from "./storage.js";
 export * from "./uploads.js";
+export * from "./youtube.js";
 
 // --- phase 1 ---------------------------------------------------------------------------------
 

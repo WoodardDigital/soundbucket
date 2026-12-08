@@ -518,6 +518,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       store: media,
       // Drive podcast libraries keep their copies in the owner's Drive (DRIVE-PODCASTS-SPEC P2).
       driveStore: (libraryId) => drive.podcasts?.storeFor(libraryId) ?? null,
+      secrets: auth.secrets,
       logger,
       metrics,
       version,

@@ -115,6 +115,7 @@ export function skipRoutes(
     if (!p.sponsorblock.refreshEpisode(id)) {
       throw new HttpError(409, "not_youtube", "this episode has no YouTube video to look up");
     }
+    p.youtube.resetSegmentCheck(id); // due again at once, not at the end of its old TTL
     h.audit(req, { action: "segment.refresh", details: { episodeId: id } });
     return { ok: true };
   });
