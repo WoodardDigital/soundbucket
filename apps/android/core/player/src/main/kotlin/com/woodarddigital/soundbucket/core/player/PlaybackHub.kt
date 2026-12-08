@@ -46,6 +46,11 @@ class PlaybackHub @Inject constructor() {
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val notices: SharedFlow<String> = _notices
 
+    private val _skip = MutableStateFlow(SkipUiState())
+
+    /** Skipping of the loaded episode: the segment to offer a Skip button for, and the Undo after an automatic skip. */
+    val skip: StateFlow<SkipUiState> = _skip
+
     private val _serviceUp = MutableStateFlow(false)
     val serviceUp: StateFlow<Boolean> = _serviceUp
 
@@ -56,6 +61,7 @@ class PlaybackHub @Inject constructor() {
     internal fun setOtherDevice(p: OtherDevicePrompt?) { _otherDevice.value = p }
     internal fun setAutoplay(b: AutoplayBanner?) { _autoplay.value = b }
     internal fun notice(message: String) { _notices.tryEmit(message) }
+    internal fun setSkip(s: SkipUiState) { _skip.value = s }
     internal fun setServiceUp(up: Boolean) { _serviceUp.value = up }
 
     fun dismissOtherDevice() = setOtherDevice(null)

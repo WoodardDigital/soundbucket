@@ -21,6 +21,15 @@ interface PlayerClient {
     /** "Continue from HH:MM:SS (other device)?" */
     val otherDevice: StateFlow<OtherDevicePrompt?>
 
+    /** Skipping of the loaded episode: the Skip button to show, and the Undo after an automatic skip. */
+    val skip: StateFlow<SkipUiState> get() = NoSkip
+
+    /** Skips the segment the position is inside (the Skip button). */
+    fun skipSegment() = Unit
+
+    /** Goes back to where the last automatic skip started and lets that segment play. */
+    fun undoSkip() = Unit
+
     /** Connects to the player service (starting it) and, when nothing is loaded, restores the last item paused. */
     fun connect()
 
@@ -66,6 +75,8 @@ interface PlayerClient {
     /** Adds a bookmark at the current position of the loaded book (through the outbox). Returns its id, or null. */
     fun addBookmark(note: String = ""): String?
 }
+
+private val NoSkip: StateFlow<SkipUiState> = MutableStateFlow(SkipUiState()).asStateFlow()
 
 /** Does nothing and shows nothing. The default for screens that have no player behind them (tests, previews). */
 object NoopPlayerClient : PlayerClient {

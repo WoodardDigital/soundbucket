@@ -9,6 +9,10 @@ import com.woodarddigital.soundbucket.core.model.PodcastCreateRequest
 import com.woodarddigital.soundbucket.core.model.PodcastDetail
 import com.woodarddigital.soundbucket.core.model.PodcastPatchRequest
 import com.woodarddigital.soundbucket.core.model.Retention
+import com.woodarddigital.soundbucket.core.model.YoutubeOptions
+import com.woodarddigital.soundbucket.core.model.YoutubePodcastCreateRequest
+import com.woodarddigital.soundbucket.core.model.YoutubeResolved
+import com.woodarddigital.soundbucket.core.model.YoutubeSourceBody
 
 // The rules of the podcast write screens in plain code, as `apps/web/src/lib/podcasts/format.ts` has them, so they can be
 // tested without a screen.
@@ -32,6 +36,9 @@ val ADD_ERRORS: Map<String, String> = mapOf(
     "podcasts_disabled" to "Podcasts are turned off on this server.",
     "wrong_library_kind" to "That library isn't a podcast library.",
     "invalid_request" to "Check the values and try again.",
+    "youtube_disabled" to "YouTube sources are turned off on this server.",
+    "youtube_channel_limit" to "This server has reached its limit of YouTube sources.",
+    "youtube_video_not_supported" to "That is a single video. Paste a channel or playlist link instead.",
 )
 
 val READ_ONLY_TEXT: String = ADD_ERRORS.getValue("bucket_read_only")
@@ -145,6 +152,34 @@ data class StorageDraft(
             keepVideo = show.keepVideo,
         )
     }
+}
+
+/**
+ * The options of a YouTube source (YOUTUBE-ADSKIP-SPEC 9.9) as typed. "Skip Shorts" is on by default, audio only is on, there
+ * is no length limit, and the latest ten videos are added.
+ */
+data class YoutubeDraft(
+    val audioOnly: Boolean = true,
+    val skipShorts: Boolean = true,
+    val maxMinutes: String = "",
+    val backfill: String = YoutubeOptions.DEFAULT_BACKFILL.toString(),
+) {
+    private val maxMinutesValue: Int? get() = maxMinutes.trim().toIntOrNull()?.takeIf { it > 0 }
+
+    /** An empty length means no limit; a typed one must be a positive number, and the backfill 0 to the server's cap. */
+    val valid: Boolean
+        get() = (maxMinutes.isBlank() || maxMinutesValue != null) && (backfill.isBlank() || backfill.trim().toIntOrNull() in 0..YoutubeOptions.MAX_BACKFILL)
+
+    fun options() = YoutubeOptions(
+        audioOnly = audioOnly,
+        maxMinutes = maxMinutesValue,
+        skipShorts = skipShorts,
+        backfill = backfill.trim().toIntOrNull()?.coerceIn(0, YoutubeOptions.MAX_BACKFILL) ?: YoutubeOptions.DEFAULT_BACKFILL,
+    )
+
+    /** The body of `POST /api/podcasts` for what the server resolved. */
+    fun toCreate(libraryId: String, source: YoutubeResolved) =
+        YoutubePodcastCreateRequest(libraryId, YoutubeSourceBody(kind = source.kind, id = source.id, options = options()))
 }
 
 /**

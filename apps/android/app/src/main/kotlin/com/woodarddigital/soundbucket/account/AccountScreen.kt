@@ -121,6 +121,7 @@ fun AccountContent(state: AccountUiState, actions: AccountActions, modifier: Mod
                     )
                 }
             }
+            if (me.podcastLibraries.isNotEmpty()) com.woodarddigital.soundbucket.podcasts.SkipDefaultsSection()
             PasswordSection(state, actions)
             TwoFactorSection(state, actions)
             QuotaSection(state)

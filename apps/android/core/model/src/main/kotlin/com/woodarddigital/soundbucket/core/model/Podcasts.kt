@@ -60,6 +60,7 @@ data class PodcastDetail(
     val consecutiveFailures: Int? = null,
     val nextPollAt: Long? = null,
     val pollIntervalMinutes: Int? = null,
+    val youtube: YoutubeSourceInfo? = null,
 ) {
     fun toSummary() = PodcastSummary(
         kind, id, libraryId, title, author, coverHash, storageMode, episodeCount, unplayedCount, latestEpisodeAt,
@@ -123,6 +124,8 @@ data class EpisodeDetail(
     val enclosureSize: Long? = null,
     val preserveState: String = "none",
     val canPin: Boolean = false,
+    /** The file the episode plays from, when the server says (skip segments only apply to the file they were computed on). */
+    val fileId: String? = null,
 ) {
     fun toSummary() = EpisodeSummary(
         kind, id, podcastId, podcastTitle, libraryId, title, pubDate, durationMs, mediaKind, season, number, type,

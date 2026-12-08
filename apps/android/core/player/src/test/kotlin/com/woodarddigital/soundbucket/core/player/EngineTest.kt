@@ -63,6 +63,16 @@ private class FakeSpoken : SpokenSource {
     override suspend fun lastListening(): Pair<String, String>? = null
 }
 
+private class FakeSegments : SegmentSource {
+    val rows = mutableMapOf<String, MutableStateFlow<com.woodarddigital.soundbucket.core.data.CachedSegments?>>()
+    val refreshed = mutableListOf<String>()
+    val modes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    fun row(id: String) = rows.getOrPut(id) { MutableStateFlow(null) }
+    override fun observe(episodeId: String): Flow<com.woodarddigital.soundbucket.core.data.CachedSegments?> = row(episodeId)
+    override suspend fun refresh(episodeId: String) { refreshed += episodeId }
+    override fun modeChanges(): Flow<Unit> = modes
+}
+
 /**
  * The engine on a real ExoPlayer (Robolectric, fake codecs) playing 1-second MP3s from a MockWebServer through the real
  * data source chain. No emulator.
@@ -77,6 +87,7 @@ class EngineTest {
     private val api = FakePlaybackApi()
     private val outbox = FakeOutbox()
     private val spoken = FakeSpoken()
+    private val segments = FakeSegments()
     private val hub = PlaybackHub()
     private val mp3 = fixture("tone-440.mp3")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -118,7 +129,7 @@ class EngineTest {
         engine = PlaybackEngine(
             context = context, exo = exo, bookFiles = files, scope = scope, writeScope = scope, source = spoken,
             me = { null }, outbox = outbox, settings = settings, resolver = resolver, local = EmptyLocalMediaLookup,
-            radio = RadioManager(api), reporter = null, hub = hub, now = { clock.currentTimeMillis() },
+            radio = RadioManager(api), reporter = null, hub = hub, now = { clock.currentTimeMillis() }, segments = segments,
         )
         engine.attach()
         api.urlFor = { id -> bucket.url("/t/$id").toString() }
@@ -300,5 +311,61 @@ class EngineTest {
         spoken.progressRows["book:b1"]!!.value = ItemProgress(200_000, 1_000_000, false, 99)
         idle()
         assertEquals(200_000L, hub.otherDevice.value?.positionMs)
+    }
+
+    private fun episode(id: String) {
+        spoken.episodes[id] = EpisodeDetail(id = id, podcastId = "p1", libraryId = "l", title = "Ep $id", durationMs = 1_000)
+        api.episodeStreamAnswer = { e ->
+            com.woodarddigital.soundbucket.core.model.EpisodeStreamResponse(
+                Long.MAX_VALUE / 2, "presigned", bucket.url("/e/$e").toString(), "audio/mpeg", 1_000, "audio", "/api/episodes/$e/fetch",
+            )
+        }
+    }
+
+    private fun seekReasons(): MutableList<Long> {
+        val seeks = mutableListOf<Long>()
+        exo.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(o: Player.PositionInfo, n: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) seeks += n.positionMs
+            }
+        })
+        return seeks
+    }
+
+    @Test fun anAutoSegmentIsSkippedByTheRealPlayerWhenPlaybackReachesIt() {
+        episode("e1")
+        segments.row("e1").value = com.woodarddigital.soundbucket.core.data.CachedSegments(
+            etag = "\"v1\"", fileId = "f1", durationMs = 1_000,
+            segments = listOf(com.woodarddigital.soundbucket.core.model.EpisodeSegment("s1", 300, 600, "sponsor", action = "auto")),
+        )
+        val seeks = seekReasons()
+        assertTrue(runBlocking { engine.playEpisode("e1", autoplay = true) })
+        untilEnded()
+        idle()
+        // The position message at 300 ms made one seek while playing. The fixture is about a second long, so a segment ending
+        // 600 ms in is "within a second of the end" and the seek goes to the very end (rule 6), not to 600 ms.
+        assertEquals(1, seeks.size)
+        assertTrue(seeks.single() > 1_000)
+        assertEquals("s1", hub.skip.value.undo?.segmentId)
+        assertEquals(listOf("e1"), segments.refreshed)
+    }
+
+    @Test fun aButtonSegmentIsOfferedButNeverSkippedByThePlayer() {
+        episode("e1")
+        segments.row("e1").value = com.woodarddigital.soundbucket.core.data.CachedSegments(
+            fileId = "f1", durationMs = 1_000,
+            segments = listOf(com.woodarddigital.soundbucket.core.model.EpisodeSegment("b1", 300, 600, "intro", action = "button")),
+        )
+        val seeks = seekReasons()
+        runBlocking { engine.playEpisode("e1", autoplay = true) }
+        TestPlayerRunHelper.playUntilPosition(exo, 0, 400)
+        idle()
+        assertEquals("b1", hub.skip.value.active?.segmentId)
+        assertTrue(seeks.isEmpty())
+        engine.skipSegment()
+        idle()
+        assertEquals(1, seeks.size)
+        assertTrue(seeks.single() > 1_000)
+        assertEquals(null, hub.skip.value.active)
     }
 }

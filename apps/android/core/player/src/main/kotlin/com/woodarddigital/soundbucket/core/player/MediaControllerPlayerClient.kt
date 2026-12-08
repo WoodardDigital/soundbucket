@@ -66,6 +66,7 @@ class MediaControllerPlayerClient @Inject constructor(
 
     override val notices: SharedFlow<String> = hub.notices
     override val otherDevice: StateFlow<OtherDevicePrompt?> = hub.otherDevice
+    override val skip: StateFlow<SkipUiState> = hub.skip
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -250,6 +251,10 @@ class MediaControllerPlayerClient @Inject constructor(
     override fun startRadio(seed: RadioSeed) = send(PlayerCommands.START_RADIO, PlayerCommands.radio(seed))
 
     override fun stopAutoplay() = send(PlayerCommands.STOP_AUTOPLAY, Bundle.EMPTY)
+
+    override fun skipSegment() = send(PlayerCommands.SKIP_SEGMENT, Bundle.EMPTY)
+
+    override fun undoSkip() = send(PlayerCommands.UNDO_SKIP, Bundle.EMPTY)
 
     // --- transport ------------------------------------------------------------------------------------------------
 

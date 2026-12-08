@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.woodarddigital.soundbucket.core.data.BooksRepository
+import com.woodarddigital.soundbucket.core.data.Online
 import com.woodarddigital.soundbucket.core.data.OutboxWriter
+import com.woodarddigital.soundbucket.core.data.SkipRepository
+import com.woodarddigital.soundbucket.core.model.SegmentFlagResponse
 import com.woodarddigital.soundbucket.core.model.Bookmark
 import com.woodarddigital.soundbucket.core.player.PlayerClient
 import com.woodarddigital.soundbucket.core.player.PlayerSettings
@@ -23,6 +26,7 @@ class PlayerViewModel @Inject constructor(
     val client: PlayerClient,
     private val books: BooksRepository,
     private val outbox: OutboxWriter,
+    private val skips: SkipRepository,
     settings: PlayerSettings,
 ) : ViewModel() {
 
@@ -47,4 +51,10 @@ class PlayerViewModel @Inject constructor(
     fun undoDelete(b: Bookmark) {
         viewModelScope.launch { outbox.enqueueBookmarkUpsert(b.itemId, b.positionMs, b.note, b.id, b.createdAt.takeIf { it > 0 }) }
     }
+
+    /** `off` hides the segment for this member; `report` also counts towards hiding it for everyone. */
+    suspend fun flagSegment(episodeId: String, segmentId: String, kind: String, reason: String? = null): Online<SegmentFlagResponse> =
+        skips.flag(episodeId, segmentId, kind, reason)
+
+    suspend fun unflagSegment(episodeId: String, segmentId: String): Online<SegmentFlagResponse> = skips.unflagOff(episodeId, segmentId)
 }

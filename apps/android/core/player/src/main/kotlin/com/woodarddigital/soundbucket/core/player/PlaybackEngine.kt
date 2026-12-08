@@ -52,6 +52,8 @@ class PlaybackEngine(
     private val onIdleTimeout: () -> Unit = {},
     /** Called when the kind of loaded item changes, so the session can pick its notification buttons. */
     private val onKindChanged: (PlayKind?) -> Unit = {},
+    /** Skip segments of an episode (null: no skipping, as in tests that do not care). */
+    private val segments: SegmentSource? = null,
     private val idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
 ) : Player.Listener, SpokenInfo {
 
@@ -87,6 +89,13 @@ class PlaybackEngine(
         chapterEndAt = { book?.chapterEndAt(exo.currentPosition) },
         now = now,
     )
+
+    /** Skipping of the loaded episode (YOUTUBE-ADSKIP-SPEC 7.3). Lives with the engine, so it runs wherever the service does. */
+    private val skipper = SegmentSkipper(ExoSkipHost(exo), scope, { hub.setSkip(it) })
+    private var segmentJob: Job? = null
+
+    fun skipSegment() = skipper.skipActive()
+    fun undoSkip() = skipper.undoLast()
 
     private var activeKind: PlayKind? = null
     private var notifiedKind: PlayKind? = null
@@ -203,6 +212,7 @@ class PlaybackEngine(
         val downloaded = local.localFile(MediaRef.Episode(episodeId)) != null
         progress.begin(SpokenTarget(TargetType.EPISODE, episodeId, streamed = !downloaded), start)
         watchOtherDevice(TargetType.EPISODE, episodeId)
+        watchSegments(episodeId, duration, downloaded)
         exo.setWakeMode(BatteryPolicy.wakeMode(downloaded))
         exo.prepare()
         exo.playWhenReady = autoplay
@@ -273,6 +283,9 @@ class PlaybackEngine(
         sleep.cancel()
         otherDeviceJob?.cancel()
         pendingRetry?.cancel()
+        segmentJob?.cancel()
+        segmentJob = null
+        skipper.clear()
         radioSession = null
         autoplayDisabled = false
         autoplayArmedFor = null
@@ -300,6 +313,28 @@ class PlaybackEngine(
                     hub.setOtherDevice(OtherDevicePrompt(id, row.positionMs))
                 }
             }
+        }
+    }
+
+    // --- skip segments ---------------------------------------------------------------------------------------
+
+    /**
+     * Skipping for an episode: what is stored is used at once (so a download skips offline), a refresh runs when there is a
+     * network, and the stored copy is watched so a flag or a changed skip mode takes effect while playing. The ranges are
+     * only used for the file they were computed on ([CachedSegments.usable]).
+     */
+    private fun watchSegments(episodeId: String, durationMs: Long, downloaded: Boolean) {
+        val source = segments ?: return
+        segmentJob?.cancel()
+        skipper.load(episodeId, durationMs)
+        segmentJob = scope.launch {
+            launch {
+                source.observe(episodeId).collect { cached ->
+                    skipper.setSegments(episodeId, cached?.usable(downloaded, if (downloaded) null else resolver.episodeFileId(episodeId)).orEmpty(), cached?.durationMs)
+                }
+            }
+            launch { runCatching { source.refresh(episodeId) } }
+            launch { source.modeChanges().collect { runCatching { source.refresh(episodeId) } } }
         }
     }
 
@@ -369,6 +404,7 @@ class PlaybackEngine(
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
             progress.onSeek()
             sleep.onPositionChanged()
+            skipper.onSeek(newPosition.positionMs)
         }
     }
 

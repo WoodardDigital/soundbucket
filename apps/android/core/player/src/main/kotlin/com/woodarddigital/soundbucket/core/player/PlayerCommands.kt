@@ -19,8 +19,12 @@ object PlayerCommands {
     val STOP_AUTOPLAY = SessionCommand(PREFIX + "STOP_AUTOPLAY", Bundle.EMPTY)
     val RESTORE_LAST = SessionCommand(PREFIX + "RESTORE_LAST", Bundle.EMPTY)
 
+    /** The Skip button (screen, notification, Android Auto) and the Undo after an automatic skip. */
+    val SKIP_SEGMENT = SessionCommand(PREFIX + "SKIP_SEGMENT", Bundle.EMPTY)
+    val UNDO_SKIP = SessionCommand(PREFIX + "UNDO_SKIP", Bundle.EMPTY)
+
     val all: SessionCommands = SessionCommands.Builder()
-        .add(PLAY_BOOK).add(PLAY_EPISODE).add(SET_SPEED).add(SET_SLEEP).add(START_RADIO).add(STOP_AUTOPLAY).add(RESTORE_LAST)
+        .add(PLAY_BOOK).add(PLAY_EPISODE).add(SET_SPEED).add(SET_SLEEP).add(START_RADIO).add(STOP_AUTOPLAY).add(RESTORE_LAST).add(SKIP_SEGMENT).add(UNDO_SKIP)
         .build()
 
     private const val ID = "id"

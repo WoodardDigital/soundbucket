@@ -39,7 +39,11 @@ import com.woodarddigital.soundbucket.core.designsystem.SbMenuItem
 import com.woodarddigital.soundbucket.core.designsystem.SbMenuSheet
 import com.woodarddigital.soundbucket.core.designsystem.SbTheme
 import com.woodarddigital.soundbucket.core.designsystem.formatClock
+import com.woodarddigital.soundbucket.core.data.Online
 import com.woodarddigital.soundbucket.core.model.Bookmark
+import com.woodarddigital.soundbucket.core.model.SegmentCategories
+import com.woodarddigital.soundbucket.core.model.SegmentReportReasons
+import com.woodarddigital.soundbucket.core.player.SkipUiState
 import com.woodarddigital.soundbucket.core.model.RadioSeed
 import com.woodarddigital.soundbucket.core.player.PlayKind
 import com.woodarddigital.soundbucket.core.player.PlayerClient
@@ -55,7 +59,7 @@ fun PlayerDock(client: PlayerClient, expanded: Boolean, onOpen: () -> Unit, skip
     MiniPlayer(state, position, client, onOpen, modifier, skipForwardSeconds = (skip.second / 1000).toInt())
 }
 
-private enum class Sheet { None, Speed, Sleep, Chapters, Bookmarks, Queue, More, AddToPlaylist, AddQueueToPlaylist }
+private enum class Sheet { None, Speed, Sleep, Chapters, Bookmarks, Queue, More, AddToPlaylist, AddQueueToPlaylist, SkipMenu }
 
 /**
  * The full player: slides up over the screen content (the tab bar stays visible), closes with Back or any tab. It shows the book, episode or music layout for what is
@@ -72,6 +76,7 @@ fun BoxScope.PlayerOverlay(
     val client = vm.client
     val state by client.state.collectAsStateWithLifecycle()
     val skip by vm.skip.collectAsStateWithLifecycle()
+    val skipUi by client.skip.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf(Sheet.None) }
@@ -87,6 +92,13 @@ fun BoxScope.PlayerOverlay(
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(text, duration = SnackbarDuration.Short)
         }
+    }
+    // "Skipped sponsor. Undo" for as long as the engine offers it (five seconds); the engine clears it, which closes the snackbar.
+    LaunchedEffect(skipUi.undo?.segmentId) {
+        val u = skipUi.undo ?: return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        val r = snackbar.showSnackbar("Skipped ${SegmentCategories.noun(u.category)}", actionLabel = "Undo", duration = SnackbarDuration.Indefinite)
+        if (r == SnackbarResult.ActionPerformed) client.undoSkip()
     }
     val other by client.otherDevice.collectAsState()
     LaunchedEffect(other) {
@@ -118,12 +130,13 @@ fun BoxScope.PlayerOverlay(
                 },
                 onBookmarks = { sheet = Sheet.Bookmarks },
                 onChapters = { sheet = Sheet.Chapters },
+                onSkipMenu = { sheet = Sheet.SkipMenu },
             )
             val backSeconds = (skip.first / 1000).toInt()
             val forwardSeconds = (skip.second / 1000).toInt()
             when (state.kind) {
                 PlayKind.Book -> BookPlayerContent(state, position, client, onCollapse, extrasSpoken, skipBackSeconds = backSeconds, skipForwardSeconds = forwardSeconds)
-                PlayKind.Episode -> EpisodePlayerContent(state, position, client, onCollapse, extrasSpoken, skipBackSeconds = backSeconds, skipForwardSeconds = forwardSeconds)
+                PlayKind.Episode -> EpisodePlayerContent(state, position, client, onCollapse, extrasSpoken, skipBackSeconds = backSeconds, skipForwardSeconds = forwardSeconds, skip = skipUi)
                 PlayKind.Track -> MusicPlayerContent(
                     state, position, client, onCollapse,
                     MusicExtras(
@@ -139,7 +152,7 @@ fun BoxScope.PlayerOverlay(
     }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (expanded) 16.dp else 72.dp))
 
-    if (expanded) PlayerSheets(vm, state, sheet, { sheet = Sheet.None }, onAlbum, onArtist, onCollapse, { editing = it }, snackbar, { sheet = it })
+    if (expanded) PlayerSheets(vm, state, skipUi, sheet, { sheet = Sheet.None }, onAlbum, onArtist, onCollapse, { editing = it }, snackbar, { sheet = it })
     editing?.let { b ->
         BookmarkNoteDialog(b.note, onSave = { vm.editBookmark(b, it); editing = null }, onDismiss = { editing = null })
     }
@@ -149,6 +162,7 @@ fun BoxScope.PlayerOverlay(
 private fun PlayerSheets(
     vm: PlayerViewModel,
     state: PlayerState,
+    skipUi: SkipUiState,
     sheet: Sheet,
     onClose: () -> Unit,
     onAlbum: (String) -> Unit,
@@ -217,6 +231,23 @@ private fun PlayerSheets(
             AddTarget.Tracks(state.queue.map { it.trackId }, "${songCount(state.queue.size)} from the queue"), onClose,
         )
         Sheet.More -> MoreMenu(state, client, onClose, onAlbum, onArtist, onCollapse, onNext)
+        Sheet.SkipMenu -> {
+            val active = skipUi.active
+            if (active == null) onClose() else MenuSheet(skipMenuEntries { kind, reason ->
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    when (val r = vm.flagSegment(active.episodeId, active.segmentId, kind, reason)) {
+                        is Online.Ok -> {
+                            val text = if (kind == "off") "Turned off this segment" else "Thanks, reported"
+                            val res = snackbar.showSnackbar(text, actionLabel = if (kind == "off") "Undo" else null, duration = SnackbarDuration.Short)
+                            if (res == SnackbarResult.ActionPerformed) vm.unflagSegment(active.episodeId, active.segmentId)
+                        }
+                        Online.Offline -> snackbar.showSnackbar("You're offline. Try again when you're connected.", duration = SnackbarDuration.Short)
+                        is Online.Failed -> snackbar.showSnackbar("Couldn't send that. Try again.", duration = SnackbarDuration.Short)
+                    }
+                }
+            }, onClose)
+        }
     }
 }
 
@@ -284,4 +315,15 @@ private fun MoreMenu(
         )
     }
     MenuSheet(entries, onClose)
+}
+
+/**
+ * The flag menu for the segment the Skip button shows (spec 7.1 rule 8): turn it off for this member, or report it. A report
+ * also hides it for the reporter; enough reports hide it for everyone.
+ */
+internal fun skipMenuEntries(onFlag: (kind: String, reason: String?) -> Unit): List<MenuEntry> = buildList {
+    add(MenuEntry("Turn off this segment", SbIcon.EyeOff, tag = "skip_off") { onFlag("off", null) })
+    SegmentReportReasons.all.forEach { (wire, label) ->
+        add(MenuEntry("Report: $label", SbIcon.Alert, tag = "skip_report_$wire") { onFlag("report", wire) })
+    }
 }

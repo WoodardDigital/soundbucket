@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.woodarddigital.soundbucket.common.KitChoiceRow
 import com.woodarddigital.soundbucket.core.data.Online
 import com.woodarddigital.soundbucket.core.designsystem.SbCover
 import com.woodarddigital.soundbucket.core.designsystem.SbPrimaryButton
@@ -48,6 +49,7 @@ import com.woodarddigital.soundbucket.core.model.DiscoverResult
 import com.woodarddigital.soundbucket.core.model.MeLibrary
 import com.woodarddigital.soundbucket.core.model.PodcastCapabilities
 import com.woodarddigital.soundbucket.core.model.PodcastDetail
+import com.woodarddigital.soundbucket.core.model.YoutubeResolved
 import com.woodarddigital.soundbucket.core.network.CoverSize
 import com.woodarddigital.soundbucket.music.LocalLibraryUi
 import kotlinx.coroutines.delay
@@ -62,6 +64,11 @@ object PodcastSheetTags {
     const val RemoveConfirm = "remove_confirm"
     const val DeleteCopies = "remove_delete_copies"
     const val OpenExisting = "add_open_existing"
+    const val SourceChoice = "add_source"
+    const val YoutubeInput = "add_youtube_input"
+    const val YoutubeLookup = "add_youtube_lookup"
+    const val YoutubeSubmit = "add_youtube_submit"
+    const val YoutubeShorts = "add_youtube_shorts"
     fun result(feedUrl: String) = "discover_$feedUrl"
 }
 
@@ -188,6 +195,14 @@ fun AddPodcastContent(
     var existing by remember { mutableStateOf<String?>(null) }
     val library = libraries.firstOrNull { it.id == libraryId } ?: libraries.firstOrNull()
     val offline by ui.offline.collectAsState()
+    // "YouTube channel or playlist" is offered only while the server says YouTube is on (and the sheet itself is only
+    // reachable by people who may add podcasts).
+    var youtubeOn by remember { mutableStateOf(false) }
+    var source by remember { mutableStateOf(AddSource.Rss) }
+    LaunchedEffect(offline) {
+        if (!offline) (runCatching { ui.online.youtubeEnabled() }.getOrNull() as? Online.Ok)?.let { youtubeOn = it.value }
+        if (!youtubeOn) source = AddSource.Rss
+    }
 
     // Typed search: 400 ms after the last key, at least 2 characters, no artwork is ever fetched for a result.
     LaunchedEffect(query) {
@@ -228,6 +243,17 @@ fun AddPodcastContent(
         if (libraries.size > 1) {
             Text("Library", color = c.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             com.woodarddigital.soundbucket.music.MusicSelect("Library", libraries.map { it.id to it.name }, library?.id.orEmpty(), { libraryId = it })
+        }
+        if (youtubeOn) {
+            KitChoiceRow(
+                "Source", AddSource.entries.map { it.name to it.label }, source.name,
+                { v -> AddSource.entries.firstOrNull { it.name == v }?.let { source = it; error = null; existing = null } },
+                tag = PodcastSheetTags.SourceChoice,
+            )
+        }
+        if (source == AddSource.Youtube && youtubeOn) {
+            YoutubeAddSection(library, storageFor, offline, onAdded, onOpenExisting)
+            return@Column
         }
         SbTextField(
             "RSS feed URL", url, { url = it; picked = null; error = null }, Modifier.testTag(PodcastSheetTags.FeedUrl),
@@ -270,6 +296,124 @@ fun AddPodcastContent(
         StorageControls(draft, { draft = it }, storageFor.allowed, storageFor.blocked, storageFor)
         SbPrimaryButton(if (busy) "Adding…" else "Add podcast", ::submit, Modifier.testTag(PodcastSheetTags.Submit), enabled = valid && !offline, loading = busy)
         if (offline) Text("You're offline", color = c.muted, fontSize = 12.sp)
+    }
+}
+
+/** Where an added podcast comes from. */
+enum class AddSource(val label: String) {
+    Rss("RSS feed"),
+    Youtube("YouTube channel or playlist"),
+}
+
+/**
+ * The YouTube half of the add sheet (spec 9.2 and 9.9): paste a channel or playlist link or an @handle, let the server
+ * look it up (nothing is downloaded yet), then pick the options and add. The app never parses the link itself, and all the
+ * calls go through [LibraryOnline].
+ */
+@Composable
+private fun YoutubeAddSection(
+    library: MeLibrary?,
+    storage: PodcastStorage,
+    offline: Boolean,
+    onAdded: (String) -> Unit,
+    onOpenExisting: (String) -> Unit,
+) {
+    val c = SbTheme.colors
+    val ui = LocalLibraryUi.current
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<YoutubeResolved?>(null) }
+    var draft by remember { mutableStateOf(YoutubeDraft()) }
+    var looking by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var existing by remember { mutableStateOf<String?>(null) }
+    val failure = "Couldn't find a channel or playlist there. Check the link and try again."
+
+    fun lookup() {
+        if (looking || input.isBlank()) return
+        looking = true; error = null; existing = null; found = null
+        scope.launch {
+            val r = ui.online.resolveYoutube(input)
+            looking = false
+            when (r) {
+                is Online.Ok -> found = r.value
+                else -> error = podcastFailureText(r, failure)
+            }
+        }
+    }
+
+    fun submit() {
+        val lib = library ?: return
+        val source = found ?: return
+        if (busy || !draft.valid) return
+        busy = true; error = null; existing = null
+        scope.launch {
+            val r = ui.online.createYoutubePodcast(draft.toCreate(lib.id, source))
+            busy = false
+            when (r) {
+                is Online.Ok -> onAdded(r.value.id)
+                is Online.Failed -> { error = podcastFailureText(r); if (r.code == "already_subscribed") existing = r.podcastId }
+                Online.Offline -> error = podcastFailureText(r)
+            }
+        }
+    }
+
+    SbTextField(
+        "Channel or playlist", input, { input = it.take(300); found = null; error = null }, Modifier.testTag(PodcastSheetTags.YoutubeInput),
+        placeholder = "youtube.com/@name, a playlist link or @name", keyboardType = KeyboardType.Uri,
+        imeAction = androidx.compose.ui.text.input.ImeAction.Go, onImeAction = ::lookup,
+    )
+    error?.let {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(it, color = c.dangerText, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
+            existing?.let { id -> Text("Open it", color = c.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(role = Role.Button) { onOpenExisting(id) }.padding(8.dp).testTag(PodcastSheetTags.OpenExisting)) }
+        }
+    }
+    val source = found
+    if (source == null) {
+        SbPrimaryButton(if (looking) "Looking…" else "Look up", ::lookup, Modifier.testTag(PodcastSheetTags.YoutubeLookup), enabled = input.isNotBlank() && !offline, loading = looking)
+        if (offline) Text("You're offline", color = c.muted, fontSize = 12.sp)
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, c.border, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(source.displayName.ifBlank { source.id }, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text(if (source.kind == "playlist") "YouTube playlist" else "YouTube channel", color = c.muted, fontSize = 12.sp)
+    }
+    YoutubeOptionRow("Audio only", "Off keeps the video too (larger files).", draft.audioOnly, null) { draft = draft.copy(audioOnly = it) }
+    YoutubeOptionRow("Skip Shorts", "Leave out videos of a minute or less.", draft.skipShorts, PodcastSheetTags.YoutubeShorts) { draft = draft.copy(skipShorts = it) }
+    SbTextField(
+        "Longest episode (minutes)", draft.maxMinutes, { draft = draft.copy(maxMinutes = it.filter(Char::isDigit).take(4)) },
+        keyboardType = KeyboardType.Number, placeholder = "No limit",
+    )
+    SbTextField(
+        "Add the latest N videos now", draft.backfill, { draft = draft.copy(backfill = it.filter(Char::isDigit).take(2)) },
+        keyboardType = KeyboardType.Number, supporting = "From 0 to 50.",
+    )
+    if (!storage.allowed) Text(storage.blocked ?: READ_ONLY_TEXT, color = c.dangerText, fontSize = 13.sp)
+    else Text("YouTube videos are kept on ${if (storage.where == PodcastStorageWhere.Drive) "your Google Drive" else "the server"} so they play and skip reliably.", color = c.muted, fontSize = 12.sp)
+    SbPrimaryButton(
+        if (busy) "Adding…" else "Add podcast", ::submit, Modifier.testTag(PodcastSheetTags.YoutubeSubmit),
+        enabled = draft.valid && library != null && storage.allowed && !offline, loading = busy,
+    )
+    if (offline) Text("You're offline", color = c.muted, fontSize = 12.sp)
+}
+
+@Composable
+private fun YoutubeOptionRow(title: String, note: String, checked: Boolean, tag: String?, onChange: (Boolean) -> Unit) {
+    val c = SbTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { onChange(!checked) }.then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.material3.Checkbox(checked, { onChange(it) })
+        Column {
+            Text(title, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(note, color = c.muted, fontSize = 12.sp)
+        }
     }
 }
 

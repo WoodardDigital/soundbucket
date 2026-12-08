@@ -51,6 +51,8 @@ import com.woodarddigital.soundbucket.core.designsystem.formatPercent
 import com.woodarddigital.soundbucket.core.network.CoverSize
 import com.woodarddigital.soundbucket.core.player.PlayerClient
 import com.woodarddigital.soundbucket.core.player.PlayerState
+import com.woodarddigital.soundbucket.core.player.SkipUiState
+import com.woodarddigital.soundbucket.core.model.SegmentCategories
 import com.woodarddigital.soundbucket.core.player.RepeatChoice
 import com.woodarddigital.soundbucket.core.player.SleepMode
 
@@ -122,7 +124,36 @@ class SpokenExtras(
     val onBookmark: () -> Unit = {},
     val onBookmarks: () -> Unit = {},
     val onChapters: () -> Unit = {},
+    /** Opens the flag menu for the segment the Skip button is showing. */
+    val onSkipMenu: () -> Unit = {},
 )
+
+/**
+ * "Skip sponsor" while the position is inside a skip segment (YOUTUBE-ADSKIP-SPEC 7.1), with a menu to turn the segment
+ * off or report it. Not drawn when nothing is active.
+ */
+@Composable
+fun SkipSegmentRow(skip: SkipUiState, onSkip: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
+    val active = skip.active ?: return
+    val c = SbTheme.colors
+    val label = SegmentCategories.skipLabel(active.category)
+    Row(modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .background(c.accent, RoundedCornerShape(50))
+                .clickable(role = Role.Button, onClick = onSkip)
+                .padding(horizontal = 22.dp)
+                .testTag(PlayerTags.SkipSegment),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SbIconView(SbIcon.SkipNext, c.onAccent, size = 18.dp)
+            Text(label, color = c.onAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        PlayerIconButton(SbIcon.More, "Skip segment options", onMenu, size = 48.dp, tint = c.muted, modifier = Modifier.testTag(PlayerTags.SkipMenu))
+    }
+}
 
 /**
  * The book player: a chapter-scoped scrubber (the whole book when it has no chapters), "Book: N% . time left",
@@ -197,6 +228,7 @@ fun EpisodePlayerContent(
     modifier: Modifier = Modifier,
     skipBackSeconds: Int = 15,
     skipForwardSeconds: Int = 30,
+    skip: SkipUiState = SkipUiState(),
 ) {
     val c = SbTheme.colors
     PlayerBackdrop(state.title, modifier.testTag(PlayerTags.Full)) {
@@ -214,6 +246,7 @@ fun EpisodePlayerContent(
                 color = c.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
+        SkipSegmentRow(skip, client::skipSegment, extras.onSkipMenu)
         Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             SkipButton(false, skipBackSeconds, "Back $skipBackSeconds seconds", client::skipBack)
             PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause))

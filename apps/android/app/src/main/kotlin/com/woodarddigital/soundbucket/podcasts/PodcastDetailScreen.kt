@@ -339,6 +339,7 @@ private fun Info(show: PodcastDetail, now: Long, onRetry: () -> Unit, onChangeMo
         if (show.canManage) ManagerInfo(show, now, onRetry)
         val libs by remember(ui) { ui.podcastLibraries }.collectAsState(emptyList())
         EpisodesModeCard(show.storageMode, podcastStorageFor(libs.firstOrNull { it.id == show.libraryId }, null), Modifier.padding(top = 18.dp), onChange = if (PodcastGating.canManage(show)) onChangeMode else null)
+        ShowSkipSection(show.id, Modifier.padding(top = 18.dp))
     }
 }
 

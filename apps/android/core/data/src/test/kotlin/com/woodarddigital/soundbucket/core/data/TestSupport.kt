@@ -11,7 +11,9 @@ import com.woodarddigital.soundbucket.core.network.PodcastsApi
 import com.woodarddigital.soundbucket.core.network.ProgressApi
 import com.woodarddigital.soundbucket.core.network.RequestsApi
 import com.woodarddigital.soundbucket.core.network.ServerClock
+import com.woodarddigital.soundbucket.core.network.SkipApi
 import com.woodarddigital.soundbucket.core.network.SoundBucketApi
+import com.woodarddigital.soundbucket.core.network.YoutubeApi
 import com.woodarddigital.soundbucket.core.network.SoundBucketJson
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.MediaType.Companion.toMediaType
@@ -77,6 +79,8 @@ abstract class DataTestBase {
     protected val musicApi: MusicApi by lazy { retrofit.create(MusicApi::class.java) }
     protected val podcastsApi: PodcastsApi by lazy { retrofit.create(PodcastsApi::class.java) }
     protected val requestsApi: RequestsApi by lazy { retrofit.create(RequestsApi::class.java) }
+    protected val skipApi: SkipApi by lazy { retrofit.create(SkipApi::class.java) }
+    protected val youtubeApi: YoutubeApi by lazy { retrofit.create(YoutubeApi::class.java) }
     protected val authApi: SoundBucketApi by lazy { retrofit.create(SoundBucketApi::class.java) }
 
     @Before

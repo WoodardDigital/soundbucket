@@ -80,4 +80,12 @@ object NetworkModule {
     @Provides
     @Singleton
     fun playbackApi(client: OkHttpClient, json: Json): PlaybackApi = buildPlaybackApi(client, json)
+
+    @Provides
+    @Singleton
+    fun skipApi(client: OkHttpClient, json: Json): SkipApi = buildSkipApi(client, json)
+
+    @Provides
+    @Singleton
+    fun youtubeApi(client: OkHttpClient, json: Json): YoutubeApi = buildYoutubeApi(client, json)
 }

@@ -31,6 +31,7 @@ abstract class DownloadBindsModule {
     @Binds abstract fun scheduler(impl: WorkDownloadScheduler): DownloadScheduler
     @Binds abstract fun sources(impl: RoomDownloadSources): DownloadSources
     @Binds abstract fun covers(impl: CoilCoverPrefetcher): CoverPrefetcher
+    @Binds abstract fun segments(impl: RepositorySegmentPrefetcher): SegmentPrefetcher
     @Binds abstract fun refresher(impl: RepositorySourceRefresher): SourceRefresher
     @Binds @IntoSet abstract fun wiper(impl: DownloadWiper): LocalWiper
 }

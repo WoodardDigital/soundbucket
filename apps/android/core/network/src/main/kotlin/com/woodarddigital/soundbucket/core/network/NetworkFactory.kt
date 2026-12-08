@@ -72,3 +72,9 @@ fun OkHttpClient.forPlayback(): OkHttpClient = newBuilder()
     .apply { interceptors().removeAll { it is ErrorMappingInterceptor || it is ClockInterceptor } }
     .cache(null)
     .build()
+
+fun buildSkipApi(client: OkHttpClient, json: Json = SoundBucketJson): SkipApi =
+    retrofit(client, json).create(SkipApi::class.java)
+
+fun buildYoutubeApi(client: OkHttpClient, json: Json = SoundBucketJson): YoutubeApi =
+    retrofit(client, json).create(YoutubeApi::class.java)

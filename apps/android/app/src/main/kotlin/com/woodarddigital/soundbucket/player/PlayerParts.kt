@@ -54,6 +54,8 @@ object PlayerTags {
     const val Full = "player_full"
     const val PlayPause = "player_play_pause"
     const val Scrubber = "player_scrubber"
+    const val SkipSegment = "player_skip_segment"
+    const val SkipMenu = "player_skip_menu"
 }
 
 /**

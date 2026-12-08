@@ -70,6 +70,7 @@ class DownloadEngine @Inject constructor(
     private val time: TimeProvider,
     private val sleeper: Sleeper,
     private val covers: CoverPrefetcher = CoverPrefetcher.None,
+    private val segments: SegmentPrefetcher = SegmentPrefetcher.None,
 ) {
     /** [attempt] is WorkManager's run count (0 on the first run). */
     suspend fun runFile(fileKey: String, attempt: Int): RunResult {
@@ -138,6 +139,7 @@ class DownloadEngine @Inject constructor(
                     val completed = landed.isNotEmpty()
                     // Covers of what just landed go into the image cache, so lists, the player and Android Auto show art offline.
                     for (id in landed) prefetchCovers(id)
+                    for (id in landed) prefetchSegments(id)
                     // Progress made while offline goes up as soon as a group lands; the sync is a unique, constrained job.
                     if (completed) sync.request()
                     return RunResult.Success
@@ -157,6 +159,17 @@ class DownloadEngine @Inject constructor(
                 FetchOutcome.Gone -> return fail(file, groups, "gone", gone = true)
                 is FetchOutcome.Failed -> return fail(file, groups, outcome.code)
             }
+        }
+    }
+
+    /** An episode that landed keeps its skip segments, so it skips offline. A failure (no network) never fails the download. */
+    private suspend fun prefetchSegments(groupId: String) {
+        try {
+            val g = dao.get(groupId) ?: return
+            if (g.kind == DownloadKind.EPISODE) segments.prefetch(g.targetId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 

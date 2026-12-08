@@ -17,7 +17,11 @@ import com.woodarddigital.soundbucket.core.data.MusicRepository
 import com.woodarddigital.soundbucket.core.data.WriteResult
 import com.woodarddigital.soundbucket.core.model.MeLibrary
 import com.woodarddigital.soundbucket.core.model.PlaylistSummary
+import com.woodarddigital.soundbucket.podcasts.NoSkipUi
+import com.woodarddigital.soundbucket.podcasts.RepositorySkipUi
+import com.woodarddigital.soundbucket.podcasts.SkipUi
 import com.woodarddigital.soundbucket.shell.NetworkMonitor
+import com.woodarddigital.soundbucket.core.data.SkipRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,6 +61,9 @@ interface LibraryUi {
     /** True while the phone has no network (radio and the live preview need one). */
     val offline: StateFlow<Boolean>
     val online: LibraryOnline
+
+    /** The member's skip modes (settings, a show's Skipping card). Previews and tests keep the default, which shows nothing. */
+    val skip: SkipUi get() = NoSkipUi
 
     /** Playlists that already hold [trackId]. */
     fun playlistsContaining(trackId: String): Flow<Set<String>>
@@ -107,7 +114,9 @@ class AppLibraryUi @Inject constructor(
     private val music: MusicRepository,
     private val me: MeRepository,
     network: NetworkMonitor,
+    skipRepository: SkipRepository,
 ) : LibraryUi {
+    override val skip: SkipUi = RepositorySkipUi(skipRepository)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
 

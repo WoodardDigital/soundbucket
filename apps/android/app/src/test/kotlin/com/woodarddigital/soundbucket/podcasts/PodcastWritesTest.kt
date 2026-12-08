@@ -191,6 +191,73 @@ class PodcastWritesUiTest : ScreenshotTest() {
         assertEquals("p9", opened)
     }
 
+    @Test fun theYoutubeOptionIsHiddenWhileTheServerHasYoutubeOff() {
+        show(FakeLibraryUi(podcastLibraries = listOf(libP))) { AddPodcastContent(allowPreserve, {}, {}) }
+        screenshots.flush(3)
+        screenshots.compose.onNodeWithTag(PodcastSheetTags.SourceChoice).assertDoesNotExist()
+    }
+
+    @Test fun theYoutubeOptionIsOfferedWhileTheServerSaysYoutubeIsOn() {
+        val ui = FakeLibraryUi(podcastLibraries = listOf(libP))
+        ui.onlineFake.youtubeEnabled = Online.Ok(true)
+        show(ui) { AddPodcastContent(allowPreserve, {}, {}) }
+        screenshots.flush(3)
+        screenshots.compose.onNodeWithTag(PodcastSheetTags.SourceChoice).assertIsDisplayed()
+        screenshots.compose.onNodeWithText("YouTube channel or playlist").assertIsDisplayed()
+    }
+
+    @Test fun addingAYoutubeChannelLooksItUpThenSendsTheOptionsWithShortsSkippedByDefault() {
+        val ui = FakeLibraryUi(podcastLibraries = listOf(libP))
+        ui.onlineFake.youtubeEnabled = Online.Ok(true)
+        ui.onlineFake.resolved = Online.Ok(com.woodarddigital.soundbucket.core.model.YoutubeResolved("channel", "UC_EXAMPLE1", "Example Channel"))
+        ui.onlineFake.createYoutube = { Online.Ok(com.woodarddigital.soundbucket.core.model.YoutubeCreated("yt1")) }
+        var added: String? = null
+        show(ui) { AddPodcastContent(allowPreserve, onAdded = { added = it }, onOpenExisting = {}) }
+        val c = screenshots.compose
+        screenshots.flush(3)
+        screenshots.tapText("YouTube channel or playlist")
+        c.onNodeWithTag(PodcastSheetTags.YoutubeLookup).assertIsNotEnabled()
+        screenshots.typeInto(PodcastSheetTags.YoutubeInput, "https://www.youtube.com/channel/UC_EXAMPLE1")
+        screenshots.tap(PodcastSheetTags.YoutubeLookup, frames = 3)
+        assertEquals(listOf("youtube_resolve:https://www.youtube.com/channel/UC_EXAMPLE1"), ui.onlineFake.calls)
+        c.onNodeWithText("Example Channel").assertIsDisplayed()
+        screenshots.tap(PodcastSheetTags.YoutubeSubmit, frames = 3)
+        assertEquals("yt1", added)
+        val req = ui.onlineFake.createdYoutube!!
+        assertEquals("lib-p", req.libraryId)
+        assertEquals("youtube", req.source.type)
+        assertEquals("channel", req.source.kind)
+        assertEquals("UC_EXAMPLE1", req.source.id)
+        assertTrue("Skip Shorts is on by default", req.source.options.skipShorts)
+        assertTrue(req.source.options.audioOnly)
+        assertEquals(10, req.source.options.backfill)
+        assertEquals("preserve", req.storageMode)
+    }
+
+    @Test fun youtubeFailuresExplainThemselvesAndAnExistingShowLinks() {
+        val ui = FakeLibraryUi(podcastLibraries = listOf(libP))
+        ui.onlineFake.youtubeEnabled = Online.Ok(true)
+        ui.onlineFake.resolved = Online.Failed(422, "youtube_video_not_supported", "x")
+        show(ui) { AddPodcastContent(allowPreserve, {}, {}) }
+        val c = screenshots.compose
+        screenshots.flush(3)
+        screenshots.tapText("YouTube channel or playlist")
+        screenshots.typeInto(PodcastSheetTags.YoutubeInput, "https://youtu.be/abc")
+        screenshots.tap(PodcastSheetTags.YoutubeLookup, frames = 3)
+        c.onNodeWithText("That is a single video. Paste a channel or playlist link instead.").assertIsDisplayed()
+    }
+
+    @Test fun youtubeOptionsAreValidatedAndMapped() {
+        val d = YoutubeDraft(maxMinutes = "90", backfill = "50", skipShorts = false, audioOnly = false)
+        assertTrue(d.valid)
+        val o = d.options()
+        assertEquals(90, o.maxMinutes); assertEquals(50, o.backfill); assertFalse(o.skipShorts); assertFalse(o.audioOnly)
+        assertFalse(YoutubeDraft(backfill = "51").valid)
+        assertFalse(YoutubeDraft(maxMinutes = "0").valid)
+        assertNull(YoutubeDraft().options().maxMinutes)
+        assertTrue(YoutubeDraft().options().skipShorts)
+    }
+
     @Test fun aBadFeedAndAnOfflineAddExplainThemselves() {
         val ui = FakeLibraryUi(podcastLibraries = listOf(libP))
         ui.onlineFake.create = { Online.Failed(422, "not_a_feed", "x") }

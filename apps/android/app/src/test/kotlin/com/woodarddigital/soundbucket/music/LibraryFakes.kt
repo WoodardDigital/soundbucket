@@ -12,6 +12,9 @@ import com.woodarddigital.soundbucket.core.model.MeLibrary
 import com.woodarddigital.soundbucket.core.model.PlaylistDetail
 import com.woodarddigital.soundbucket.core.model.PlaylistSummary
 import com.woodarddigital.soundbucket.core.model.PodcastCreateRequest
+import com.woodarddigital.soundbucket.core.model.YoutubePodcastCreateRequest
+import com.woodarddigital.soundbucket.core.model.YoutubeCreated
+import com.woodarddigital.soundbucket.core.model.YoutubeResolved
 import com.woodarddigital.soundbucket.core.model.PodcastDetail
 import com.woodarddigital.soundbucket.core.model.PodcastPatchRequest
 import com.woodarddigital.soundbucket.core.model.SmartPreviewResponse
@@ -66,6 +69,10 @@ class FakeOnline : LibraryOnline {
     var refresh: Online<Unit> = Online.Ok(Unit)
     var clear: Online<Int> = Online.Ok(2)
     var created: PodcastCreateRequest? = null
+    var youtubeEnabled: Online<Boolean> = Online.Ok(false)
+    var resolved: Online<YoutubeResolved> = Online.Failed(404, "not_found", "x")
+    var createYoutube: (YoutubePodcastCreateRequest) -> Online<YoutubeCreated> = { Online.Failed(500, "internal_error", "x") }
+    var createdYoutube: YoutubePodcastCreateRequest? = null
     var patched: PodcastPatchRequest? = null
 
     override suspend fun previewSmart(rules: SmartRules): Online<SmartPreviewResponse> { calls += "preview:${rules.rules.size}"; return preview }
@@ -78,6 +85,9 @@ class FakeOnline : LibraryOnline {
     override suspend fun deletePodcast(id: String, deletePreserved: Boolean): Online<Unit> { calls += "delete:$id:$deletePreserved"; return delete }
     override suspend fun refreshPodcast(id: String): Online<Unit> { calls += "refresh:$id"; return refresh }
     override suspend fun clearPreserved(id: String, includePinned: Boolean): Online<Int> { calls += "clear:$id:$includePinned"; return clear }
+    override suspend fun youtubeEnabled(): Online<Boolean> { return youtubeEnabled }
+    override suspend fun resolveYoutube(input: String): Online<YoutubeResolved> { calls += "youtube_resolve:$input"; return resolved }
+    override suspend fun createYoutubePodcast(request: YoutubePodcastCreateRequest): Online<YoutubeCreated> { createdYoutube = request; calls += "youtube_create:${request.source.id}"; return createYoutube(request) }
 }
 
 /** A [LibraryUi] over in-memory state: liked ids, playlists and libraries a test sets, writes that run at once. */

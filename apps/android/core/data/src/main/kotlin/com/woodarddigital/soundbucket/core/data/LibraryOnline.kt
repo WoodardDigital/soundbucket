@@ -13,9 +13,14 @@ import com.woodarddigital.soundbucket.core.model.PodcastPatchRequest
 import com.woodarddigital.soundbucket.core.model.SmartPreviewRequest
 import com.woodarddigital.soundbucket.core.model.SmartPreviewResponse
 import com.woodarddigital.soundbucket.core.model.SmartRules
+import com.woodarddigital.soundbucket.core.model.YoutubeCreated
+import com.woodarddigital.soundbucket.core.model.YoutubePodcastCreateRequest
+import com.woodarddigital.soundbucket.core.model.YoutubeResolveRequest
+import com.woodarddigital.soundbucket.core.model.YoutubeResolved
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.MusicApi
 import com.woodarddigital.soundbucket.core.network.PodcastsApi
+import com.woodarddigital.soundbucket.core.network.YoutubeApi
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -72,12 +77,22 @@ interface LibraryOnline {
 
     /** Marks the stored copies expired; returns how many. */
     suspend fun clearPreserved(id: String, includePinned: Boolean): Online<Int>
+
+    /** `GET /api/youtube/config`: whether the server has YouTube sources on (so the add flow shows the option). */
+    suspend fun youtubeEnabled(): Online<Boolean>
+
+    /** Parses a channel or playlist link or `@handle` on the server. Nothing is downloaded. */
+    suspend fun resolveYoutube(input: String): Online<YoutubeResolved>
+
+    /** `POST /api/podcasts` with a YouTube `source`. 409 `youtube_disabled`, `youtube_channel_limit`, `already_subscribed`. */
+    suspend fun createYoutubePodcast(request: YoutubePodcastCreateRequest): Online<YoutubeCreated>
 }
 
 @Singleton
 class NetworkLibraryOnline @Inject internal constructor(
     private val music: MusicApi,
     private val podcastsApi: PodcastsApi,
+    private val youtubeApi: YoutubeApi,
     private val playlists: PlaylistDao,
     private val albums: AlbumDao,
     private val podcasts: PodcastDao,
@@ -136,4 +151,14 @@ class NetworkLibraryOnline @Inject internal constructor(
 
     override suspend fun clearPreserved(id: String, includePinned: Boolean) =
         podcastCall { podcastsApi.clearPreserved(id, ClearPreservedRequest(includePinned)).expired }
+
+    override suspend fun youtubeEnabled() = podcastCall { youtubeApi.config().enabled }
+
+    override suspend fun resolveYoutube(input: String) = podcastCall { youtubeApi.resolve(YoutubeResolveRequest(input.trim())) }
+
+    override suspend fun createYoutubePodcast(request: YoutubePodcastCreateRequest) = podcastCall {
+        val d = youtubeApi.createShow(request)
+        me.setPodcastsDisabled(false)
+        d
+    }
 }

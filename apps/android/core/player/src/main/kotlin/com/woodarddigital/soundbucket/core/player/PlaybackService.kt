@@ -68,6 +68,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var autoTree: AutoBrowseTree
     @Inject lateinit var widgetSinks: WidgetSinks
     @Inject lateinit var tokens: TokenStore
+    @Inject lateinit var segmentSource: SegmentSource
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -104,10 +105,13 @@ class PlaybackService : MediaLibraryService() {
             reporter = reporter,
             hub = hub,
             onIdleTimeout = { stopSelf() },
-            onKindChanged = { kind -> session?.setMediaButtonPreferences(if (kind == PlayKind.Track || kind == null) ImmutableList.of() else skipButtons()) },
+            onKindChanged = { kind -> loadedKind = kind; updateButtons() },
+            segments = segmentSource,
         )
         e.attach()
         engine = e
+        // "Skip sponsor" / "Undo skip" as a media-session button, so it works from the notification, the lock screen and Auto.
+        scope.launch { hub.skip.collect { updateButtons() } }
         // The home-screen widget hears about player state changes from here and nowhere else (no polling).
         widget = WidgetPusher(e.sessionPlayer, { widgetSinks.all }).also { it.attach() }
         session = MediaLibrarySession.Builder(this, e.sessionPlayer, Callback(e))
@@ -134,6 +138,27 @@ class PlaybackService : MediaLibraryService() {
             this, 0, launch,
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    }
+
+    private var loadedKind: PlayKind? = null
+
+    /** Notification and lock-screen buttons: back and forward for spoken audio, plus Skip or Undo while skipping has something to say. */
+    private fun updateButtons() {
+        val s = session ?: return
+        val base: List<CommandButton> = if (loadedKind == PlayKind.Track || loadedKind == null) emptyList() else skipButtons()
+        val skip = hub.skip.value
+        val extra = skip.active?.let {
+            CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD)
+                .setSessionCommand(PlayerCommands.SKIP_SEGMENT)
+                .setDisplayName(com.woodarddigital.soundbucket.core.model.SegmentCategories.skipLabel(it.category))
+                .setSlots(CommandButton.SLOT_OVERFLOW).build()
+        } ?: skip.undo?.let {
+            CommandButton.Builder(CommandButton.ICON_SKIP_BACK)
+                .setSessionCommand(PlayerCommands.UNDO_SKIP)
+                .setDisplayName("Undo skip")
+                .setSlots(CommandButton.SLOT_OVERFLOW).build()
+        }
+        s.setMediaButtonPreferences(ImmutableList.copyOf(base + listOfNotNull(extra)))
     }
 
     private fun skipButtons(): ImmutableList<CommandButton> = ImmutableList.of(
@@ -327,6 +352,8 @@ class PlaybackService : MediaLibraryService() {
                     PlayerCommands.START_RADIO.customAction -> e.startRadio(PlayerCommands.radio(args))
                     PlayerCommands.STOP_AUTOPLAY.customAction -> { e.stopAutoplay(); true }
                     PlayerCommands.RESTORE_LAST.customAction -> e.restoreLast()
+                    PlayerCommands.SKIP_SEGMENT.customAction -> { e.skipSegment(); true }
+                    PlayerCommands.UNDO_SKIP.customAction -> { e.undoSkip(); true }
                     else -> false
                 }
                 result.set(SessionResult(if (ok) SessionResult.RESULT_SUCCESS else SessionError.ERROR_UNKNOWN))

@@ -58,6 +58,9 @@ class StreamResolver(
 
     private fun fresh(expiresAt: Long) = expiresAt - now() > expiryMarginMs
 
+    /** The file id the server named for a streamed episode, when it has been resolved and the server says. */
+    fun episodeFileId(id: String): String? = episodes[id]?.fileId
+
     suspend fun resolve(ref: MediaRef): ResolvedStream = when (ref) {
         is MediaRef.Track -> resolveTrack(ref.id)
         is MediaRef.BookFile -> resolveBookFile(ref)

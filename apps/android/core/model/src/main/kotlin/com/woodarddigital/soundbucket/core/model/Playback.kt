@@ -44,6 +44,7 @@ data class EpisodeStreamResponse(
     val durationMs: Long? = null,
     val mediaKind: String = "audio",
     val fallbackUrl: String = "",
+    val fileId: String? = null,
 )
 
 /** [type] is `track`, `album`, `artist`, `genre`, `liked` or `tracks` ([ids], 1..10). */

@@ -44,6 +44,36 @@ class PlayerUiTest : ScreenshotTest() {
         assertEquals(1, opened)
     }
 
+    @Test fun theSkipButtonShowsOnlyInsideASegmentAndSeeksPastIt() {
+        var skipped = 0
+        var menu = 0
+        val active = com.woodarddigital.soundbucket.core.player.SkipUiState(
+            active = com.woodarddigital.soundbucket.core.player.ActiveSkip("e1", "s1", "sponsor", 130_000),
+        )
+        screenshots.show(ScreenshotTheme.Modern) { SkipSegmentRow(active, onSkip = { skipped++ }, onMenu = { menu++ }) }
+        val c = screenshots.compose
+        c.onNodeWithText("Skip sponsor").assertIsDisplayed()
+        c.onNodeWithText("Skip sponsor").performClick()
+        c.onNodeWithTag(PlayerTags.SkipMenu).performClick()
+        assertEquals(1, skipped)
+        assertEquals(1, menu)
+    }
+
+    @Test fun noSkipButtonWithoutAnActiveSegment() {
+        screenshots.show(ScreenshotTheme.Modern) { SkipSegmentRow(com.woodarddigital.soundbucket.core.player.SkipUiState(), {}, {}) }
+        screenshots.compose.onNodeWithTag(PlayerTags.SkipSegment).assertDoesNotExist()
+    }
+
+    @Test fun theFlagMenuOffersTurnOffAndEveryReportReason() {
+        val sent = mutableListOf<Pair<String, String?>>()
+        val entries = skipMenuEntries { kind, reason -> sent += kind to reason }
+        assertEquals(listOf("Turn off this segment"), entries.take(1).map { it.label })
+        entries[0].onClick()
+        entries.first { it.tag == "skip_report_not_an_ad" }.onClick()
+        assertEquals(listOf("off" to null, "report" to "not_an_ad"), sent)
+        assertEquals(6, entries.size)
+    }
+
     @Test fun bookPlayerHasChapterNavigationAndSpokenExtras() {
         var speed = 0
         var sleep = 0

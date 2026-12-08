@@ -19,6 +19,7 @@ abstract class DataBindsModule {
     @Binds abstract fun music(impl: RoomMusicRepository): MusicRepository
     @Binds abstract fun podcasts(impl: RoomPodcastsRepository): PodcastsRepository
     @Binds abstract fun search(impl: NetworkSearchRepository): SearchRepository
+    @Binds abstract fun skip(impl: RoomSkipRepository): SkipRepository
     @Binds abstract fun outboxWriter(impl: RoomOutboxWriter): OutboxWriter
     @Binds abstract fun libraryWriter(impl: RoomLibraryWriter): LibraryWriter
     @Binds abstract fun libraryOnline(impl: NetworkLibraryOnline): LibraryOnline
