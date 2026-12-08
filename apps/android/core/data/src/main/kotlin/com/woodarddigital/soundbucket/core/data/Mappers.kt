@@ -511,6 +511,10 @@ internal fun PodcastEntity.toDetail() = PodcastDetail(
     pollIntervalMinutes = pollIntervalMinutes,
 )
 
+/** Episode id to copy state, for the episodes the server sent one for. */
+internal fun List<EpisodeSummary>.preserveStates(): Map<String, String> =
+    mapNotNull { e -> e.preserveState?.let { e.id to it } }.toMap()
+
 internal fun EpisodeSummary.toRow() = EpisodeSummaryRow(
     id = id,
     podcastId = podcastId,
@@ -572,6 +576,7 @@ internal fun EpisodeWithProgress.toSummary() = EpisodeSummary(
     canDownload = episode.canDownload,
     coverHash = episode.coverHash,
     progress = progress?.toEpisodeProgress(),
+    preserveState = episode.preserveState,
 )
 
 internal fun EpisodeWithProgress.toDetail() = EpisodeDetail(

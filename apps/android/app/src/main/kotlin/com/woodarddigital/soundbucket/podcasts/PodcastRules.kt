@@ -52,6 +52,12 @@ fun youtubeNotReadyText(state: String?): String = when (state) {
     else -> "Not downloaded yet"
 }
 
+/** The list-row note for a YouTube episode: null when the state is unknown or the episode already has its copy. */
+fun youtubeRowNote(preserveState: String?, preserved: Boolean): String? {
+    if (preserveState == null || preserved || preserveState == "done") return null
+    return youtubeNotReadyText(when (preserveState) { "failed" -> "failed"; "none" -> "not_downloaded"; else -> "downloading" })
+}
+
 /** A YouTube show's `listError` code in words. */
 fun youtubeListErrorText(code: String?): String = when (code) {
     "bot_check" -> "YouTube is asking this server to prove it isn't a bot."

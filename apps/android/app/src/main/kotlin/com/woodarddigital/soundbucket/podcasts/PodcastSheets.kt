@@ -70,6 +70,7 @@ object PodcastSheetTags {
     const val YoutubeSubmit = "add_youtube_submit"
     const val YoutubeShorts = "add_youtube_shorts"
     const val YoutubeAlreadyAdded = "add_youtube_already_added"
+    const val YoutubeOpenExisting = "add_youtube_open_existing"
     fun result(feedUrl: String) = "discover_$feedUrl"
 }
 
@@ -383,7 +384,12 @@ private fun YoutubeAddSection(
     ) {
         Text(source.displayName.ifBlank { source.id }, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Text(if (source.kind == "playlist") "YouTube playlist" else "YouTube channel", color = c.muted, fontSize = 12.sp)
-        if (source.alreadyAdded) Text("Already added", color = c.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag(PodcastSheetTags.YoutubeAlreadyAdded))
+        if (source.alreadyAdded) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Already added", color = c.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag(PodcastSheetTags.YoutubeAlreadyAdded))
+                source.podcastId?.let { id -> Text("Open it", color = c.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(role = Role.Button) { onOpenExisting(id) }.padding(8.dp).testTag(PodcastSheetTags.YoutubeOpenExisting)) }
+            }
+        }
     }
     if (source.alreadyAdded) return
     YoutubeOptionRow("Audio only", "Off keeps the video too (larger files).", draft.audioOnly, null) { draft = draft.copy(audioOnly = it) }

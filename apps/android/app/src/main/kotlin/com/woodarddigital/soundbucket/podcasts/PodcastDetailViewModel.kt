@@ -288,7 +288,5 @@ class PodcastDetailViewModel @Inject constructor(
 
 /** The line for a YouTube episode that cannot play yet; null once it has a copy (or before the detail says). */
 internal fun youtubeCopyNote(s: EpisodeSheetUi): String? {
-    val state = s.preserveState ?: return null
-    if (s.episode.preserved || state == "done") return null
-    return youtubeNotReadyText(when (state) { "failed" -> "failed"; "none" -> "not_downloaded"; else -> "downloading" })
+    return youtubeRowNote(s.preserveState, s.episode.preserved)
 }

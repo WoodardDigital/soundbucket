@@ -193,6 +193,8 @@ fun EpisodeShowRow(
     onToggle: () -> Unit = {},
     /** Long-press: start selecting with this row. Null keeps long-press as More. */
     onSelect: (() -> Unit)? = null,
+    /** A YouTube show: say "Downloading…" and the like for an episode without a copy yet. */
+    youtube: Boolean = false,
 ) {
     val c = SbTheme.colors
     val played = isPlayed(ep)
@@ -242,6 +244,7 @@ fun EpisodeShowRow(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(episodeMeta(ep, now = now), color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (youtube) youtubeRowNote(ep.preserveState, ep.preserved)?.let { Text(it, color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.testTag("episode_note_${ep.id}")) }
                 if (ep.mediaKind == "video") Tag("Video", accent = false)
                 if (ep.preserved || ep.pinned) Tag("On server", accent = true)
             }

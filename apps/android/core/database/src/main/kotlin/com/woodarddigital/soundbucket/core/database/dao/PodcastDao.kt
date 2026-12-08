@@ -5,6 +5,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import com.woodarddigital.soundbucket.core.database.entity.EpisodeEntity
 import com.woodarddigital.soundbucket.core.database.entity.EpisodeSummaryRow
+import com.woodarddigital.soundbucket.core.database.entity.EpisodeSummaryStateRow
 import com.woodarddigital.soundbucket.core.database.entity.EpisodeWithProgress
 import com.woodarddigital.soundbucket.core.database.entity.PROGRESS_COLUMNS
 import com.woodarddigital.soundbucket.core.database.entity.PodcastEntity
@@ -62,7 +63,20 @@ abstract class PodcastDao {
     // --- episodes ---
 
     @Upsert(entity = EpisodeEntity::class)
-    abstract suspend fun upsertEpisodeSummaries(rows: List<EpisodeSummaryRow>)
+    protected abstract suspend fun upsertEpisodeSummaryRows(rows: List<EpisodeSummaryRow>)
+
+    @Upsert(entity = EpisodeEntity::class)
+    protected abstract suspend fun upsertEpisodeSummaryStateRows(rows: List<EpisodeSummaryStateRow>)
+
+    /**
+     * Upserts the list columns of episodes. [states] maps an episode id to the copy state the server sent with it; an
+     * episode without an entry keeps whatever state is stored (cached detail columns survive either way).
+     */
+    open suspend fun upsertEpisodeSummaries(rows: List<EpisodeSummaryRow>, states: Map<String, String> = emptyMap()) {
+        val (withState, plain) = rows.partition { it.id in states }
+        if (plain.isNotEmpty()) upsertEpisodeSummaryRows(plain)
+        if (withState.isNotEmpty()) upsertEpisodeSummaryStateRows(withState.map { EpisodeSummaryStateRow(it, states.getValue(it.id)) })
+    }
 
     @Upsert
     abstract suspend fun upsertEpisode(episode: EpisodeEntity)

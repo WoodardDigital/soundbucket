@@ -178,7 +178,7 @@ class RoomPodcastsRepository @Inject internal constructor(
 
     private suspend fun storeEpisodes(episodes: List<EpisodeSummary>) {
         if (episodes.isEmpty()) return
-        podcasts.upsertEpisodeSummaries(episodes.map { it.toRow() })
+        podcasts.upsertEpisodeSummaries(episodes.map { it.toRow() }, episodes.preserveStates())
         val rows = episodes.mapNotNull { e -> e.progress?.toEntity(e.id) }
         if (rows.isNotEmpty()) progress.upsertAllIfNewer(rows)
     }

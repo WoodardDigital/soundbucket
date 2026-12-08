@@ -87,4 +87,16 @@ class PodcastDaoTest : DbTestBase() {
         dao.deleteEpisodesOf("p1")
         assertNull(dao.getEpisode("e1"))
     }
+
+    @Test
+    fun episodeSummaryStateIsStoredOnlyWhenSentAndNeverWipedByOneWithout() = runBlocking {
+        val row = EpisodeSummaryRow("e1", "p1", "Show p1", "lib-p", "T", 1, 5, "audio", 1, 2, "full", false, false, false, true, null)
+        dao.upsertEpisodeSummaries(listOf(row), mapOf("e1" to "running"))
+        assertEquals("running", dao.getEpisode("e1")!!.preserveState)
+        dao.upsertEpisodeSummaries(listOf(row.copy(title = "T2")))
+        assertEquals("running", dao.getEpisode("e1")!!.preserveState)
+        assertEquals("T2", dao.getEpisode("e1")!!.title)
+        dao.upsertEpisodeSummaries(listOf(row), mapOf("e1" to "failed"))
+        assertEquals("failed", dao.getEpisode("e1")!!.preserveState)
+    }
 }

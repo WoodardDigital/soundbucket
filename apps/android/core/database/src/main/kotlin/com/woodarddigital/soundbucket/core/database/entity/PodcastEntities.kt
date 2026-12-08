@@ -1,5 +1,6 @@
 package com.woodarddigital.soundbucket.core.database.entity
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -110,4 +111,10 @@ data class EpisodeSummaryRow(
     val pinned: Boolean,
     val canDownload: Boolean,
     val coverHash: String?,
+)
+
+/** A summary row that also carries the copy state; kept apart so a summary without one never wipes a stored state. */
+data class EpisodeSummaryStateRow(
+    @Embedded val row: EpisodeSummaryRow,
+    val preserveState: String,
 )

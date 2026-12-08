@@ -97,6 +97,8 @@ data class EpisodeSummary(
     val canDownload: Boolean = false,
     val coverHash: String? = null,
     val progress: EpisodeProgress? = null,
+    /** Copy state (`none`, `queued`, `running`, `done`, `failed`) when the server says; absent on older servers. */
+    val preserveState: String? = null,
 ) : ContinueListeningEntry
 
 /** [preserveState] is `none`, `queued`, `running`, `done` or `failed`. */
@@ -129,7 +131,7 @@ data class EpisodeDetail(
 ) {
     fun toSummary() = EpisodeSummary(
         kind, id, podcastId, podcastTitle, libraryId, title, pubDate, durationMs, mediaKind, season, number, type,
-        explicit, preserved, pinned, canDownload, coverHash, progress,
+        explicit, preserved, pinned, canDownload, coverHash, progress, preserveState,
     )
 }
 

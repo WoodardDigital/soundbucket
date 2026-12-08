@@ -218,6 +218,7 @@ private fun ReadyList(
     val picked = selection.value
     val c = SbTheme.colors
     val player = LocalPlayerUi.current
+    val youtubeShow = state.show.youtube != null
     LazyColumn(Modifier.fillMaxSize()) {
         when (val b = state.banner) {
             DetailBanner.Offline -> item("banner") { SbBanner(OFFLINE_TEXT, kind = SbBannerKind.Offline) }
@@ -275,6 +276,7 @@ private fun ReadyList(
                     selected = picked?.let { ep.id in it },
                     onToggle = { selection.toggle(ep.id) },
                     onSelect = { selection.value = setOf(ep.id) },
+                    youtube = youtubeShow,
                 )
             }
         }

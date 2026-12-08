@@ -175,7 +175,7 @@ class RoomBooksRepository @Inject internal constructor(
         storeBookSummaries(items)
         if (albumList.isNotEmpty()) albums.upsertSummaries(albumList.map { it.toRow() })
         if (episodes.isNotEmpty()) {
-            podcasts.upsertEpisodeSummaries(episodes.map { it.toRow() })
+            podcasts.upsertEpisodeSummaries(episodes.map { it.toRow() }, episodes.preserveStates())
             episodes.mapNotNull { e -> e.progress?.toEntity(e.id) }.let { progress.upsertAllIfNewer(it) }
         }
         homeRows.upsert(HomeRowEntity(HOME_KEY, encodeHome(home), time.now()))

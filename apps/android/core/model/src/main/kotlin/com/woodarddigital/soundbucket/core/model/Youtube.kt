@@ -23,6 +23,8 @@ data class YoutubeResolved(
     val handle: String? = null,
     /** A show for this source already exists in the library asked about. */
     val alreadyAdded: Boolean = false,
+    /** The existing show's id when [alreadyAdded]. */
+    val podcastId: String? = null,
 )
 
 /** The per-source options of 9.9. [skipShorts] is on by default; [maxMinutes] null means no limit. */

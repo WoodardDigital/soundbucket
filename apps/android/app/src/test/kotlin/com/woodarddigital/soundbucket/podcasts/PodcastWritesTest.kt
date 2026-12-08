@@ -191,6 +191,21 @@ class PodcastWritesUiTest : ScreenshotTest() {
         assertEquals("p9", opened)
     }
 
+    @Test fun anAlreadyAddedYoutubeSourceOffersOpenItWhenTheServerNamesTheShow() {
+        val ui = FakeLibraryUi(podcastLibraries = listOf(libP))
+        ui.onlineFake.youtubeEnabled = Online.Ok(true)
+        ui.onlineFake.resolved = Online.Ok(com.woodarddigital.soundbucket.core.model.YoutubeResolved("channel", "UC_EXAMPLE1", "Example Channel", alreadyAdded = true, podcastId = "p7"))
+        var opened: String? = null
+        show(ui) { AddPodcastContent(allowPreserve, {}, onOpenExisting = { opened = it }) }
+        screenshots.flush(3)
+        screenshots.tapText("YouTube channel or playlist")
+        screenshots.typeInto(PodcastSheetTags.YoutubeInput, "https://www.youtube.com/channel/UC_EXAMPLE1")
+        screenshots.tap(PodcastSheetTags.YoutubeLookup, frames = 3)
+        screenshots.compose.onNodeWithTag(PodcastSheetTags.YoutubeAlreadyAdded).assertIsDisplayed()
+        screenshots.tap(PodcastSheetTags.YoutubeOpenExisting)
+        assertEquals("p7", opened)
+    }
+
     @Test fun theYoutubeOptionIsHiddenWhileTheServerHasYoutubeOff() {
         show(FakeLibraryUi(podcastLibraries = listOf(libP))) { AddPodcastContent(allowPreserve, {}, {}) }
         screenshots.flush(3)
