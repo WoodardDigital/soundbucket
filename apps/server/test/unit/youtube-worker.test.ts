@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { PodcastDetail, YoutubeAdminStatus, YoutubeWorkerCreated } from "@soundbucket/api";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -653,5 +654,149 @@ describe("admin view and the remote backend", () => {
     const hello = await call(c, token).hello();
     expect(hello.json().enabled).toBe(false);
     expect((await call(c, token).claim()).statusCode).toBe(204);
+  });
+});
+
+describe("review fixes: the job's file is settled by one request at a time", () => {
+  it("a lease held when YouTube is turned off accepts nothing more and the job waits in the queue", async () => {
+    const c = await setup();
+    const { token } = await c.mkWorker();
+    await addShow(c, token);
+    const j = await claimAudio(c, token);
+    const wk = call(c, token);
+    expect((await wk.chunk(j.jobId, j.leaseId, 0, fx.mp3)).statusCode).toBe(200);
+    await c.e.api.put(
+      "/api/admin/youtube/settings",
+      { enabled: false },
+      { cookie: c.w.cookies.admin },
+    );
+    const done = await wk.complete(j.jobId, {
+      leaseId: j.leaseId,
+      sha256: sha(fx.mp3),
+      size: fx.mp3.length,
+    });
+    expect(done.statusCode).toBe(409);
+    expect(done.json().error.code).toBe("lease_lost");
+    expect((await wk.heartbeat(j.jobId, j.leaseId)).statusCode).toBe(409);
+    const row = sql1<{ state: string; lease_id: string | null; received_bytes: number }>(
+      c.e,
+      "SELECT state, lease_id, received_bytes FROM youtube_jobs WHERE id = ?",
+      j.jobId,
+    );
+    expect(row).toEqual({ state: "queued", lease_id: null, received_bytes: 0 });
+    expect(c.e.store.objects.size).toBe(0);
+    expect(sql1<{ n: number }>(c.e, "SELECT count(*) AS n FROM files").n).toBe(0);
+  });
+
+  it("two completes at once: one finishes, the other is refused and deletes nothing", async () => {
+    const c = await setup();
+    const { token } = await c.mkWorker();
+    const id = await addShow(c, token);
+    const j = await claimAudio(c, token);
+    const wk = call(c, token);
+    expect((await wk.chunk(j.jobId, j.leaseId, 0, fx.mp3)).statusCode).toBe(200);
+    const body = { leaseId: j.leaseId, sha256: sha(fx.mp3), size: fx.mp3.length };
+    const [a, b] = await Promise.all([wk.complete(j.jobId, body), wk.complete(j.jobId, body)]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 409]);
+    expect((a.statusCode === 409 ? a : b).json().error.code).toBe("upload_in_progress");
+    const ep = sql1<{ preserve_state: string }>(
+      c.e,
+      "SELECT preserve_state FROM episodes WHERE podcast_item_id = ?",
+      id,
+    );
+    expect(ep.preserve_state).toBe("done");
+    expect(c.e.store.objects.size).toBe(1);
+  });
+
+  it("no chunk and no failure report is taken while the server checks and stores the file", async () => {
+    const c = await setup();
+    const { token } = await c.mkWorker();
+    await addShow(c, token);
+    const j = await claimAudio(c, token);
+    const wk = call(c, token);
+    expect((await wk.chunk(j.jobId, j.leaseId, 0, fx.mp3)).statusCode).toBe(200);
+    const finishing = wk.complete(j.jobId, {
+      leaseId: j.leaseId,
+      sha256: sha(fx.mp3),
+      size: fx.mp3.length,
+    });
+    // Wait until the finish step holds the job (it probes the file with ffprobe, which takes a while).
+    for (let i = 0; i < 2000 && c.e.pods.youtube.workers.uploadsPending() === 0; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(c.e.pods.youtube.workers.uploadsPending()).toBe(1);
+    const extra = await wk.chunk(j.jobId, j.leaseId, fx.mp3.length, Buffer.from("tail"));
+    expect(extra.statusCode).toBe(409);
+    expect(extra.json().error.code).toBe("upload_in_progress");
+    const failed = await wk.fail(j.jobId, { leaseId: j.leaseId, code: "network", retryable: true });
+    expect(failed.statusCode).toBe(409);
+    expect((await finishing).statusCode).toBe(200);
+    // Exactly the bytes that were checked: the refused chunk never reached the file.
+    expect([...c.e.store.objects.values()][0]?.body.equals(fx.mp3)).toBe(true);
+  });
+
+  it("a chunk whose lease was revoked while it arrived counts for nothing", async () => {
+    const c = await setup();
+    const { token, worker } = await c.mkWorker();
+    await addShow(c, token);
+    const j = await claimAudio(c, token);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const slow = Readable.from(
+      (async function* () {
+        yield fx.mp3.subarray(0, 10);
+        await gate;
+        yield fx.mp3.subarray(10, 100);
+      })(),
+    );
+    const pending = c.e.app.inject({
+      method: "PUT",
+      url: `/api/worker/v1/jobs/${j.jobId}/upload?offset=0`,
+      headers: hdr(token, {
+        "x-lease-id": j.leaseId,
+        "content-type": "application/octet-stream",
+        "content-length": "100",
+      }),
+      payload: slow,
+    });
+    for (let i = 0; i < 2000 && c.e.pods.youtube.workers.uploadsPending() === 0; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(c.e.pods.youtube.workers.uploadsPending()).toBe(1);
+    const del = await c.e.api.delete(`/api/admin/youtube/workers/${worker.id}`, {
+      cookie: c.w.cookies.admin,
+    });
+    expect(del.statusCode).toBe(204);
+    release();
+    const res = await pending;
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("lease_lost");
+    const row = sql1<{ state: string; received_bytes: number; worker_id: string | null }>(
+      c.e,
+      "SELECT state, received_bytes, worker_id FROM youtube_jobs WHERE id = ?",
+      j.jobId,
+    );
+    expect(row).toEqual({ state: "queued", received_bytes: 0, worker_id: null });
+  });
+});
+
+describe("review fixes: list results", () => {
+  it("accepts a listing over 1 MiB (the schema allows 2 MiB)", async () => {
+    const c = await setup();
+    const { token } = await c.mkWorker();
+    await call(c, token).hello();
+    const resolving = c.e.api.post(
+      "/api/youtube/resolve",
+      { input: `https://www.youtube.com/channel/${CHANNEL}` },
+      { cookie: c.w.cookies.libAdmin },
+    );
+    const padding = `${"[youtube:tab] progress line that is ignored\n".repeat(36_000)}`;
+    expect(padding.length).toBeGreaterThan(1.5 * 1024 * 1024);
+    await serveLists(c, token, [`${padding}${RESOLVE}`]);
+    const res = await resolving;
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ kind: "channel", id: CHANNEL });
   });
 });

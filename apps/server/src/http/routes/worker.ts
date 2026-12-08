@@ -201,11 +201,17 @@ export function workerRoutes(
       },
     );
 
-    inst.post<{ Params: { id: string } }>("/api/worker/v1/jobs/:id/complete", async (req) => {
-      seen(req);
-      const body = parse(completeBody, req.body);
-      return ws.complete(who(req), parse(idParam, req.params.id), body);
-    });
+    inst.post<{ Params: { id: string } }>(
+      "/api/worker/v1/jobs/:id/complete",
+      // A listing may be up to 2 MiB of text (the schema's cap), more once JSON-escaped: the default
+      // 1 MiB body limit would refuse a legitimate one before the schema is ever applied.
+      { bodyLimit: 5 * 1024 * 1024 },
+      async (req) => {
+        seen(req);
+        const body = parse(completeBody, req.body);
+        return ws.complete(who(req), parse(idParam, req.params.id), body);
+      },
+    );
 
     inst.post<{ Params: { id: string } }>("/api/worker/v1/jobs/:id/fail", async (req) => {
       seen(req);

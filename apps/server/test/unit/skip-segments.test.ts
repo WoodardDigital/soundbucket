@@ -696,6 +696,33 @@ describe("SponsorBlock configuration and wiring", () => {
     });
     expect(net.connected).toHaveLength(0);
   });
+  it("the server's SponsorBlock client talks to the configured host only, redirects included", async () => {
+    const net = makeFakeNet();
+    const elsewhere: string[] = [];
+    net.site("sponsor.example.test", "93.184.216.34", () => ({
+      status: 302,
+      headers: { location: "https://elsewhere.example.test/api/skipSegments/abcd" },
+    }));
+    net.site("elsewhere.example.test", "93.184.216.35", (path) => {
+      elsewhere.push(path);
+      return { status: 200, body: "[]" };
+    });
+    const e = makePodcastEnv({
+      settings: { SB_SPONSORBLOCK_URL: "https://sponsor.example.test" },
+      resolver: net.resolver,
+      transport: net.transport,
+    });
+    envs.push(e);
+    const r = await e.pods.sponsorblock.syncFile({
+      videoId: "dQw4w9WgXcQ",
+      fileId: "no-such-file",
+      durationMs: 60_000,
+      uploadedAt: null,
+    });
+    expect(r.outcome).toBe("error");
+    expect(net.connected.length).toBeGreaterThan(0);
+    expect(elsewhere).toEqual([]);
+  });
   it("nothing in src/skip reaches the network except through safeFetch", () => {
     for (const f of ["logic.ts", "service.ts", "sponsorblock.ts"]) {
       const src = readFileSync(join(__dirname, "../../src/skip", f), "utf8");

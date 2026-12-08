@@ -136,6 +136,17 @@ export function createWorkers(deps: WorkerDeps) {
 
   const partPath = (jobId: string) => join(deps.uploadDir, `${jobId}.part`);
   const dropPart = (jobId: string) => rm(partPath(jobId), { force: true });
+  /** Back to the queue, lease cleared, no attempt spent. */
+  const requeued = () => ({
+    state: "queued" as const,
+    leaseId: null,
+    workerId: null,
+    leaseExpiresAt: null,
+    claimedAt: null,
+    receivedBytes: 0,
+    nextAt: now(),
+    updatedAt: now(),
+  });
   const backoff = (attempts: number) =>
     Math.min(2 ** attempts * MIN, 6 * 60 * MIN) * (0.9 + 0.2 * deps.random());
 
@@ -210,26 +221,28 @@ export function createWorkers(deps: WorkerDeps) {
   async function revoke(id: string): Promise<boolean> {
     const w = byId(id);
     if (!w || w.revokedAt !== null) return false;
+    // A job the server is finishing right now is left to `complete`, which settles it either way;
+    // requeueing it (and deleting its file) underneath the finish step would race it.
     const held = db
       .select({ id: youtubeJobs.id })
       .from(youtubeJobs)
       .where(and(eq(youtubeJobs.workerId, id), inArray(youtubeJobs.state, ["leased", "uploading"])))
-      .all();
+      .all()
+      .filter((j) => !finishing.has(j.id));
     immediate(db, (tx) => {
       tx.update(fetchWorkers).set({ revokedAt: now() }).where(eq(fetchWorkers.id, id)).run();
+      if (held.length === 0) return;
       tx.update(youtubeJobs)
-        .set({
-          state: "queued",
-          leaseId: null,
-          workerId: null,
-          leaseExpiresAt: null,
-          claimedAt: null,
-          receivedBytes: 0,
-          nextAt: now(),
-          updatedAt: now(),
-        })
+        .set(requeued())
         .where(
-          and(eq(youtubeJobs.workerId, id), inArray(youtubeJobs.state, ["leased", "uploading"])),
+          and(
+            eq(youtubeJobs.workerId, id),
+            inArray(youtubeJobs.state, ["leased", "uploading"]),
+            inArray(
+              youtubeJobs.id,
+              held.map((j) => j.id),
+            ),
+          ),
         )
         .run();
     });
@@ -417,8 +430,29 @@ export function createWorkers(deps: WorkerDeps) {
       (j.leaseExpiresAt ?? 0) > t &&
       (j.claimedAt ?? t) + hardCapMs > t;
     if (!live) return { ok: false, error: err(409, "lease_lost", "The lease is gone.") };
+    if (!hooks.active()) {
+      // YouTube was turned off (or another backend chosen) while the job was out: nothing more is
+      // accepted for it. It goes back to the queue (no attempt spent) and waits for the remote
+      // backend to be on again.
+      if (!writing.has(j.id) && !finishing.has(j.id)) {
+        db.update(youtubeJobs)
+          .set(requeued())
+          .where(and(eq(youtubeJobs.id, j.id), eq(youtubeJobs.leaseId, leaseId)))
+          .run();
+        void dropPart(j.id);
+      }
+      return { ok: false, error: err(409, "lease_lost", "The lease is gone.") };
+    }
     return { ok: true, job: j };
   }
+  /** Only while the job is still held under the same lease (a sweep or revoke may have taken it). */
+  const stillHeld = (j: Job) =>
+    and(
+      eq(youtubeJobs.id, j.id),
+      eq(youtubeJobs.leaseId, j.leaseId ?? ""),
+      eq(youtubeJobs.workerId, j.workerId ?? ""),
+      inArray(youtubeJobs.state, ["leased", "uploading"]),
+    );
   const must = (h: Held): Job => {
     if (!h.ok) throw h.error;
     return h.job;
@@ -618,6 +652,10 @@ export function createWorkers(deps: WorkerDeps) {
         throw err(413, "too_large", "The file is over the size limit.");
       }
       if (writing.has(j.id)) throw err(409, "upload_in_progress", "Another chunk is arriving.");
+      // The file is being checked and stored: not one more byte may change it.
+      if (finishing.has(j.id)) {
+        throw err(409, "upload_in_progress", "The server is still busy with this job.");
+      }
     } catch (e) {
       drop();
       throw e;
@@ -671,15 +709,20 @@ export function createWorkers(deps: WorkerDeps) {
         throw err(400, "bad_chunk", "The chunk did not arrive intact.");
       }
       const total = j.receivedBytes + n;
-      db.update(youtubeJobs)
+      const moved = db
+        .update(youtubeJobs)
         .set({
           receivedBytes: total,
           state: "uploading",
           leaseExpiresAt: extend(j),
           updatedAt: now(),
         })
-        .where(eq(youtubeJobs.id, j.id))
-        .run();
+        .where(and(stillHeld(j), sql`${youtubeJobs.leaseExpiresAt} > ${now()}`))
+        .run().changes;
+      if (moved === 0) {
+        // The lease ran out (or was revoked) while the chunk was arriving: it counts for nothing.
+        throw err(409, "lease_lost", "The lease is gone.");
+      }
       deps.metrics.youtubeFetchBytes.inc({ backend: "ytdlp_remote" }, n);
       return { receivedBytes: total, duplicate: false };
     } finally {
@@ -768,18 +811,20 @@ export function createWorkers(deps: WorkerDeps) {
     if (writing.has(j.id) || finishing.has(j.id)) {
       throw err(409, "upload_in_progress", "The server is still busy with this job.");
     }
-    const path = partPath(j.id);
-    const size = await stat(path).then(
-      (s) => s.size,
-      () => -1,
-    );
-    if (!Number.isSafeInteger(body.size) || body.size !== j.receivedBytes || size !== body.size) {
-      throw err(409, "incomplete", "The upload is not complete.", {
-        receivedBytes: j.receivedBytes,
-      });
-    }
+    // Taken before the first await, so a second `complete` (or a chunk, or `fail`) for the same job
+    // cannot run alongside this one and touch the file while it is checked and stored.
     finishing.add(j.id);
     try {
+      const path = partPath(j.id);
+      const size = await stat(path).then(
+        (s) => s.size,
+        () => -1,
+      );
+      if (!Number.isSafeInteger(body.size) || body.size !== j.receivedBytes || size !== body.size) {
+        throw err(409, "incomplete", "The upload is not complete.", {
+          receivedBytes: j.receivedBytes,
+        });
+      }
       db.update(youtubeJobs)
         .set({ leaseExpiresAt: extend(j), updatedAt: now() })
         .where(eq(youtubeJobs.id, j.id))
@@ -877,6 +922,9 @@ export function createWorkers(deps: WorkerDeps) {
   ): { ok: true; retryAfterSec?: number } {
     if (!REPORTABLE.has(body.code)) throw err(400, "invalid_request", "code: unknown failure code");
     const j = must(held(w, jobId, body.leaseId));
+    if (writing.has(j.id) || finishing.has(j.id)) {
+      throw err(409, "upload_in_progress", "The server is still busy with this job.");
+    }
     const code = body.code as YoutubeErrorCode;
     const t = now();
     void dropPart(j.id);

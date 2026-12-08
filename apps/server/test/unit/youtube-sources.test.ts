@@ -296,6 +296,14 @@ describe("the admin gate: off by default, enabling needs the acknowledgement", (
     const add = await addChannel(e, w);
     expect(add.statusCode).toBe(409);
     expect(add.json().error.code).toBe("youtube_disabled");
+    // Not even an admin's "Update now" fetches a yt-dlp release while YouTube is off.
+    const upd = await e.api.post(
+      "/api/admin/youtube/ytdlp/update",
+      {},
+      { cookie: w.cookies.admin },
+    );
+    expect(upd.statusCode).toBe(409);
+    expect(upd.json().error.code).toBe("youtube_disabled");
     await e.pods.runPass();
     await e.pods.preserve.runWorker();
     expect(fake.calls).toHaveLength(0);
@@ -1035,6 +1043,13 @@ describe("cookies are a sealed secret", () => {
 
     // A job gets the cookies in a private 0600 file that does not outlive it.
     fake.listing.set(channelUrl, [line(V(1), 3000, "NA", "20260105")]);
+    // Not even through the finish step: gone once yt-dlp exits, before the copy is stored.
+    const atUpload: boolean[] = [];
+    const upload = e.store.upload.bind(e.store);
+    e.store.upload = async (...a: Parameters<typeof upload>) => {
+      atUpload.push(...fake.cookies.map((c) => existsSync(c.path)));
+      return upload(...a);
+    };
     await addChannel(e, w, { backfill: 1 });
     await e.pods.preserve.runWorker();
     expect(fake.cookies.length).toBeGreaterThan(0);
@@ -1043,6 +1058,8 @@ describe("cookies are a sealed secret", () => {
       expect(c.text).toBe(COOKIES);
       expect(existsSync(c.path)).toBe(false);
     }
+    expect(atUpload.length).toBeGreaterThan(0);
+    expect(atUpload.every((x) => x === false)).toBe(true);
 
     // Deleting them removes the secret.
     const del = await e.api.delete("/api/admin/youtube/cookies", { cookie: w.cookies.admin });
@@ -1161,6 +1178,38 @@ describe("artwork and upload dates", () => {
     ).toBe(AVATAR);
     const cover = await e.api.get(`/api/items/${detail.id}/cover`, { cookie: w.cookies.libAdmin });
     expect(cover.statusCode).toBe(200);
+  });
+
+  it("never follows a cover redirect off YouTube's image hosts, or to plain http", async () => {
+    const net = makeFakeNet();
+    const evil: string[] = [];
+    let hop = 0;
+    net.site("yt3.googleusercontent.com", "93.184.216.34", () => {
+      hop++;
+      const location =
+        hop === 1 ? "https://evil.example/a.jpg" : "http://i.ytimg.com/vi/x/hqdefault.jpg";
+      return { status: 302, headers: { location }, body: Buffer.alloc(0) };
+    });
+    for (const host of ["evil.example", "i.ytimg.com"]) {
+      net.site(host, "93.184.216.35", (path) => {
+        evil.push(`${host}${path}`);
+        return { status: 200, headers: { "content-type": "image/jpeg" }, body: fx.jpg };
+      });
+    }
+    const fake = new FakeYtdlp();
+    fake.thumbs = thumbs;
+    const { e } = mk({}, fake, { resolver: net.resolver, transport: net.transport });
+    const w = await e.world();
+    await enable(e, w);
+    fake.listing.set(channelUrl, [line(V(1), 1800)]);
+    const added = await addChannel(e, w);
+    expect(added.statusCode, added.body).toBe(201);
+    expect(PodcastDetail.parse(added.json()).coverHash).toBeNull();
+    // A second try (the daily cover retry) meets the http redirect: refused too.
+    e.clock.t += 25 * 3_600_000;
+    await e.pods.youtube.runPass().catch(() => undefined);
+    expect(hop).toBe(2);
+    expect(evil).toEqual([]);
   });
 
   it("only takes images from YouTube's own hosts, and a failed image never fails adding the show", async () => {

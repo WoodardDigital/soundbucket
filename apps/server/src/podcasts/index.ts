@@ -13,7 +13,12 @@ import { createSkipService, type SkipService } from "../skip/service.js";
 import { createSponsorBlock, type SponsorBlock } from "../skip/sponsorblock.js";
 import type { ObjectStore } from "../storage/s3.js";
 import type { YoutubeBackend } from "../youtube/backend.js";
-import { createYoutube, type Youtube, type YtdlpRunner } from "../youtube/index.js";
+import {
+  COVER_REDIRECT_SUFFIXES,
+  createYoutube,
+  type Youtube,
+  type YtdlpRunner,
+} from "../youtube/index.js";
 import { RELEASE_ALLOW_HOSTS, RELEASE_REDIRECT_SUFFIXES } from "../youtube/ytdlp.js";
 import { createDiscover, type Discover } from "./discover.js";
 import { type DownloadLimits, errText, type PodcastEnv } from "./env.js";
@@ -104,7 +109,8 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     transport: deps.transport,
     observer,
   });
-  // SponsorBlock is the only other outbound caller: https only, same SSRF policy and allow-list.
+  // SponsorBlock: https only, same SSRF policy and allow-list, and only the configured host (a
+  // redirect elsewhere is refused).
   const sponsorFetch = createSafeFetch({
     allow: config.podcasts.allowHosts,
     userAgent: userAgentFor(deps.version),
@@ -112,6 +118,7 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
     transport: deps.transport,
     observer,
     httpsOnly: true,
+    allowHosts: [new URL(config.skip.sponsorblockUrl).hostname],
   });
   const env: PodcastEnv = {
     db: deps.db,
@@ -178,6 +185,18 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
         observer,
         httpsOnly: true,
         allowHosts: [new URL(origin).hostname],
+      }),
+    // Covers of YouTube sources: the cover's own host, https only, redirects to YouTube's image hosts.
+    coverFetch: (host) =>
+      createSafeFetch({
+        allow: config.podcasts.allowHosts,
+        userAgent: userAgentFor(deps.version),
+        resolver: deps.resolver,
+        transport: deps.transport,
+        observer,
+        httpsOnly: true,
+        allowHosts: [host],
+        redirectHostSuffixes: COVER_REDIRECT_SUFFIXES,
       }),
     listWaitMs: deps.youtubeListWaitMs,
     sleep: deps.youtubeSleep,

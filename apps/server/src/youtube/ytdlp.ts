@@ -331,8 +331,13 @@ export function createYtdlpLocal(deps: YtdlpLocalDeps): YoutubeBackend {
     }
     const cookies = await deps.cookies(dir);
     const full = [...commonArgs(cfg), ...(cookies ? ["--cookies", cookies] : []), ...args];
-    const res = await deps.runner({ bin, args: full, dir, timeoutMs, maxStdoutBytes: maxStdout });
-    return res;
+    try {
+      return await deps.runner({ bin, args: full, dir, timeoutMs, maxStdoutBytes: maxStdout });
+    } finally {
+      // Gone as soon as yt-dlp exits (it writes the jar back on exit), not when the job dir is
+      // removed: an audio job's dir lives on through the whole finish step.
+      if (cookies) await rm(cookies, { force: true });
+    }
   }
 
   async function withDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
@@ -638,7 +643,13 @@ export function createYtdlpTool(deps: YtdlpToolDeps) {
         if (!newVersion) return await fail();
         const oldVersion = (await exists(current)) ? await versionOf(current) : null;
         if (oldVersion !== null && oldVersion === newVersion) return "unchanged";
-        if (await exists(current)) await rename(current, previous);
+        // Keep a copy for rollback, then replace in one step: `current` always names a working binary
+        // (a crash between two renames would leave none, and the boot would fall back to the baked one).
+        if (await exists(current)) {
+          await copyFile(current, `${previous}.new`);
+          await chmod(`${previous}.new`, 0o755);
+          await rename(`${previous}.new`, previous);
+        }
         await rename(tmp, current);
         versionCache.delete(current);
         versionCache.set(current, newVersion);
@@ -654,10 +665,12 @@ export function createYtdlpTool(deps: YtdlpToolDeps) {
     /** Swap back to the previous binary. */
     async rollback(): Promise<UpdateOutcome> {
       if (deps.cfg.ytdlpPath || !(await exists(previous))) return "failed";
+      // Same rule as the update: `current` is replaced in one rename, never missing.
       const swap = join(dir, "yt-dlp.swap");
-      if (await exists(current)) await rename(current, swap);
+      const had = await exists(current);
+      if (had) await copyFile(current, swap);
       await rename(previous, current);
-      if (await exists(swap)) await rename(swap, previous);
+      if (had) await rename(swap, previous);
       versionCache.delete(current);
       await writeMeta({
         version: (await versionOf(current)) ?? undefined,

@@ -123,7 +123,19 @@ export interface YoutubeDeps {
   sleep?: (ms: number) => Promise<void>;
   /** The `safeFetch` for yt-dlp updates (release host allow-list). Absent: updates are refused. */
   fetchRelease?: import("../podcasts/safe-fetch.js").SafeFetch;
+  /**
+   * A `safeFetch` for a source's cover: https only, bound to the cover's own host (a YouTube image
+   * host, or the Invidious instance), redirects only to YouTube's image hosts. Absent: no cover.
+   */
+  coverFetch?: (host: string) => import("../podcasts/safe-fetch.js").SafeFetch;
 }
+
+/** Where YouTube serves avatars and thumbnails: the only redirect targets a cover fetch follows. */
+export const COVER_REDIRECT_SUFFIXES = [
+  ".ytimg.com",
+  ".ggpht.com",
+  ".googleusercontent.com",
+] as const;
 
 type ListState = { itemId: string; code: string };
 
@@ -716,8 +728,15 @@ export function createYoutube(deps: YoutubeDeps) {
 
   /** The show's cover: the channel avatar or the playlist thumbnail, stored like an RSS cover. Best effort. */
   async function storeCover(itemId: string, url: string | null): Promise<void> {
-    if (!url) return;
-    await refreshCover(deps.env, itemId, url);
+    if (!url || !deps.coverFetch) return;
+    let host: string;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      return;
+    }
+    // Not the general podcast fetch (any public host, http too, on every redirect hop).
+    await refreshCover({ ...deps.env, fetch: deps.coverFetch(host) }, itemId, url);
   }
 
   const coverTried = new Map<string, number>();
@@ -1620,7 +1639,10 @@ export function createYoutube(deps: YoutubeDeps) {
     workers,
     tool,
     /** Admin "Update now" (and the daily job). */
-    update: () => updateYtdlp("manual"),
+    update: async () => {
+      requireEnabled(); // off means no request of this spec, an admin click included (hard rule 6)
+      return updateYtdlp("manual");
+    },
     async rollback() {
       const outcome = await tool.rollback();
       deps.metrics.youtubeYtdlpUpdates.inc({ outcome });
