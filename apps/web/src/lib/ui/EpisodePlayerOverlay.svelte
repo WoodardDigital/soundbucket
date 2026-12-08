@@ -4,10 +4,12 @@ import { coverColors, formatClock, formatLeft, formatSpoken } from "$lib/format"
 import { episodeDownloads } from "$lib/offline/episode-downloads.svelte";
 import { SKIP_BACK_MS, SKIP_FORWARD_MS, sleepLabel, speedLabel } from "$lib/player/controls";
 import { player } from "$lib/player/engine.svelte";
+import { CATEGORY_COLOR, SKIP_BUTTON_LABEL } from "$lib/player/skip";
 import { watchAvailability } from "$lib/player/watch";
 import { toggleDownload } from "$lib/podcasts/actions";
 import Cover from "./Cover.svelte";
 import Icon from "./Icon.svelte";
+import SegmentsSheet from "./SegmentsSheet.svelte";
 
 const t = $derived(player.target?.targetType === "episode" ? player.target : null);
 const colors = $derived(coverColors(t?.showTitle ?? ""));
@@ -25,6 +27,7 @@ const watch = $derived(
     : { shown: false, enabled: false, reason: null },
 );
 
+let segmentsOpen = $state(false);
 let collapseBtn = $state<HTMLButtonElement | null>(null);
 let preview = $state<number | null>(null);
 const dur = $derived(player.durationMs);
@@ -90,6 +93,18 @@ function onchange(e: Event) {
         </div>
       {/if}
       <div class="scrub" class:busy={player.loading}>
+        <div class="rangewrap">
+        {#if dur > 0 && player.segments.length > 0}
+          <div class="marks" aria-hidden="true">
+            {#each player.segments as seg (seg.id)}
+              <span
+                class="mark"
+                data-category={seg.category}
+                style="left: {Math.min(100, (seg.startMs / dur) * 100)}%; width: {Math.max(0.5, ((Math.min(seg.endMs, dur) - seg.startMs) / dur) * 100)}%; background: {CATEGORY_COLOR[seg.category]}"
+              ></span>
+            {/each}
+          </div>
+        {/if}
         <input
           type="range"
           class="range"
@@ -103,12 +118,19 @@ function onchange(e: Event) {
           {oninput}
           {onchange}
         />
+        </div>
         <div class="times">
           <span>{formatClock(value)}</span>
           <span>-{formatClock(Math.max(0, dur - value))}</span>
         </div>
         <p class="book">{player.percent}% · {formatLeft(player.leftMs)}</p>
       </div>
+      {#if player.activeSegment}
+        {@const seg = player.activeSegment}
+        <div class="skipbar">
+          <button class="skipbtn" onclick={() => player.skipSegment(seg)}>{SKIP_BUTTON_LABEL[seg.category]}</button>
+        </div>
+      {/if}
       <div class="transport">
         <button class="t52" aria-label="Back 15 seconds" onclick={() => player.skip(-SKIP_BACK_MS)}>
           <Icon name="skip-back-15" size={32} />
@@ -127,6 +149,11 @@ function onchange(e: Event) {
         <button class="ex" class:on={sleepOn} aria-label="{sleepLabel(player.sleep)}, tap to change" onclick={() => player.cycleSleep()}>
           <Icon name="moon" /><span class="cap">{sleepOn ? sleepLabel(player.sleep) : "Sleep timer"}</span>
         </button>
+        {#if player.segments.length > 0}
+          <button class="ex" aria-label="Skipped parts of this episode" onclick={() => (segmentsOpen = true)}>
+            <Icon name="settings" /><span class="cap">Skipping</span>
+          </button>
+        {/if}
         {#if t.episode?.canDownload}
           <button
             class="ex"
@@ -147,6 +174,8 @@ function onchange(e: Event) {
     </div>
   </div>
 {/if}
+
+<SegmentsSheet open={segmentsOpen} onclose={() => (segmentsOpen = false)} />
 
 <style>
   .overlay {
@@ -296,6 +325,39 @@ function onchange(e: Event) {
     border-radius: 50%;
     border: 0;
     background: var(--accent);
+  }
+  .rangewrap {
+    position: relative;
+  }
+  .marks {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 22px;
+    height: 4px;
+    pointer-events: none;
+  }
+  .mark {
+    position: absolute;
+    top: 0;
+    height: 4px;
+    border-radius: 2px;
+    opacity: 0.9;
+  }
+  .skipbar {
+    display: flex;
+    justify-content: center;
+    padding: 8px 24px 0;
+  }
+  .skipbtn {
+    min-height: 48px;
+    padding: 0 22px;
+    border-radius: 24px;
+    background: var(--chip);
+    border: 1px solid var(--border-strong);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
   }
   .times {
     display: flex;

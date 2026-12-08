@@ -48,6 +48,8 @@ import {
   EpisodeAudioState as EpisodeAudioStateSchema,
   type EpisodeDetail,
   EpisodeDetail as EpisodeDetailSchema,
+  type EpisodeSegmentsResponse,
+  EpisodeSegmentsResponse as EpisodeSegmentsResponseSchema,
   type EpisodeStreamResponse,
   EpisodeStreamResponse as EpisodeStreamResponseSchema,
   type EpisodesResponse,
@@ -123,16 +125,24 @@ import {
   type RadioRequest,
   type RadioResponse,
   RadioResponse as RadioResponseSchema,
+  type ReportedSegmentsResponse,
+  ReportedSegmentsResponse as ReportedSegmentsResponseSchema,
   type RequestListResponse,
   RequestListResponse as RequestListResponseSchema,
   type RequestSearchResponse,
   RequestSearchResponse as RequestSearchResponseSchema,
   type RequestsConfig,
   RequestsConfig as RequestsConfigSchema,
+  type SegmentFlagPut,
+  type SegmentFlagResponse,
+  SegmentFlagResponse as SegmentFlagResponseSchema,
   type SessionResponse,
   SessionResponse as SessionResponseSchema,
   type SetupStatus,
   SetupStatus as SetupStatusSchema,
+  type SkipPrefsPut,
+  type SkipPrefsResponse,
+  SkipPrefsResponse as SkipPrefsResponseSchema,
   type SmartPreviewResponse,
   SmartPreviewResponse as SmartPreviewResponseSchema,
   type SmartRules,
@@ -238,6 +248,12 @@ type Opts = {
   public?: boolean;
   schema?: { safeParse(data: unknown): { success: boolean; data?: unknown } };
   fetchImpl?: typeof fetch;
+  /** Extra request headers (for example `If-None-Match`). */
+  headers?: Record<string, string>;
+  /** A 304 resolves to `null` instead of failing. */
+  allowNotModified?: boolean;
+  /** Sees the successful response (to read a header such as `ETag`). */
+  onResponse?: (res: Response) => void;
 };
 
 function buildUrl(path: string, query?: Opts["query"]): string {
@@ -255,6 +271,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
   const headers: Record<string, string> = {
     "X-SoundBucket-Client": "web",
     Accept: "application/json",
+    ...opts.headers,
   };
   let body: string | undefined;
   if (opts.body !== undefined) {
@@ -276,6 +293,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     throw new ApiError({ kind: "network", message: "Can't reach the server" });
   }
   hooks.onNetworkState?.(false);
+  if (res.status === 304 && opts.allowNotModified) return null as T;
 
   if (!res.ok) {
     let code = "unknown";
@@ -313,6 +331,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     throw err;
   }
 
+  opts.onResponse?.(res);
   if (res.status === 204) return undefined as T;
   let data: unknown;
   try {
@@ -926,6 +945,47 @@ export const api = {
     request<void>(`/api/podcasts/${enc(id)}/follow`, { method: "PUT" }),
   unfollowPodcast: (id: string) =>
     request<void>(`/api/podcasts/${enc(id)}/follow`, { method: "DELETE" }),
+  // ---- skip segments (YOUTUBE-ADSKIP-SPEC 6 and 8) ----
+  /** `null` when `etag` still matches (304). `onEtag` gets the new tag. */
+  episodeSegments: (
+    id: string,
+    opts: { etag?: string | null; onEtag?: (tag: string | null) => void } = {},
+  ) =>
+    request<EpisodeSegmentsResponse | null>(`/api/episodes/${enc(id)}/segments`, {
+      headers: opts.etag ? { "If-None-Match": opts.etag } : undefined,
+      allowNotModified: true,
+      onResponse: (res) => opts.onEtag?.(res.headers.get("ETag")),
+      schema: EpisodeSegmentsResponseSchema,
+    }),
+  skipPrefs: () =>
+    request<SkipPrefsResponse>("/api/skip-prefs", { schema: SkipPrefsResponseSchema }),
+  putSkipDefault: (body: SkipPrefsPut) =>
+    request<unknown>("/api/skip-prefs/default", { method: "PUT", body }),
+  putShowSkip: (itemId: string, body: SkipPrefsPut) =>
+    request<unknown>(`/api/skip-prefs/shows/${enc(itemId)}`, { method: "PUT", body }),
+  deleteShowSkip: (itemId: string) =>
+    request<void>(`/api/skip-prefs/shows/${enc(itemId)}`, { method: "DELETE" }),
+  flagSegment: (id: string, body: SegmentFlagPut) =>
+    request<SegmentFlagResponse>(`/api/segments/${enc(id)}/flag`, {
+      method: "POST",
+      body,
+      schema: SegmentFlagResponseSchema,
+    }),
+  unflagSegment: (id: string) =>
+    request<unknown>(`/api/segments/${enc(id)}/flag`, { method: "DELETE" }),
+  adminReportedSegments: () =>
+    request<ReportedSegmentsResponse>("/api/admin/segments/reported", {
+      schema: ReportedSegmentsResponseSchema,
+    }),
+  adminRestoreSegment: (id: string) =>
+    request<unknown>(`/api/admin/segments/${enc(id)}/restore`, { method: "POST", body: {} }),
+  adminDeleteSegment: (id: string) =>
+    request<unknown>(`/api/admin/segments/${enc(id)}`, { method: "DELETE" }),
+  adminRefreshSegments: (episodeId: string) =>
+    request<unknown>(`/api/admin/episodes/${enc(episodeId)}/segments/refresh`, {
+      method: "POST",
+      body: {},
+    }),
   hideHomeEpisodes: (episodeIds: string[]) =>
     request<void>("/api/home/hidden-episodes", { method: "POST", body: { episodeIds } }),
   unhideHomeEpisode: (episodeId: string) =>

@@ -5,10 +5,12 @@
  */
 import type {
   EpisodeDetail,
+  EpisodeSegment,
   EpisodeStreamResponse,
   ItemDetail,
   ItemSummary,
   ProgressRow,
+  SegmentFlagPut,
   StreamResponse,
 } from "@soundbucket/api";
 import { ApiError, api } from "../api/client";
@@ -55,6 +57,7 @@ import {
   scopeAt,
 } from "./position";
 import { reportPlaybackFailure } from "./report";
+import { SKIP_TOAST_MS, SKIP_TOAST_NOUN, SkipTracker } from "./skip";
 import {
   bookTarget,
   canFallBackToProxy,
@@ -69,6 +72,8 @@ import { type MediaLike, WatchMachine } from "./watch";
 const SPEED_KEY = "sb.speed";
 const PROGRESS_EVERY_MS = 10_000;
 const STALL_MS = 10_000;
+/** Resuming play re-reads the skip segments when they are older than this. */
+const SEGMENTS_STALE_MS = 5 * 60_000;
 
 /** The device default speed: the last speed picked for any book. A book with no saved speed uses it. */
 function loadSpeed(): number {
@@ -105,6 +110,15 @@ class Player {
   /** The loaded copy comes from OPFS rather than the network. */
   offlineSource = $state(false);
 
+  /** Skip segments of the loaded episode for this member (empty for books and unfetched episodes). */
+  segments = $state<EpisodeSegment[]>([]);
+  /** The segment the position is inside right now: drives the "Skip sponsor" button. */
+  activeSegment = $state<EpisodeSegment | null>(null);
+
+  private skipTracker = new SkipTracker();
+  private segEtag: string | null = null;
+  private segFetchedAt = 0;
+  private skipBusy = false;
   private audio: HTMLAudioElement | null = null;
   private fileIdx = 0;
   private stream: StreamResponse | null = null;
@@ -353,6 +367,7 @@ class Player {
     this.listenedMs = 0;
     this.playStartedAt = null;
     this.target = target;
+    this.resetSegments();
     this.installHandlers();
     this.loading = true;
     this.sleep = SLEEP_OFF;
@@ -467,6 +482,8 @@ class Player {
         this.objectUrl = URL.createObjectURL(f);
         this.offlineSource = true;
         this.epVia = null;
+        // The downloaded copy's file id is not recorded, so no range can be trusted for it (rule 2).
+        this.resetSegments();
         return this.objectUrl;
       }
     }
@@ -474,6 +491,8 @@ class Player {
     try {
       if (!this.epStream || streamNeedsRefresh(this.epStream.expiresAt, Date.now())) {
         this.epStream = await api.episodeStream(t.id);
+        // A new stream may be a new copy of the episode: segments are re-read (cheap, ETag).
+        void this.refreshSegments();
       }
     } catch (err) {
       this.fail(err);
@@ -545,6 +564,9 @@ class Player {
     const a = this.el();
     if (!this.target) return;
     this.wantPlay = true;
+    // Segments are re-read when playback resumes after a while: the episode's file may have changed.
+    if (this.target.targetType === "episode" && Date.now() - this.segFetchedAt > SEGMENTS_STALE_MS)
+      void this.refreshSegments();
     if (!a.src && !(await this.reopen())) return;
     if (this.watching && this.video) {
       await this.video.play().catch(() => undefined);
@@ -754,6 +776,7 @@ class Player {
     if (this.audio) this.audio.removeAttribute("src");
     this.releaseObjectUrl();
     this.target = null;
+    this.resetSegments();
     this.epStream = null;
     this.proxyFor.clear();
     this.handlersFor = null;
@@ -807,11 +830,130 @@ class Player {
     if (a === this.audio && this.pendingSeekSec !== null) return;
     this.positionMs = bookPosition(this.target.files, this.fileIdx, a.currentTime);
     this.updatePositionState();
+    this.checkSkip(a);
   }
 
   private onSeeked(): void {
     this.onTime();
+    this.skipTracker.userSeeked(this.positionMs);
     this.writeProgress();
+  }
+
+  // ---- skip segments (YOUTUBE-ADSKIP-SPEC 7) ---------------------------------------------
+
+  private resetSegments(): void {
+    this.skipTracker.clear();
+    this.segEtag = null;
+    this.segFetchedAt = 0;
+    this.skipBusy = false;
+    this.segments = [];
+    this.activeSegment = null;
+  }
+
+  private syncSegments(): void {
+    this.segments = this.skipTracker.segments;
+    this.activeSegment = this.skipTracker.active(this.positionMs);
+  }
+
+  /** Fetch (or revalidate) the segments of the loaded episode. Best effort: failures skip nothing. */
+  async refreshSegments(force = false): Promise<void> {
+    const t = this.target;
+    if (t?.targetType !== "episode" || this.offlineSource) return;
+    const id = t.id;
+    let tag: string | null = null;
+    try {
+      const r = await api.episodeSegments(id, {
+        etag: force ? null : this.segEtag,
+        onEtag: (x) => (tag = x),
+      });
+      if (this.target?.id !== id || this.offlineSource) return;
+      this.segFetchedAt = Date.now();
+      if (r) {
+        this.skipTracker.set(r);
+        this.segEtag = tag;
+        this.syncSegments();
+      }
+    } catch {
+      // offline or a server hiccup: keep what we have
+    }
+  }
+
+  private checkSkip(a: HTMLMediaElement): void {
+    if (this.target?.targetType !== "episode" || this.skipTracker.segments.length === 0) {
+      if (this.activeSegment) this.activeSegment = null;
+      return;
+    }
+    const seg = this.skipTracker.active(this.positionMs);
+    if ((seg?.id ?? null) !== (this.activeSegment?.id ?? null)) this.activeSegment = seg;
+    if (this.skipBusy || a.seeking || a.paused) return;
+    const hit = this.skipTracker.tick(this.positionMs);
+    if (!hit) return;
+    this.skipBusy = true;
+    setTimeout(() => {
+      this.skipBusy = false;
+    }, 800);
+    const { segment } = hit;
+    void this.seekTo(hit.toMs);
+    toast.show(`Skipped ${SKIP_TOAST_NOUN[segment.category]}.`, {
+      ms: SKIP_TOAST_MS,
+      action: {
+        label: "Undo",
+        run: () => {
+          this.skipTracker.allow(segment.id);
+          void this.seekTo(segment.startMs);
+        },
+      },
+    });
+  }
+
+  /** The "Skip sponsor" button: seek to the end of the segment. */
+  skipSegment(seg: EpisodeSegment): void {
+    void this.seekTo(this.skipTracker.buttonTarget(seg));
+  }
+
+  /** "Turn off this segment": gone for this member at once, with an Undo. */
+  async turnOffSegment(seg: EpisodeSegment): Promise<void> {
+    try {
+      await api.flagSegment(seg.id, { kind: "off" });
+    } catch (err) {
+      toast.show(
+        err instanceof ApiError && err.isNetwork
+          ? "You're offline"
+          : "Couldn't turn it off. Try again.",
+      );
+      return;
+    }
+    this.skipTracker.remove(seg.id);
+    this.syncSegments();
+    toast.show("Segment turned off.", {
+      ms: SKIP_TOAST_MS,
+      action: {
+        label: "Undo",
+        run: () => {
+          void api
+            .unflagSegment(seg.id)
+            .then(() => this.refreshSegments(true))
+            .catch(() => toast.show("Couldn't undo. Try again."));
+        },
+      },
+    });
+  }
+
+  /** "Not an ad / wrong place": a report, which also hides the segment for this member. */
+  async reportSegment(seg: EpisodeSegment, reason?: SegmentFlagPut["reason"]): Promise<void> {
+    try {
+      await api.flagSegment(seg.id, reason ? { kind: "report", reason } : { kind: "report" });
+    } catch (err) {
+      toast.show(
+        err instanceof ApiError && err.isNetwork
+          ? "You're offline"
+          : "Couldn't send the report. Try again.",
+      );
+      return;
+    }
+    this.skipTracker.remove(seg.id);
+    this.syncSegments();
+    toast.show("Thanks. That segment is hidden for you.");
   }
 
   private async onEnded(): Promise<void> {

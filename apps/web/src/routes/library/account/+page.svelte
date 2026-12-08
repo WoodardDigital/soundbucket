@@ -8,6 +8,7 @@ import { session } from "$lib/auth/session.svelte";
 import ConnectedApps from "$lib/connect/ConnectedApps.svelte";
 import { timeAgo } from "$lib/format";
 import { musicAutoplay } from "$lib/music/autoplay-pref";
+import SkipSettings from "$lib/podcasts/SkipSettings.svelte";
 import { choiceFromPrefs, type SchemeChoice, type ThemeName, theme } from "$lib/theme.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import QuotaBar from "$lib/ui/QuotaBar.svelte";
@@ -321,6 +322,14 @@ onMount(() => {
   </div>
 {/if}
 
+{#if session.podcastLibraries.length > 0}
+  <h2 class="section-title sec">Skipping</h2>
+  <div class="card" data-testid="skipping">
+    <p class="skiphelp">What to do with sponsor and promo segments in podcast episodes. A show can override this on its own page.</p>
+    <SkipSettings />
+  </div>
+{/if}
+
 <h2 class="section-title sec big">Change password</h2>
 <form class="form" onsubmit={savePassword}>
   <div class="field"><label for="pw-cur">Current password</label>
@@ -477,6 +486,7 @@ onMount(() => {
   .check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; cursor: pointer; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
   .sec.big { margin-top: 32px; }
+  .skiphelp { margin: 0; font-size: 13px; color: var(--text-2); }
   .form { margin: 0 16px; display: flex; flex-direction: column; gap: 4px; }
   .form .btn-primary { margin-top: 16px; height: 48px; }
   .ok { font-size: 13px; color: var(--ok); margin-top: 8px; }

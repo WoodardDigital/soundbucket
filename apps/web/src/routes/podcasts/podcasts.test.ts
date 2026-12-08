@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   discover: vi.fn(),
   create: vi.fn(),
   loadEpisodeById: vi.fn(),
+  ytConfig: vi.fn(),
 }));
 
 vi.mock("$app/navigation", () => ({ goto: (...a: unknown[]) => h.goto(...a) }));
@@ -22,6 +23,10 @@ vi.mock("$lib/api/client", async (orig) => ({
     createPodcast: h.create,
   },
 }));
+vi.mock("$lib/youtube/api", async (orig) => ({
+  ...(await orig<typeof import("$lib/youtube/api")>()),
+  youtubeApi: { config: (...a: unknown[]) => h.ytConfig(...a) },
+}));
 vi.mock("$lib/player/engine.svelte", () => ({
   player: { loadEpisodeById: (...a: unknown[]) => h.loadEpisodeById(...a), openFull: vi.fn() },
 }));
@@ -32,6 +37,7 @@ import { session } from "$lib/auth/session.svelte";
 import { episodeDownloads } from "$lib/offline/episode-downloads.svelte";
 import AddPodcastSheet from "$lib/podcasts/AddPodcastSheet.svelte";
 import { episode, podcastLib, show } from "$lib/testing/podcast-fixtures";
+import { youtubeConfig } from "$lib/youtube/config.svelte";
 import Podcasts from "./+page.svelte";
 
 const caps: PodcastCapabilities = {
@@ -61,6 +67,8 @@ function as(
 beforeEach(() => {
   vi.clearAllMocks();
   as("listener");
+  youtubeConfig.enabled = false;
+  h.ytConfig.mockResolvedValue({ enabled: false });
   h.podcasts.mockResolvedValue({ podcasts: shows, total: shows.length, capabilities: caps });
   h.episodes.mockResolvedValue({
     episodes: [
@@ -113,6 +121,27 @@ describe("Podcasts tab", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Play The lighthouse keepers" }));
     expect(h.loadEpisodeById).toHaveBeenCalledWith("e1", { autoplay: true });
     expect(screen.getAllByRole("button", { name: /Download episode/ })).toHaveLength(2);
+  });
+
+  it("offers 'Add YouTube channel or playlist' only when YouTube is on and the member may add podcasts", async () => {
+    h.ytConfig.mockResolvedValue({ enabled: true });
+    render(Podcasts);
+    expect(
+      await screen.findByRole("button", { name: /Add YouTube channel or playlist/ }),
+    ).toBeInTheDocument();
+    cleanup();
+    youtubeConfig.enabled = false;
+    h.ytConfig.mockResolvedValue({ enabled: false });
+    render(Podcasts);
+    await screen.findByRole("button", { name: /Add podcast/ });
+    await waitFor(() => expect(h.ytConfig).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /Add YouTube/ })).toBeNull();
+    cleanup();
+    h.ytConfig.mockResolvedValue({ enabled: true });
+    as("listener", []);
+    render(Podcasts);
+    await screen.findByRole("heading", { name: "Subscriptions" });
+    expect(screen.queryByRole("button", { name: /Add YouTube/ })).toBeNull();
   });
 
   it("Add podcast is shown to anyone with a podcast library, and to nobody else", async () => {

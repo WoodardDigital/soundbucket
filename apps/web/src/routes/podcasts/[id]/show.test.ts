@@ -17,6 +17,9 @@ const h = vi.hoisted(() => ({
   load: vi.fn(),
   startWatch: vi.fn(),
   runAuto: vi.fn(),
+  skipPrefs: vi.fn(),
+  putShowSkip: vi.fn(),
+  ytPatch: vi.fn(),
 }));
 
 vi.mock("$app/navigation", () => ({ goto: (...a: unknown[]) => h.goto(...a) }));
@@ -36,7 +39,13 @@ vi.mock("$lib/api/client", async (orig) => ({
     deletePodcast: h.del,
     episode: h.episode,
     pinEpisode: h.pin,
+    skipPrefs: h.skipPrefs,
+    putShowSkip: h.putShowSkip,
   },
+}));
+vi.mock("$lib/youtube/api", async (orig) => ({
+  ...(await orig<typeof import("$lib/youtube/api")>()),
+  youtubeApi: { patchOptions: (...a: unknown[]) => h.ytPatch(...a) },
 }));
 vi.mock("$lib/player/engine.svelte", () => ({
   player: {
@@ -571,5 +580,64 @@ describe("Show: multi-select", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Select" }));
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("toolbar", { name: "Selected episodes" })).toBeNull();
+  });
+});
+
+describe("skipping and YouTube options", () => {
+  const prefs = {
+    default: { sponsor: "button", selfpromo: "button", intro: "off", outro: "off" },
+    shows: {},
+  };
+
+  it("any member can set this show's skipping from the show page", async () => {
+    h.skipPrefs.mockResolvedValue(prefs);
+    h.putShowSkip.mockResolvedValue({});
+    render(Show);
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Skipping settings for this show" }),
+    );
+    const sponsors = await screen.findByRole("group", { name: "Sponsors" });
+    await fireEvent.click(within(sponsors).getByRole("button", { name: "Skip automatically" }));
+    expect(h.putShowSkip).toHaveBeenCalledWith("p1", { sponsor: "auto" });
+  });
+
+  it("only the manager of a YouTube show sees its options, with the saved values", async () => {
+    const youtube = {
+      kind: "channel",
+      id: "UC_EXAMPLE1",
+      options: { audioOnly: true, maxMinutes: null, skipShorts: true, backfill: 10 },
+    };
+    h.podcast.mockResolvedValue({ ...showDetail(), youtube });
+    render(Show);
+    await screen.findByRole("heading", { name: "Field Notes" });
+    expect(screen.queryByRole("button", { name: "YouTube options for this show" })).toBeNull();
+    cleanup();
+    as("library_admin");
+    h.podcast.mockResolvedValue({ ...showDetail({ canManage: true }), youtube });
+    h.ytPatch.mockResolvedValue({});
+    render(Show);
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "YouTube options for this show" }),
+    );
+    const shorts = await screen.findByLabelText(/Skip Shorts/);
+    expect(shorts).toBeChecked();
+    await fireEvent.click(shorts);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(h.ytPatch).toHaveBeenCalledWith("p1", {
+        audioOnly: true,
+        maxMinutes: null,
+        skipShorts: false,
+        backfill: 10,
+      }),
+    );
+  });
+
+  it("a plain podcast has no YouTube options", async () => {
+    as("library_admin");
+    h.podcast.mockResolvedValue(showDetail({ canManage: true }));
+    render(Show);
+    await screen.findByRole("button", { name: /Episodes: Stream. Tap to change./ });
+    expect(screen.queryByRole("button", { name: "YouTube options for this show" })).toBeNull();
   });
 });

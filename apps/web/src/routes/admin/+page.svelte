@@ -5,6 +5,8 @@ import ConnectionsAdmin from "$lib/admin/ConnectionsAdmin.svelte";
 import LibrariesAdmin from "$lib/admin/LibrariesAdmin.svelte";
 import LidarrStatusCard from "$lib/admin/LidarrStatusCard.svelte";
 import { shownName } from "$lib/admin/names";
+import ReportedSegmentsAdmin from "$lib/admin/ReportedSegmentsAdmin.svelte";
+import YouTubeAdmin from "$lib/admin/YouTubeAdmin.svelte";
 import {
   type AdminGrant,
   type AdminInvite,
@@ -20,7 +22,7 @@ import Icon from "$lib/ui/Icon.svelte";
 import QuotaBar from "$lib/ui/QuotaBar.svelte";
 import { compactBytes, parseSize, type SizeUnit, toField } from "$lib/upload/format";
 
-type Tab = "users" | "invites" | "bandwidth" | "requests" | "connections";
+type Tab = "users" | "invites" | "bandwidth" | "requests" | "connections" | "youtube";
 type Level = "none" | GrantRole | "listener_upload";
 
 const BASE_TABS: { id: Tab; label: string }[] = [
@@ -28,6 +30,7 @@ const BASE_TABS: { id: Tab; label: string }[] = [
   { id: "invites", label: "Invites" },
   { id: "bandwidth", label: "Bandwidth" },
   { id: "connections", label: "Connections" },
+  { id: "youtube", label: "YouTube" },
 ];
 // Album requests exist only when Lidarr is set up on the server.
 const TABS = $derived(
@@ -668,6 +671,9 @@ function tabKey(e: KeyboardEvent): void {
       </section>
     {:else if tab === "connections"}
       <ConnectionsAdmin />
+    {:else if tab === "youtube"}
+      <YouTubeAdmin />
+      <ReportedSegmentsAdmin />
     {:else if tab === "bandwidth"}
       <BandwidthAdmin />
     {:else if tab === "requests"}

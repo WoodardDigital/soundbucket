@@ -17,6 +17,8 @@ import { showsFromDownloads } from "$lib/podcasts/format";
 import ShowTile from "$lib/podcasts/ShowTile.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import { toast } from "$lib/ui/toast.svelte";
+import AddYouTubeSheet from "$lib/youtube/AddYouTubeSheet.svelte";
+import { youtubeConfig } from "$lib/youtube/config.svelte";
 
 let shows = $state<PodcastSummary[]>([]);
 let capabilities = $state<PodcastCapabilities>({
@@ -29,6 +31,7 @@ let capabilities = $state<PodcastCapabilities>({
 let loaded = $state(false);
 let loadError = $state<string | null>(null);
 let addOpen = $state(false);
+let addYtOpen = $state(false);
 
 // Anyone with a podcast library may add podcasts (saving episodes depends on their storage).
 const canManage = $derived(session.podcastLibraries.length > 0);
@@ -93,6 +96,7 @@ async function loadShows() {
 
 onMount(() => {
   if (!session.offline) {
+    if (canManage) void youtubeConfig.load();
     reloadShows();
     latest.reset();
   } else loaded = true;
@@ -129,9 +133,16 @@ async function markSelected(played: boolean): Promise<void> {
   <div class="head">
     <h1 class="page-title">Podcasts</h1>
     {#if canManage}
+      <div class="adds">
       <button class="add" disabled={offline} title={offline ? "You're offline" : undefined} onclick={() => (addOpen = true)}>
         <Icon name="plus" size={18} />Add podcast
       </button>
+      {#if youtubeConfig.enabled}
+        <button class="add" disabled={offline} title={offline ? "You're offline" : undefined} onclick={() => (addYtOpen = true)}>
+          <Icon name="plus" size={18} />Add YouTube channel or playlist
+        </button>
+      {/if}
+      </div>
     {/if}
   </div>
   {#if offline && canManage}<p class="note">You're offline</p>{/if}
@@ -197,6 +208,9 @@ async function markSelected(played: boolean): Promise<void> {
   {/if}
 </div>
 
+{#if youtubeConfig.enabled}
+  <AddYouTubeSheet open={addYtOpen} onclose={() => (addYtOpen = false)} onadded={() => reloadShows()} />
+{/if}
 <AddPodcastSheet open={addOpen} onclose={() => (addOpen = false)} {capabilities} onadded={() => reloadShows()} />
 
 <style>
@@ -213,6 +227,12 @@ async function markSelected(played: boolean): Promise<void> {
     align-items: center;
     justify-content: space-between;
     padding: 0 16px;
+  }
+  .adds {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
   }
   .add {
     height: 44px;

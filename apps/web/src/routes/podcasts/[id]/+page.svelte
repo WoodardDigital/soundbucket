@@ -25,10 +25,13 @@ import EpisodeSelectionBar from "$lib/podcasts/EpisodeSelectionBar.svelte";
 import EpisodeSheet from "$lib/podcasts/EpisodeSheet.svelte";
 import { feedErrorReason, podcastStorageFor, READ_ONLY_TEXT } from "$lib/podcasts/format";
 import ModeSheet from "$lib/podcasts/ModeSheet.svelte";
+import SkipSettings from "$lib/podcasts/SkipSettings.svelte";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import Sheet from "$lib/ui/Sheet.svelte";
 import { toast } from "$lib/ui/toast.svelte";
+import { type YoutubeOptions, youtubeOf } from "$lib/youtube/api";
+import YouTubeShowOptions from "$lib/youtube/YouTubeShowOptions.svelte";
 
 const id = $derived(page.params.id as string);
 
@@ -53,6 +56,11 @@ let auto = $state<AutoSetting>("off");
 let followBusy = $state(false);
 let menuOpen = $state(false);
 let modeOpen = $state(false);
+let skipOpen = $state(false);
+let ytOpen = $state(false);
+let ytSaved = $state<YoutubeOptions | null>(null);
+const yt = $derived(youtubeOf(show));
+const ytOptions = $derived(ytSaved ?? yt?.options ?? null);
 let removeOpen = $state(false);
 let deletePreserved = $state(false);
 let removing = $state(false);
@@ -298,6 +306,20 @@ const modeHelp = $derived(
           </div>
         {/if}
         <div class="sep"></div>
+        {#if canManage && yt && ytOptions}
+          <button class="mode" aria-label="YouTube options for this show" onclick={() => (ytOpen = true)}>
+            <span class="mt"><span class="ml">YouTube options</span><span class="mh">{ytOptions.skipShorts ? "Skipping Shorts" : "Including Shorts"}{ytOptions.audioOnly ? " · audio only" : " · keeps video"}</span></span>
+            <span class="chg">Edit<Icon name="chevron" size={18} /></span>
+          </button>
+          <div class="sep"></div>
+        {/if}
+        {#if !offline}
+          <button class="mode" aria-label="Skipping settings for this show" onclick={() => (skipOpen = true)}>
+            <span class="mt"><span class="ml">Skipping</span><span class="mh">Sponsors, promos, intros and outros</span></span>
+            <span class="chg">Edit<Icon name="chevron" size={18} /></span>
+          </button>
+          <div class="sep"></div>
+        {/if}
         <div class="auto" role="group" aria-label="Auto-download on this phone">
           <span class="ml">Auto-download on this phone</span>
           <div class="seg">
@@ -367,6 +389,16 @@ const modeHelp = $derived(
     onsaved={(d) => (show = d)}
   />
 {/if}
+
+{#if yt && ytOptions}
+  {#key ytOpen}
+    <YouTubeShowOptions open={ytOpen} onclose={() => (ytOpen = false)} podcastId={id} current={ytOptions} onsaved={(o) => (ytSaved = o)} />
+  {/key}
+{/if}
+
+<Sheet open={skipOpen} title="Skipping" onclose={() => (skipOpen = false)}>
+  <SkipSettings itemId={id} />
+</Sheet>
 
 <Sheet open={menuOpen} title={title} onclose={() => (menuOpen = false)}>
   <div class="menu">
