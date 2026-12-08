@@ -134,7 +134,12 @@ class FileDownloader(private val client: OkHttpClient) {
             )
             404 -> return Attempt.Over(FetchOutcome.Gone)
             409 -> return Attempt.Over(
-                if (errorCode(res) == "stale_item") FetchOutcome.Stale else FetchOutcome.Failed("conflict"),
+                when (val code = errorCode(res)) {
+                    "stale_item" -> FetchOutcome.Stale
+                    // A YouTube episode with no copy yet: say which state, and do not retry on our own.
+                    "youtube_not_ready" -> FetchOutcome.Failed(youtubeNotReadyCode(res) ?: code)
+                    else -> FetchOutcome.Failed("conflict")
+                },
             )
             429 -> return Attempt.Over(
                 FetchOutcome.Retry(errorCode(res) ?: "too_many_downloads", res.header("Retry-After")?.trim()?.toIntOrNull()?.coerceAtLeast(1) ?: 5),
@@ -205,6 +210,11 @@ class FileDownloader(private val client: OkHttpClient) {
         }
         return FetchOutcome.Done(size, etag)
     }
+
+    private fun youtubeNotReadyCode(res: Response): String? = runCatching {
+        val text = res.peekBody(8192).string()
+        Regex("\"state\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)?.let { "youtube_$it" }
+    }.getOrNull()
 
     private fun errorCode(res: Response): String? = runCatching {
         val text = res.peekBody(8192).string()

@@ -7,7 +7,11 @@ import kotlinx.serialization.Serializable
 data class ApiErrorEnvelope(val error: ApiErrorBody)
 
 @Serializable
-data class ApiErrorBody(val code: String, val message: String = "", val podcastId: String? = null)
+data class ApiErrorBody(val code: String, val message: String = "", val podcastId: String? = null,
+    /** `youtube_not_ready`: `downloading`, `not_downloaded` or `failed`, with [reason] for a failure. */
+    val state: String? = null,
+    val reason: String? = null,
+)
 
 /** Error codes clients branch on. */
 object ErrorCodes {

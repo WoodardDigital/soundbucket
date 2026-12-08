@@ -21,6 +21,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -329,8 +331,10 @@ class PlaybackEngine(
         skipper.load(episodeId, durationMs)
         segmentJob = scope.launch {
             launch {
-                source.observe(episodeId).collect { cached ->
-                    skipper.setSegments(episodeId, cached?.usable(downloaded, if (downloaded) null else resolver.episodeFileId(episodeId)).orEmpty(), cached?.durationMs)
+                // Both sides matter: the segments can load before the stream response names its file, or after.
+                val streamFile = if (downloaded) flowOf<String?>(null) else resolver.observeEpisodeFileId(episodeId)
+                combine(source.observe(episodeId), streamFile) { cached, fileId -> cached to fileId }.collect { (cached, fileId) ->
+                    skipper.setSegments(episodeId, cached?.usable(downloaded, fileId).orEmpty(), cached?.durationMs)
                 }
             }
             launch { runCatching { source.refresh(episodeId) } }
@@ -467,6 +471,12 @@ class PlaybackEngine(
                 }
             }
             Recovery.Skip -> skipCurrent(error, item)
+            is Recovery.NotReady -> {
+                attempt = 0
+                pendingRetry?.cancel()
+                ref?.let { resolver.invalidate(it) }
+                hub.setError(r.message)
+            }
             is Recovery.Fail -> {
                 hub.setError(r.message)
                 reporter?.playback(k?.wire ?: "unknown", r.source, error.errorCodeName, error.message ?: r.message)

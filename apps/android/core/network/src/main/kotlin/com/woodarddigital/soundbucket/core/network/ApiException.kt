@@ -17,6 +17,9 @@ class ApiException(
     cause: Throwable? = null,
     /** `already_subscribed` names the show that is already there. */
     val podcastId: String? = null,
+    /** `youtube_not_ready` carries the episode's [state] (`downloading`, `not_downloaded`, `failed`) and a failure [reason]. */
+    val state: String? = null,
+    val reason: String? = null,
 ) : IOException(message, cause) {
     companion object {
         const val NETWORK = "network_error"
@@ -31,7 +34,7 @@ class ApiException(
                 ?.let { runCatching { json.decodeFromString(ApiErrorEnvelope.serializer(), it).error }.getOrNull() }
             val code = parsed?.code ?: defaultCode(status)
             val retry = retryAfterHeader?.trim()?.toIntOrNull()?.coerceAtLeast(1)
-            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId)
+            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason)
         }
 
         private fun defaultCode(status: Int): String = when (status) {

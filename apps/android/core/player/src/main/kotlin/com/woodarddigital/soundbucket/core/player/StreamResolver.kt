@@ -3,9 +3,15 @@ package com.woodarddigital.soundbucket.core.player
 import com.woodarddigital.soundbucket.core.model.EpisodeStreamResponse
 import com.woodarddigital.soundbucket.core.model.ItemStreamResponse
 import com.woodarddigital.soundbucket.core.model.TrackStreamsRequest
+import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.PlaybackApi
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
@@ -18,6 +24,18 @@ data class ResolvedStream(val url: String, val mime: String?, val expiresAt: Lon
  * ExoPlayer's load error policy does not retry it (retries cannot help).
  */
 class TrackUnavailableException(val trackId: String) : FileNotFoundException("track $trackId is unavailable")
+
+/**
+ * A YouTube episode with no copy yet (`409 youtube_not_ready`). [state] is `downloading`, `not_downloaded` or `failed`.
+ * A FileNotFoundException so ExoPlayer does not retry it, and [RecoveryPolicy] shows [message] without retrying.
+ */
+class YoutubeNotReadyException(val state: String?, val reason: String?) : FileNotFoundException("youtube episode not ready: $state") {
+    val text: String get() = when (state) {
+        "downloading" -> "Downloading…"
+        "failed" -> "Download failed"
+        else -> "Not downloaded yet"
+    }
+}
 
 /** The book file or episode is not part of the stream the server described. Not retried either. */
 class StreamNotFoundException(message: String) : FileNotFoundException(message)
@@ -61,6 +79,11 @@ class StreamResolver(
     /** The file id the server named for a streamed episode, when it has been resolved and the server says. */
     fun episodeFileId(id: String): String? = episodes[id]?.fileId
 
+    private val _episodeFileIds = MutableStateFlow<Map<String, String?>>(emptyMap())
+
+    /** The file id of a streamed episode as it resolves (null until the stream response is in, or when the server names none). */
+    fun observeEpisodeFileId(id: String): Flow<String?> = _episodeFileIds.map { it[id] }.distinctUntilChanged()
+
     suspend fun resolve(ref: MediaRef): ResolvedStream = when (ref) {
         is MediaRef.Track -> resolveTrack(ref.id)
         is MediaRef.BookFile -> resolveBookFile(ref)
@@ -98,9 +121,15 @@ class StreamResolver(
         return ResolvedStream(absolute(file.url, serverBase()), file.mime.ifEmpty { null }, stream.expiresAt)
     }
 
+    private suspend fun fetchEpisode(id: String): EpisodeStreamResponse = try {
+        api.episodeStream(id)
+    } catch (e: ApiException) {
+        if (e.status == 409 && e.code == "youtube_not_ready") throw YoutubeNotReadyException(e.state, e.reason) else throw e
+    }
+
     private suspend fun resolveEpisode(id: String): ResolvedStream {
         val stream = episodes[id]?.takeIf { fresh(it.expiresAt) } ?: lock.withLock {
-            episodes[id]?.takeIf { fresh(it.expiresAt) } ?: api.episodeStream(id).also { episodes[id] = it }
+            episodes[id]?.takeIf { fresh(it.expiresAt) } ?: fetchEpisode(id).also { episodes[id] = it; _episodeFileIds.update { m -> m + (id to it.fileId) } }
         }
         val useProxy = id in episodesOnProxy && stream.fallbackUrl.isNotEmpty()
         val url = if (useProxy) stream.fallbackUrl else stream.url
@@ -131,6 +160,7 @@ class StreamResolver(
         unavailable.clear()
         books.clear()
         episodes.clear()
+        _episodeFileIds.value = emptyMap()
         episodesOnProxy.clear()
     }
 

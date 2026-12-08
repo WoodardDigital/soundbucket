@@ -379,6 +379,20 @@ private fun ManagerInfo(show: PodcastDetail, now: Long, onRetry: () -> Unit) {
                 fontSize = 12.sp,
             )
         }
+        show.youtube?.takeIf { it.listError != null }?.let { yt ->
+            Text(
+                "Couldn't list new videos: ${youtubeListErrorText(yt.listError)}",
+                color = c.dangerText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.dangerBg, RoundedCornerShape(8.dp))
+                    .border(1.dp, c.dangerBorder, RoundedCornerShape(8.dp))
+                    .padding(12.dp)
+                    .testTag("youtube_list_error"),
+            )
+        }
         if ((show.consecutiveFailures ?: 0) > 0) {
             val since = show.lastPolledAt?.let { shortDate(it) } ?: "the last check"
             Row(
@@ -481,6 +495,7 @@ fun EpisodeSheetContent(
                 lineHeight = 21.sp,
             )
         }
+        sheet.notReady?.let { Text(it, color = c.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp).testTag("sheet_not_ready")) }
         Box(
             Modifier
                 .padding(top = 16.dp)

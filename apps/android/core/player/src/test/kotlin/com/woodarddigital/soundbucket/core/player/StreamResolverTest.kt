@@ -2,6 +2,8 @@ package com.woodarddigital.soundbucket.core.player
 
 import com.woodarddigital.soundbucket.core.model.ItemStreamFile
 import com.woodarddigital.soundbucket.core.model.ItemStreamResponse
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -29,6 +31,15 @@ class StreamResolverTest {
         assertEquals(2, api.trackRequests.size)
         assertTrue(first.url.endsWith("sig=1"))
         assertTrue(second.url.endsWith("sig=2"))
+    }
+
+    @Test fun theEpisodeFileIdIsObservableOnceTheStreamResolves() = runTest {
+        api.episodeStreamAnswer = { com.woodarddigital.soundbucket.core.model.EpisodeStreamResponse(clock + 6 * 3_600_000, "presigned", "https://b/e", fileId = "f9") }
+        val seen = mutableListOf<String?>()
+        val job = launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) { resolver.observeEpisodeFileId("e1").toList(seen) }
+        resolver.resolve(MediaRef.Episode("e1"))
+        job.cancel()
+        assertEquals(listOf<String?>(null, "f9"), seen)
     }
 
     @Test fun justOutsideTheMarginStillUsesTheCache() = runTest {

@@ -72,6 +72,7 @@ class FakeOnline : LibraryOnline {
     var youtubeEnabled: Online<Boolean> = Online.Ok(false)
     var resolved: Online<YoutubeResolved> = Online.Failed(404, "not_found", "x")
     var createYoutube: (YoutubePodcastCreateRequest) -> Online<YoutubeCreated> = { Online.Failed(500, "internal_error", "x") }
+    var resolvedLibrary: String? = null
     var createdYoutube: YoutubePodcastCreateRequest? = null
     var patched: PodcastPatchRequest? = null
 
@@ -86,7 +87,7 @@ class FakeOnline : LibraryOnline {
     override suspend fun refreshPodcast(id: String): Online<Unit> { calls += "refresh:$id"; return refresh }
     override suspend fun clearPreserved(id: String, includePinned: Boolean): Online<Int> { calls += "clear:$id:$includePinned"; return clear }
     override suspend fun youtubeEnabled(): Online<Boolean> { return youtubeEnabled }
-    override suspend fun resolveYoutube(input: String): Online<YoutubeResolved> { calls += "youtube_resolve:$input"; return resolved }
+    override suspend fun resolveYoutube(input: String, libraryId: String?): Online<YoutubeResolved> { calls += "youtube_resolve:$input"; resolvedLibrary = libraryId; return resolved }
     override suspend fun createYoutubePodcast(request: YoutubePodcastCreateRequest): Online<YoutubeCreated> { createdYoutube = request; calls += "youtube_create:${request.source.id}"; return createYoutube(request) }
 }
 

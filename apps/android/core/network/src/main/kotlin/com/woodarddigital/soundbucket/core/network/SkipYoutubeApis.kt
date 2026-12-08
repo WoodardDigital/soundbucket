@@ -18,6 +18,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /** `routes/skip.ts`: segments, the member's skip modes and flags. Every route needs a session. */
 interface SkipApi {
@@ -55,9 +56,9 @@ interface YoutubeApi {
     suspend fun config(): YoutubeConfig
 
     @POST("api/youtube/resolve")
-    suspend fun resolve(@Body body: YoutubeResolveRequest): YoutubeResolved
+    suspend fun resolve(@Body body: YoutubeResolveRequest, @Query("library") library: String? = null): YoutubeResolved
 
-    /** `POST /api/podcasts` with `source` (409 `youtube_disabled`, `youtube_channel_limit`, `already_subscribed`). */
+    /** `POST /api/podcasts` with `source` (answers 201 with the full show; 409 `already_subscribed`, 403/409 `youtube_disabled`, `youtube_channel_limit`). */
     @POST("api/podcasts")
     suspend fun createShow(@Body body: YoutubePodcastCreateRequest): YoutubeCreated
 }

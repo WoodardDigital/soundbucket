@@ -12,6 +12,9 @@ sealed interface Recovery {
     /** Give up on a music track and go to the next one. */
     data object Skip : Recovery
 
+    /** A YouTube episode with no copy yet: stop and show [message] ("Downloading…"). Not retried, not reported. */
+    data class NotReady(val message: String) : Recovery
+
     /** Stop and show [message]. [source] is `stream` or `download` for the error report. */
     data class Fail(val message: String, val source: String) : Recovery
 }
@@ -41,6 +44,7 @@ object RecoveryPolicy {
     ): Recovery {
         val cause = generateSequence<Throwable>(error) { it.cause }.toList()
         if (cause.any { it is TrackUnavailableException }) return if (kind == PlayKind.Track) Recovery.Skip else Recovery.Fail(CHECK_CONNECTION, "stream")
+        cause.filterIsInstance<YoutubeNotReadyException>().firstOrNull()?.let { return Recovery.NotReady(it.text) }
         if (local) return Recovery.Fail(BAD_DOWNLOAD, "download")
         val http = cause.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
         if (http?.responseCode == 404 && kind == PlayKind.Book) return Recovery.Fail(GONE, "stream")

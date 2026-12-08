@@ -20,6 +20,9 @@ data class YoutubeResolved(
     val id: String,
     val displayName: String = "",
     val cover: String? = null,
+    val handle: String? = null,
+    /** A show for this source already exists in the library asked about. */
+    val alreadyAdded: Boolean = false,
 )
 
 /** The per-source options of 9.9. [skipShorts] is on by default; [maxMinutes] null means no limit. */
@@ -53,10 +56,20 @@ data class YoutubePodcastCreateRequest(
     val retention: Retention? = null,
 )
 
-/** The answer to creating a show: only the id is promised. The show itself is read when its page opens. */
+/** The answer to creating a show (201 with the full show detail): only the id is read, the rest is ignored. */
 @Serializable
 data class YoutubeCreated(val id: String)
 
 /** `PodcastDetail.youtube`: set for shows added from YouTube. */
 @Serializable
-data class YoutubeSourceInfo(val kind: String = "channel", val id: String = "", val options: YoutubeOptions = YoutubeOptions())
+data class YoutubeSourceInfo(
+    val kind: String = "channel",
+    val id: String = "",
+    val handle: String? = null,
+    val options: YoutubeOptions = YoutubeOptions(),
+    /** Managers only: a short code such as `bot_check` or `list_failed`; null when listing is fine. */
+    val listError: String? = null,
+    val lastListedAt: Long? = null,
+    /** Videos seen but not turned into episodes (Shorts, too long, live, unavailable). */
+    val skippedCount: Int = 0,
+)

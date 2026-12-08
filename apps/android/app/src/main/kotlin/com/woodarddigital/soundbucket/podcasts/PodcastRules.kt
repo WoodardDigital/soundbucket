@@ -39,7 +39,26 @@ val ADD_ERRORS: Map<String, String> = mapOf(
     "youtube_disabled" to "YouTube sources are turned off on this server.",
     "youtube_channel_limit" to "This server has reached its limit of YouTube sources.",
     "youtube_video_not_supported" to "That is a single video. Paste a channel or playlist link instead.",
+    "youtube_list_not_supported" to "That kind of YouTube list isn't supported. Paste a channel or a playlist link instead.",
+    "youtube_host_not_supported" to "That isn't a YouTube address.",
+    "youtube_input_invalid" to "That doesn't look like a YouTube channel or playlist. Check the link and try again.",
+    "youtube_blocked" to "YouTube is blocking this server right now. Try again later, or ask your admin.",
 )
+
+/** What to say about a YouTube episode that has no copy yet (`youtube_not_ready` with its `state`). */
+fun youtubeNotReadyText(state: String?): String = when (state) {
+    "downloading" -> "Downloading…"
+    "failed" -> "Download failed"
+    else -> "Not downloaded yet"
+}
+
+/** A YouTube show's `listError` code in words. */
+fun youtubeListErrorText(code: String?): String = when (code) {
+    "bot_check" -> "YouTube is asking this server to prove it isn't a bot."
+    "list_failed" -> "the list couldn't be read."
+    null, "" -> "unknown error."
+    else -> "$code."
+}
 
 val READ_ONLY_TEXT: String = ADD_ERRORS.getValue("bucket_read_only")
 

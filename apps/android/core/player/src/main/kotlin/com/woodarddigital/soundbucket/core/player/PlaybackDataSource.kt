@@ -73,7 +73,7 @@ private class SbResolver(private val resolver: StreamResolver) : ResolvingDataSo
             runBlocking { resolver.resolve(ref) }
         } catch (e: IOException) {
             // TrackUnavailableException and the like keep their type so the service can tell a skip from a retry.
-            throw if (e is TrackUnavailableException || e is StreamNotFoundException) e else ResolveFailedException(e)
+            throw if (e is TrackUnavailableException || e is StreamNotFoundException || e is YoutubeNotReadyException) e else ResolveFailedException(e)
         }
         // The cache key stays the sb:// URI: CacheDataSource computed it above this layer.
         return dataSpec.buildUpon().setUri(Uri.parse(stream.url)).build()

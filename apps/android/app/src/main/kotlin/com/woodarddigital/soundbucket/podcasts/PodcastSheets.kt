@@ -69,6 +69,7 @@ object PodcastSheetTags {
     const val YoutubeLookup = "add_youtube_lookup"
     const val YoutubeSubmit = "add_youtube_submit"
     const val YoutubeShorts = "add_youtube_shorts"
+    const val YoutubeAlreadyAdded = "add_youtube_already_added"
     fun result(feedUrl: String) = "discover_$feedUrl"
 }
 
@@ -334,7 +335,7 @@ private fun YoutubeAddSection(
         if (looking || input.isBlank()) return
         looking = true; error = null; existing = null; found = null
         scope.launch {
-            val r = ui.online.resolveYoutube(input)
+            val r = ui.online.resolveYoutube(input, library?.id)
             looking = false
             when (r) {
                 is Online.Ok -> found = r.value
@@ -382,7 +383,9 @@ private fun YoutubeAddSection(
     ) {
         Text(source.displayName.ifBlank { source.id }, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Text(if (source.kind == "playlist") "YouTube playlist" else "YouTube channel", color = c.muted, fontSize = 12.sp)
+        if (source.alreadyAdded) Text("Already added", color = c.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag(PodcastSheetTags.YoutubeAlreadyAdded))
     }
+    if (source.alreadyAdded) return
     YoutubeOptionRow("Audio only", "Off keeps the video too (larger files).", draft.audioOnly, null) { draft = draft.copy(audioOnly = it) }
     YoutubeOptionRow("Skip Shorts", "Leave out videos of a minute or less.", draft.skipShorts, PodcastSheetTags.YoutubeShorts) { draft = draft.copy(skipShorts = it) }
     SbTextField(

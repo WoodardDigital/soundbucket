@@ -82,7 +82,7 @@ interface LibraryOnline {
     suspend fun youtubeEnabled(): Online<Boolean>
 
     /** Parses a channel or playlist link or `@handle` on the server. Nothing is downloaded. */
-    suspend fun resolveYoutube(input: String): Online<YoutubeResolved>
+    suspend fun resolveYoutube(input: String, libraryId: String? = null): Online<YoutubeResolved>
 
     /** `POST /api/podcasts` with a YouTube `source`. 409 `youtube_disabled`, `youtube_channel_limit`, `already_subscribed`. */
     suspend fun createYoutubePodcast(request: YoutubePodcastCreateRequest): Online<YoutubeCreated>
@@ -154,7 +154,7 @@ class NetworkLibraryOnline @Inject internal constructor(
 
     override suspend fun youtubeEnabled() = podcastCall { youtubeApi.config().enabled }
 
-    override suspend fun resolveYoutube(input: String) = podcastCall { youtubeApi.resolve(YoutubeResolveRequest(input.trim())) }
+    override suspend fun resolveYoutube(input: String, libraryId: String?) = podcastCall { youtubeApi.resolve(YoutubeResolveRequest(input.trim()), libraryId) }
 
     override suspend fun createYoutubePodcast(request: YoutubePodcastCreateRequest) = podcastCall {
         val d = youtubeApi.createShow(request)

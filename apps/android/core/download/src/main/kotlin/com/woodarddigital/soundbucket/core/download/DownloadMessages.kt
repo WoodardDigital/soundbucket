@@ -24,6 +24,10 @@ object DownloadMessages {
         "audio_not_ready" -> NOT_READY
         "extract_failed" -> "Couldn't extract the audio. Try again."
         "too_many_downloads" -> BUSY
+        "youtube_downloading" -> "Downloading… try again in a moment"
+        "youtube_not_downloaded" -> "Not downloaded yet"
+        "youtube_failed" -> "Download failed"
+        "youtube_not_ready" -> "Not downloaded yet"
         "missing" -> "The file is missing from this phone. Download it again."
         else -> FAILED
     }

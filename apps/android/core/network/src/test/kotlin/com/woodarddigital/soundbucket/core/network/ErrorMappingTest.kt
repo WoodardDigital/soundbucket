@@ -26,6 +26,14 @@ class ErrorMappingTest {
     }
 
     @Test
+    fun youtubeNotReadyCarriesItsStateAndReason() {
+        val e = fromBody(409, """{"error":{"code":"youtube_not_ready","message":"x","state":"failed","reason":"bot_check"}}""")
+        assertEquals("youtube_not_ready", e.code)
+        assertEquals("failed", e.state)
+        assertEquals("bot_check", e.reason)
+    }
+
+    @Test
     fun rateLimitedCarriesRetryAfterSeconds() {
         val e = fromBody(429, """{"error":{"code":"rate_limited","message":"slow down"}}""", "120")
         assertEquals("rate_limited", e.code)

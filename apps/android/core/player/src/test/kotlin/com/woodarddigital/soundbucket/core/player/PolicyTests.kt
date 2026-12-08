@@ -24,6 +24,13 @@ class RecoveryPolicyTest {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
     )
 
+    @Test fun aYoutubeEpisodeWithNoCopyStopsWithoutRetrying() {
+        fun err(state: String) = PlaybackException("x", YoutubeNotReadyException(state, null), PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
+        assertEquals(Recovery.NotReady("Downloading…"), RecoveryPolicy.decide(err("downloading"), PlayKind.Episode, false, 0, true))
+        assertEquals(Recovery.NotReady("Not downloaded yet"), RecoveryPolicy.decide(err("not_downloaded"), PlayKind.Episode, false, 0, true))
+        assertEquals(Recovery.NotReady("Download failed"), RecoveryPolicy.decide(err("failed"), PlayKind.Episode, false, 2, true))
+    }
+
     @Test fun anExpiredUrlIsRetriedWithBackoff() {
         assertEquals(Recovery.Retry(1_000), RecoveryPolicy.decide(http(403), PlayKind.Book, false, 0, false))
         assertEquals(Recovery.Retry(2_000), RecoveryPolicy.decide(http(403), PlayKind.Book, false, 1, false))

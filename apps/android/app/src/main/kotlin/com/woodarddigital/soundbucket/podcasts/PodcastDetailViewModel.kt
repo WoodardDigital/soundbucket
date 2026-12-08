@@ -26,7 +26,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** What the episode sheet shows: the episode now, and its description once `GET /api/episodes/:id` has answered. */
-data class EpisodeSheetUi(val episode: EpisodeSummary, val description: String?, val phase: Phase) {
+data class EpisodeSheetUi(
+    val episode: EpisodeSummary,
+    val description: String?,
+    val phase: Phase,
+    /** The episode's copy state (`none`, `queued`, `running`, `done`, `failed`), once the detail is in. */
+    val preserveState: String? = null,
+    /** "Downloading…", "Not downloaded yet" or "Download failed" for a YouTube episode with no copy yet; else null. */
+    val notReady: String? = null,
+) {
     enum class Phase { Loading, Loaded, Failed }
 }
 
@@ -124,7 +132,7 @@ class PodcastDetailViewModel @Inject constructor(
             flowOf(null)
         } else {
             combine(podcasts.observeEpisode(ep.id), sheetPhase) { detail: EpisodeDetail?, phase ->
-                EpisodeSheetUi(detail?.toSummary() ?: ep, detail?.description, phase)
+                EpisodeSheetUi(detail?.toSummary() ?: ep, detail?.description, phase, detail?.preserveState)
             }
         }
     }
@@ -175,7 +183,7 @@ class PodcastDetailViewModel @Inject constructor(
             loadingMore = p.loadingMore,
             refreshing = p.refreshing,
             banner = banner,
-            sheet = d.sheet,
+            sheet = d.sheet?.let { s -> if (show.youtube != null) s.copy(notReady = youtubeCopyNote(s)) else s },
             capabilities = d.capabilities,
         )
     }
@@ -276,4 +284,11 @@ class PodcastDetailViewModel @Inject constructor(
         const val LOAD_ERROR = "Couldn't load this podcast."
         const val EPISODES_ERROR = "Couldn't load the episodes."
     }
+}
+
+/** The line for a YouTube episode that cannot play yet; null once it has a copy (or before the detail says). */
+internal fun youtubeCopyNote(s: EpisodeSheetUi): String? {
+    val state = s.preserveState ?: return null
+    if (s.episode.preserved || state == "done") return null
+    return youtubeNotReadyText(when (state) { "failed" -> "failed"; "none" -> "not_downloaded"; else -> "downloading" })
 }

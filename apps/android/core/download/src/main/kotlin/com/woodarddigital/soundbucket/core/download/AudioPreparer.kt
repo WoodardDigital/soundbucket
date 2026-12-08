@@ -41,6 +41,9 @@ class AudioPreparer(private val client: OkHttpClient) {
                     422 -> PrepareResult.Failed(Regex("\"reason\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: "extract_failed")
                     403 -> PrepareResult.Forbidden
                     404 -> PrepareResult.Gone
+                    409 -> PrepareResult.Failed(
+                        if (text.contains("youtube_not_ready")) Regex("\"state\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)?.let { "youtube_$it" } ?: "youtube_not_ready" else "http_409",
+                    )
                     429 -> PrepareResult.Retry(res.header("Retry-After")?.trim()?.toIntOrNull())
                     503 -> PrepareResult.Failed("podcasts_disabled")
                     in 500..599 -> PrepareResult.Retry()
