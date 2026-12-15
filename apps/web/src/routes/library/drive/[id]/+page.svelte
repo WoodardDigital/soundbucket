@@ -100,6 +100,23 @@ async function reconnect() {
   }
 }
 
+const sermons = $derived(lib?.bookLayout === "sermons");
+
+/** Switching regroups the files into different books; the server queues a full rescan. */
+async function setLayout(on: boolean) {
+  error = null;
+  busy = true;
+  try {
+    await api.updateUserLibrary(libId, { bookLayout: on ? "sermons" : "folders" });
+    await session.refreshMe();
+    notice = "Layout changed. Rescanning your folder.";
+  } catch (err) {
+    error = driveOrApiMessage(err);
+  } finally {
+    busy = false;
+  }
+}
+
 async function addPerson() {
   addError = null;
   const name = addName.trim();
@@ -254,6 +271,17 @@ const otherLibs = $derived((conn?.libraries.length ?? 1) - 1);
       </div>
       <p class="sub">A rescan looks for changes. A full rescan lists the whole folder again; use it after big changes.</p>
     </section>
+
+    {#if isOwner && lib?.kind === "book"}
+      <section class="card" aria-labelledby="lay-h">
+        <h2 id="lay-h" class="h2">Layout</h2>
+        <label class="switch">
+          <input type="checkbox" checked={sermons} disabled={busy} onchange={(e) => setLayout(e.currentTarget.checked)} />
+          <span>Sermons</span>
+        </label>
+        <p class="sub">Each file is its own book. Top folders are preachers.</p>
+      </section>
+    {/if}
 
     <section class="card" aria-labelledby="up-h">
       <h2 id="up-h" class="h2">Uploads</h2>

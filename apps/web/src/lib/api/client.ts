@@ -168,6 +168,7 @@ import {
   UploadListResponse as UploadListResponseSchema,
   type UploadSession,
   UploadSessionResponse as UploadSessionResponseSchema,
+  type UserLibrary,
   type UserPreferences,
 } from "@soundbucket/api";
 
@@ -435,7 +436,12 @@ export const api = {
       public: true,
       schema: SessionResponseSchema,
     }),
-  createLibrary: (body: { name: string; kind: "book" | "music" | "podcast"; prefix: string }) =>
+  createLibrary: (body: {
+    name: string;
+    kind: "book" | "music" | "podcast";
+    prefix: string;
+    bookLayout?: "folders" | "sermons";
+  }) =>
     request<{ library: { id: string }; warnings: string[] }>("/api/admin/libraries", {
       method: "POST",
       body,
@@ -565,7 +571,7 @@ export const api = {
   adminRevokeInvite: (id: string) =>
     request<{ ok: true }>(`/api/admin/invites/${enc(id)}`, { method: "DELETE" }),
   adminLibraries: () => request<{ libraries: AdminLibrary[] }>("/api/admin/libraries"),
-  adminUpdateLibrary: (id: string, body: { name: string }) =>
+  adminUpdateLibrary: (id: string, body: { name?: string; bookLayout?: "folders" | "sermons" }) =>
     request<{ library: AdminLibrary; warnings: string[] }>(`/api/admin/libraries/${enc(id)}`, {
       method: "PATCH",
       body,
@@ -652,6 +658,9 @@ export const api = {
       method: "DELETE",
       schema: UploadedDeleteResponseSchema,
     }),
+  /** Owner edit of a library the caller owns: name and/or (book libraries) the layout. */
+  updateUserLibrary: (id: string, body: { name?: string; bookLayout?: "folders" | "sermons" }) =>
+    request<{ library: UserLibrary }>(`/api/libraries/${enc(id)}`, { method: "PATCH", body }),
   createUserLibrary: (body: CreateLibraryRequest) =>
     request<CreateLibraryResponse>("/api/libraries", {
       method: "POST",
@@ -1199,6 +1208,8 @@ export type AdminLibrary = {
   id: string;
   name: string;
   kind: "book" | "music" | "podcast";
+  /** Absent on older servers (treat as `folders`). */
+  bookLayout?: "folders" | "sermons";
   prefix: string;
   owner?: { id: string; username: string } | null;
   /** Set while a purge runs, or after one failed and can be retried. */

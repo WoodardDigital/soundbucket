@@ -124,6 +124,40 @@ describe("LibrariesAdmin", () => {
     expect(await screen.findByText("No objects here")).toBeInTheDocument();
   });
 
+  it("creates a sermons library and switches an existing book library's layout", async () => {
+    a.createLibrary.mockResolvedValue({ library: { id: "l3" }, warnings: [] });
+    a.adminUpdateLibrary.mockResolvedValue({ library: { ...libs[0], bookLayout: "sermons" } });
+    render(LibrariesAdmin);
+    await screen.findByText("books/classics/");
+    // Only book libraries get the toggle.
+    const musicRow = screen.getByText("Ben's jazz").closest("li") as HTMLElement;
+    expect(within(musicRow).queryByLabelText("Sermons")).toBeNull();
+    const bookRow = screen.getByText("Classics").closest("li") as HTMLElement;
+    await fireEvent.click(within(bookRow).getByLabelText("Sermons"));
+    await waitFor(() =>
+      expect(a.adminUpdateLibrary).toHaveBeenCalledWith("l1", { bookLayout: "sermons" }),
+    );
+    expect(await screen.findByText("Layout changed. Rescanning")).toBeInTheDocument();
+
+    await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Messages" } });
+    await fireEvent.input(screen.getByLabelText("Bucket prefix"), {
+      target: { value: "messages/" },
+    });
+    expect(
+      screen.getAllByText("Each file is its own book. Top folders are preachers."),
+    ).not.toHaveLength(0);
+    await fireEvent.click(screen.getAllByLabelText("Sermons").at(-1) as HTMLElement);
+    await fireEvent.click(screen.getByRole("button", { name: "Create library" }));
+    await waitFor(() =>
+      expect(a.createLibrary).toHaveBeenCalledWith({
+        name: "Messages",
+        kind: "book",
+        prefix: "messages/",
+        bookLayout: "sermons",
+      }),
+    );
+  });
+
   it("hides Rescan for podcasts and offers a Podcasts type", async () => {
     render(LibrariesAdmin);
     const podcastRow = (await screen.findByText("Shows")).closest("li") as HTMLElement;

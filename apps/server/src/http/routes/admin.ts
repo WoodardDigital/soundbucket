@@ -5,6 +5,7 @@ import { parseGrants } from "../../auth/invites.js";
 import { hashPassword, validatePassword } from "../../auth/password.js";
 import { normalizeUsername } from "../../auth/users.js";
 import {
+  BOOK_LAYOUTS,
   LIBRARY_KINDS,
   LIBRARY_ROLES,
   type Library,
@@ -40,6 +41,7 @@ const libraryView = (l: Library, owner: { id: string; username: string } | null 
   id: l.id,
   name: l.name,
   kind: l.kind,
+  bookLayout: l.bookLayout,
   prefix: l.prefix,
   owner,
   createdAt: l.createdAt,
@@ -378,6 +380,7 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
     name: z.string().min(1).max(200),
     kind: z.enum(LIBRARY_KINDS),
     prefix: z.string().min(1).max(1024),
+    bookLayout: z.enum(BOOK_LAYOUTS).optional(),
   });
 
   const ownerOf = (l: Library) => {
@@ -420,11 +423,14 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
         .refine((b) => Object.keys(b).length > 0, { message: "nothing to change" }),
       req.body,
     );
+    const before = svc.libraries.get(id);
     const library = svc.libraries.update(id, body);
     h.audit(req, {
       action: "library.update",
       details: { libraryId: id, changes: body },
     });
+    // A new layout regroups the files into different books: queue a full scan.
+    if (before && before.bookLayout !== library.bookLayout) h.deps.libraryLayoutChanged?.(library);
     const warnings = body.prefix !== undefined ? await warningsFor(library.prefix) : [];
     return { library: libView(library), warnings };
   });

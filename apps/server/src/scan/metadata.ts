@@ -67,11 +67,14 @@ export function mergeMetadata(
 ): ItemMetadata {
   const f = group.folder;
   const base = stripExtension(basename(group.audioKeys[0] ?? ""));
+  // A sermon's `album` tag is usually the church or a series, so it never names the message.
   const title =
-    clean(f.title) ??
-    pick(firstTags, "album") ??
-    (isSingleFile ? pick(firstTags, "title") : null) ??
-    base;
+    group.layout === "sermon"
+      ? (pick(firstTags, "title") ?? clean(f.title) ?? base)
+      : (clean(f.title) ??
+        pick(firstTags, "album") ??
+        (isSingleFile ? pick(firstTags, "title") : null) ??
+        base);
 
   const authors = f.author ? [f.author] : splitNames(pick(firstTags, "album_artist", "artist"));
   const narrators = f.narrator

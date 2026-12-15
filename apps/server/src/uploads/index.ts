@@ -3,7 +3,7 @@ import type { AdminUploadSession, QuotaView, UploadsAvailability } from "@soundb
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AuthError } from "../auth/errors.js";
 import { validateLibraryName } from "../auth/libraries.js";
-import { type Library, type User, uploads, users } from "../db/schema.js";
+import { type BookLayout, type Library, type User, uploads, users } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
 import { createCommitter } from "./commit.js";
 import { createRuntime, type UploadsContext } from "./context.js";
@@ -97,7 +97,10 @@ export function createUploads(ctx: UploadsContext) {
       }
     },
 
-    createLibrary(user: User, body: { name: string; kind: "book" | "music" }): Library {
+    createLibrary(
+      user: User,
+      body: { name: string; kind: "book" | "music"; bookLayout?: BookLayout },
+    ): Library {
       this.assertCanCreateLibraries();
       const u = fresh(user);
       const name = validateLibraryName(body.name);
@@ -108,6 +111,7 @@ export function createUploads(ctx: UploadsContext) {
       const lib = rt.auth.libraries.create({
         name,
         kind: body.kind,
+        bookLayout: body.bookLayout,
         prefix: `${cfg.userLibraryPrefix}${u.id}/${id}/`,
         owner: {
           userId: u.id,
@@ -126,18 +130,33 @@ export function createUploads(ctx: UploadsContext) {
     },
 
     renameLibrary(user: User, libraryId: string, name: string): Library {
+      return this.updateLibrary(user, libraryId, { name }).library;
+    },
+
+    /** Owner (or admin) edit of a library: its name and, for books, the layout. */
+    updateLibrary(
+      user: User,
+      libraryId: string,
+      patch: { name?: string; bookLayout?: BookLayout },
+    ): { library: Library; layoutChanged: boolean } {
       const lib = rt.auth.libraries.get(libraryId);
       const owner = lib?.ownerUserId === user.id;
       const visible = lib && (user.isAdmin || rt.auth.libraries.getGrant(libraryId, user.id));
       if (!lib || !visible || !(owner || user.isAdmin))
         throw err(404, "not_found", "library not found");
-      const updated = rt.auth.libraries.update(libraryId, { name });
+      const updated = rt.auth.libraries.update(libraryId, patch);
       rt.auth.audit.append({
         action: "library.update",
         actorUserId: user.id,
-        details: { libraryId, changes: { name: updated.name } },
+        details: {
+          libraryId,
+          changes: {
+            ...(patch.name !== undefined ? { name: updated.name } : {}),
+            ...(patch.bookLayout !== undefined ? { bookLayout: updated.bookLayout } : {}),
+          },
+        },
       });
-      return updated;
+      return { library: updated, layoutChanged: updated.bookLayout !== lib.bookLayout };
     },
 
     setAllowances(

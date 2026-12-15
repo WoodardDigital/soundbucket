@@ -79,7 +79,7 @@ describe("BackupService", () => {
 
     const head = await store.head(names[3] as string);
     expect(head?.metadata["app-version"]).toBe("0.0.0-test");
-    expect(head?.metadata["migration-count"]).toBe("30");
+    expect(head?.metadata["migration-count"]).toBe("31");
   });
 
   it("is single-flight: concurrent creates share one backup", async () => {
@@ -228,7 +228,7 @@ describe("restoreBackup", () => {
     });
     expect(res.movedAside).toEqual([]);
     const db = new Database(target, { readonly: true });
-    expect(db.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 30 });
+    expect(db.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 31 });
     db.close();
   });
 
@@ -320,7 +320,8 @@ describe("preMigrationSnapshot", () => {
             { idx: 27, tag: "0027_skip_segments", when: 29 },
             { idx: 28, tag: "0028_youtube", when: 30 },
             { idx: 29, tag: "0029_youtube_worker", when: 31 },
-            { idx: 30, tag: "0030_next", when: 32 },
+            { idx: 30, tag: "0030_book_layout", when: 32 },
+            { idx: 31, tag: "0031_next", when: 33 },
           ],
         }),
       );
@@ -331,13 +332,13 @@ describe("preMigrationSnapshot", () => {
         now: () => new Date(Date.UTC(2026, 0, 1)),
         migrationsFolder: fakeFolder,
       });
-      expect(snap?.pending).toEqual(["0030_next"]);
+      expect(snap?.pending).toEqual(["0031_next"]);
       expect(snap?.snapshotPath).toBe(
         join(dir, "backups", "pre-migrate-2026-01-01T00-00-00-000Z.sqlite"),
       );
       close();
       const check = new Database(snap?.snapshotPath as string, { readonly: true });
-      expect(check.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 30 });
+      expect(check.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 31 });
       check.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

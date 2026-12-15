@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { type Db, immediate, type Tx } from "../db/client.js";
 import {
+  BOOK_LAYOUTS,
+  type BookLayout,
   LIBRARY_ROLES,
   type Library,
   type LibraryGrant,
@@ -94,6 +96,20 @@ export function validateLibraryName(raw: string): string {
     throw new AuthError("invalid_name", "library name must be 1 to 100 characters");
   }
   return name;
+}
+
+/** `sermons` only makes sense for audiobook libraries; anything else is a 400. */
+export function validateBookLayout(layout: unknown, kind: LibraryKind): BookLayout {
+  if (!BOOK_LAYOUTS.includes(layout as BookLayout)) {
+    throw new AuthError("invalid_book_layout", "book layout must be 'folders' or 'sermons'");
+  }
+  if (layout === "sermons" && kind !== "book") {
+    throw new AuthError(
+      "invalid_book_layout",
+      "the sermons layout is only available for audiobook libraries",
+    );
+  }
+  return layout as BookLayout;
 }
 
 export interface AccessibleLibrary {
@@ -194,10 +210,12 @@ export function createLibraries({
       name: string;
       kind: LibraryKind;
       prefix: string;
+      bookLayout?: BookLayout;
       /** Phase 5: a user-created library (owner, explicit bucket, library_admin grant). */
       owner?: { userId: string; bucket: string; id: string; maxLibraries: number | null };
     }): Library {
       const name = validateLibraryName(input.name);
+      const bookLayout = validateBookLayout(input.bookLayout ?? "folders", input.kind);
       const prefix = normalizePrefix(input.prefix);
       const bucket = input.owner?.bucket ?? null;
       backupCheck(prefix, bucket);
@@ -224,6 +242,7 @@ export function createLibraries({
               name,
               kind: input.kind,
               prefix,
+              bookLayout,
               bucket,
               ownerUserId: input.owner?.userId ?? null,
               createdAt: t,
@@ -267,6 +286,7 @@ export function createLibraries({
     createDrive(input: {
       name: string;
       kind: "book" | "music" | "podcast";
+      bookLayout?: BookLayout;
       ownerUserId: string;
       credentialId: string;
       /** Cap on owned Drive libraries; null = none (admins). */
@@ -274,6 +294,7 @@ export function createLibraries({
       storageConfigJson: string;
     }): Library {
       const name = validateLibraryName(input.name);
+      const bookLayout = validateBookLayout(input.bookLayout ?? "folders", input.kind);
       return immediate(db, (tx) => {
         if (input.maxDriveLibraries !== null) {
           const owned =
@@ -292,6 +313,7 @@ export function createLibraries({
               name,
               kind: input.kind,
               prefix: `drive/${id}/`,
+              bookLayout,
               bucket: null,
               ownerUserId: input.ownerUserId,
               storageType: "gdrive",
@@ -328,7 +350,10 @@ export function createLibraries({
       return db.select().from(libraries).orderBy(asc(libraries.name)).all();
     },
 
-    update(id: string, patch: { name?: string; kind?: LibraryKind; prefix?: string }): Library {
+    update(
+      id: string,
+      patch: { name?: string; kind?: LibraryKind; prefix?: string; bookLayout?: BookLayout },
+    ): Library {
       return immediate(db, (tx) => {
         const current = tx.select().from(libraries).where(eq(libraries.id, id)).get();
         if (!current) {
@@ -369,6 +394,14 @@ export function createLibraries({
             current.bucket,
           );
           set.prefix = prefix;
+        }
+        // The layout follows the kind: leaving `book` falls back to `folders` unless the patch
+        // (wrongly) asks for sermons, which is refused.
+        const kind = set.kind ?? current.kind;
+        if (patch.bookLayout !== undefined) {
+          set.bookLayout = validateBookLayout(patch.bookLayout, kind);
+        } else if (kind !== "book" && current.bookLayout !== "folders") {
+          set.bookLayout = "folders";
         }
         try {
           return tx.update(libraries).set(set).where(eq(libraries.id, id)).returning().get();

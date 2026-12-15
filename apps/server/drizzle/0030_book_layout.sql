@@ -1,0 +1,1 @@
+ALTER TABLE `libraries` ADD `book_layout` text DEFAULT 'folders' NOT NULL;

@@ -26,6 +26,7 @@ export function libraryRoutes(app: HttpApp, h: HttpContext, m?: MediaHttpDeps): 
           id: lib.id,
           name: lib.name,
           kind: lib.kind,
+          bookLayout: lib.bookLayout,
           role: a.role,
           canDownload: a.canDownload,
           // A grantee's `can_upload` on a Drive library only counts while the server allows shared uploads.

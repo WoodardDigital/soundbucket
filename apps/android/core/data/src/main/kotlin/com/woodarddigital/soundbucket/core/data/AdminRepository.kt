@@ -82,8 +82,13 @@ class AdminRepository @Inject constructor(
         api.revokeInvite(id)
     }
 
-    suspend fun createLibrary(name: String, kind: String, prefix: String): List<String> =
-        api.createLibrary(CreateAdminLibraryRequest(name.trim(), kind, prefix.trim())).warnings
+    suspend fun createLibrary(name: String, kind: String, prefix: String, sermons: Boolean = false): List<String> =
+        api.createLibrary(CreateAdminLibraryRequest(name.trim(), kind, prefix.trim(), if (kind == "book" && sermons) "sermons" else null)).warnings
+
+    /** Switching regroups the files into different books; the server queues a full scan. */
+    suspend fun setBookLayout(id: String, sermons: Boolean) {
+        api.renameLibrary(id, RenameLibraryBody(bookLayout = if (sermons) "sermons" else "folders"))
+    }
 
     suspend fun renameLibrary(id: String, name: String) {
         api.renameLibrary(id, RenameLibraryBody(name.trim()))

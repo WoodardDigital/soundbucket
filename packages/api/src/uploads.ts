@@ -190,6 +190,8 @@ export const CreateLibraryRequest = z.object({
   name: z.string(),
   /** `podcast` only with a Google Drive source (the server refuses it otherwise). */
   kind: z.enum(["book", "music", "podcast"]),
+  /** Book libraries only (`sermons` on another kind is a 400). Absent = `folders`. */
+  bookLayout: z.enum(["folders", "sermons"]).optional(),
   /** Phase 6: attach a Google Drive folder instead of making an S3 library. */
   source: z
     .object({
@@ -202,11 +204,19 @@ export const CreateLibraryRequest = z.object({
 export type CreateLibraryRequest = z.infer<typeof CreateLibraryRequest>;
 export const RenameLibraryRequest = z.object({ name: z.string() });
 export type RenameLibraryRequest = z.infer<typeof RenameLibraryRequest>;
+/** Owner `PATCH /api/libraries/:id`: rename and/or change the book layout. */
+export const UpdateLibraryRequest = z
+  .object({ name: z.string().optional(), bookLayout: z.enum(["folders", "sermons"]).optional() })
+  .refine((b) => b.name !== undefined || b.bookLayout !== undefined, {
+    message: "nothing to change",
+  });
+export type UpdateLibraryRequest = z.infer<typeof UpdateLibraryRequest>;
 
 export const UserLibrary = z.object({
   id: z.string(),
   name: z.string(),
   kind: z.enum(["book", "music", "podcast"]),
+  bookLayout: z.enum(["folders", "sermons"]).optional(),
   role: z.enum(["listener", "library_admin"]),
   canDownload: z.boolean(),
   canUpload: z.boolean(),

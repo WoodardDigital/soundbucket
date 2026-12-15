@@ -26,6 +26,7 @@ import com.woodarddigital.soundbucket.common.KitFact
 import com.woodarddigital.soundbucket.common.KitPill
 import com.woodarddigital.soundbucket.common.KitSection
 import com.woodarddigital.soundbucket.common.KitSwitchRow
+import com.woodarddigital.soundbucket.common.SERMONS_HELP
 import com.woodarddigital.soundbucket.common.KitTextAction
 import com.woodarddigital.soundbucket.core.designsystem.SbBanner
 import com.woodarddigital.soundbucket.core.designsystem.SbBannerKind
@@ -55,6 +56,7 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
             KitSection(lib.name) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KitPill(lib.kind)
+                    if (lib.bookLayout == "sermons") KitPill("Sermons")
                     lib.owner?.let { KitPill("Owned by ${it.username}") }
                 }
                 Text(lib.prefix, color = c.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
@@ -73,6 +75,9 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
                         else "Deleting files didn't finish: ${p.remaining.objects} left (${formatBytes(p.remaining.bytes)}). Delete again to retry.",
                         color = c.dangerText, fontSize = 12.sp,
                     )
+                }
+                if (lib.kind == "book") {
+                    KitSwitchRow("Sermons", SERMONS_HELP, lib.bookLayout == "sermons", { vm.setBookLayout(lib.id, it) }, enabled = !state.busy)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     KitTextAction("Rename", { renaming = lib })
@@ -119,12 +124,14 @@ private fun NewLibraryDialog(state: AdminUiState, vm: AdminCommands, onClose: ()
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("book") }
     var prefix by remember { mutableStateOf("") }
+    var sermons by remember { mutableStateOf(false) }
     KitConfirmDialog(
         "New library", "Points SoundBucket at a folder in the media bucket. Nothing is written to it.", "Create",
-        { vm.createLibrary(name, kind, prefix, onClose) }, onClose, confirmEnabled = name.isNotBlank() && prefix.isNotBlank() && !state.busy,
+        { vm.createLibrary(name, kind, prefix, sermons && kind == "book", onClose) }, onClose, confirmEnabled = name.isNotBlank() && prefix.isNotBlank() && !state.busy,
     ) {
         SbTextField("Name", name, { name = it.take(100) })
         KitChoiceRow("Type", listOf("book" to "Audiobooks", "music" to "Music", "podcast" to "Podcasts"), kind, { kind = it ?: kind })
+        if (kind == "book") KitSwitchRow("Sermons", SERMONS_HELP, sermons, { sermons = it })
         SbTextField("Bucket folder", prefix, { prefix = it }, mono = true, placeholder = "books/classics/")
         state.dialogError?.let { SbErrorBanner(it) }
     }

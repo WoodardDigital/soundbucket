@@ -232,6 +232,33 @@ describe("connect wizard", () => {
       });
     });
 
+    it("offers Sermons for audiobooks only and sends bookLayout sermons", async () => {
+      h.driveStatus.mockResolvedValue(serverStatus("write"));
+      h.driveConnection.mockResolvedValue(connection());
+      render(Connect);
+      await fireEvent.click(await screen.findByRole("button", { name: /Audiobooks/ }));
+      await fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
+      await screen.findByText(/in My Drive/);
+      expect(screen.queryByLabelText("Sermons")).toBeNull();
+      await fireEvent.click(screen.getByLabelText("Audiobooks"));
+      expect(
+        screen.getByText("Each file is its own book. Top folders are preachers."),
+      ).toBeInTheDocument();
+      await fireEvent.click(screen.getByLabelText("Sermons"));
+      await fireEvent.input(screen.getByLabelText("Library name"), {
+        target: { value: "Messages" },
+      });
+      await fireEvent.click(screen.getByRole("button", { name: "Create library" }));
+      await vi.waitFor(() =>
+        expect(h.createUserLibrary).toHaveBeenCalledWith({
+          name: "Messages",
+          kind: "book",
+          bookLayout: "sermons",
+          source: { type: "gdrive", connectionId: "c1", folder: "folderAAAAAA1" },
+        }),
+      );
+    });
+
     it("server app at file scope sends no folder and shows no browser", async () => {
       h.driveStatus.mockResolvedValue(serverStatus("file"));
       h.driveConnection.mockResolvedValue(connection({ scopeLevel: "file" }));

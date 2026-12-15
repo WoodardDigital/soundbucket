@@ -201,6 +201,9 @@ export const DRIVE_CREDENTIAL_STATUSES = [
   "error",
 ] as const;
 export type DriveCredentialStatus = (typeof DRIVE_CREDENTIAL_STATUSES)[number];
+export const BOOK_LAYOUTS = ["folders", "sermons"] as const;
+export type BookLayout = (typeof BOOK_LAYOUTS)[number];
+
 export const STORAGE_TYPES = ["s3", "gdrive"] as const;
 export type StorageType = (typeof STORAGE_TYPES)[number];
 
@@ -307,6 +310,8 @@ export const libraries = sqliteTable(
     }),
     /** Phase 6: no secrets. */
     storageConfigJson: text("storage_config_json"),
+    /** Book libraries only: `folders` = a folder is a book; `sermons` = each audio file is a book. */
+    bookLayout: text("book_layout", { enum: BOOK_LAYOUTS }).notNull().default("folders"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

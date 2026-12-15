@@ -14,6 +14,7 @@ let {
 
 let name = $state("");
 let kind = $state<"book" | "music">("book");
+let sermons = $state(false);
 let busy = $state(false);
 let error = $state<string | null>(null);
 
@@ -21,6 +22,7 @@ $effect(() => {
   if (open) {
     name = "";
     kind = "book";
+    sermons = false;
     error = null;
   }
 });
@@ -35,7 +37,11 @@ async function submit(e: SubmitEvent) {
   busy = true;
   error = null;
   try {
-    const r = await api.createUserLibrary({ name: trimmed, kind });
+    const r = await api.createUserLibrary({
+      name: trimmed,
+      kind,
+      ...(kind === "book" && sermons ? { bookLayout: "sermons" as const } : {}),
+    });
     await session.refreshMe();
     oncreated(r.library);
   } catch (err) {
@@ -63,6 +69,15 @@ async function submit(e: SubmitEvent) {
         <button type="button" aria-pressed={kind === "music"} class:on={kind === "music"} onclick={() => (kind = "music")}>Music</button>
       </div>
     </div>
+    {#if kind === "book"}
+      <div class="field">
+        <label class="check" for="nl-sermons">
+          <input id="nl-sermons" type="checkbox" bind:checked={sermons} aria-describedby="nl-sermons-help" />
+          <span>Sermons</span>
+        </label>
+        <p id="nl-sermons-help" class="help">Each file is its own book. Top folders are preachers.</p>
+      </div>
+    {/if}
     {#if error}<p class="alert gap" role="alert">{error}</p>{/if}
     <div class="btns">
       <button type="button" class="btn-secondary" onclick={onclose}>Cancel</button>
@@ -76,6 +91,9 @@ async function submit(e: SubmitEvent) {
   .seg button { height: 44px; border-radius: 21px; font-size: 14px; font-weight: 700; color: var(--text-2); }
   .seg button.on { background: var(--accent); color: var(--on-accent); }
   .gap { margin-top: 12px; }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 600; }
+  .check input { width: 22px; height: 22px; }
+  .help { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
   .btns { display: flex; gap: 8px; margin-top: 16px; }
   .btns > :global(button) { flex: 1; height: 48px; }
 </style>

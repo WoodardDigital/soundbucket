@@ -31,6 +31,11 @@ export interface BookGroup {
   splitCandidate?: boolean;
   /** Prefer the file's embedded cover over `coverKey` (a folder cover shared by split books). */
   preferEmbeddedCover?: boolean;
+  /**
+   * `sermon`: the group is one file of a sermons library. Its title comes from the file's `title`
+   * tag first (never the `album` tag), and no Audnexus lookup applies.
+   */
+  layout?: "sermon";
 }
 
 const DISC_FOLDER = /^(cd|disc|disk|part)[\s._-]*\d+$/i;
@@ -125,6 +130,57 @@ export function groupBooks(prefix: string, audioRel: string[], coverRel: string[
         narrator: parsed.narrator,
       },
       warnings,
+    });
+  }
+  groups.sort((a, b) => naturalCompare(a.sourceKey, b.sourceKey));
+  return groups;
+}
+
+/**
+ * Sermons libraries: every audio file is its own book. Folders read `Preacher/[Series/]file`: the
+ * first folder is the author, a second one the series (a leading number in the file name is then
+ * the sequence). Deeper folders are ignored with a warning. Files at the root have no author. The
+ * cover is the best image in the file's own folder.
+ */
+export function groupSermons(prefix: string, audioRel: string[], coverRel: string[]): BookGroup[] {
+  const coversByDir = new Map<string, string[]>();
+  for (const rel of coverRel) {
+    const dir = dirname(rel);
+    const list = coversByDir.get(dir);
+    if (list) list.push(rel);
+    else coversByDir.set(dir, [rel]);
+  }
+  const groups: BookGroup[] = [];
+  for (const rel of audioRel) {
+    const dir = dirname(rel);
+    const segs = dir === "" ? [] : dir.split("/");
+    const warnings: string[] = [];
+    const author = segs[0] ?? null;
+    const series = segs[1] ?? null;
+    if (segs.length > 2) {
+      warnings.push(
+        `${prefix}${rel}: more than two folder levels above the sermon; ignoring ${segs.slice(2).join("/")}`,
+      );
+    }
+    const parsed = parseTitleFolder(stripExtension(basename(rel)), series !== null);
+    const cover = (coversByDir.get(dir) ?? [])
+      .slice()
+      .sort((a, b) => coverRank(a) - coverRank(b))[0];
+    groups.push({
+      sourceKey: prefix + rel,
+      audioKeys: [prefix + rel],
+      coverKey: cover ? prefix + cover : null,
+      folder: {
+        author,
+        series,
+        sequence: parsed.sequence,
+        title: parsed.title,
+        year: parsed.year,
+        narrator: null,
+      },
+      warnings,
+      preferEmbeddedCover: true,
+      layout: "sermon",
     });
   }
   groups.sort((a, b) => naturalCompare(a.sourceKey, b.sourceKey));

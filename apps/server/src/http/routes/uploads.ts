@@ -1,4 +1,4 @@
-import { CreateLibraryRequest, CreateUploadRequest } from "@soundbucket/api";
+import { CreateLibraryRequest, CreateUploadRequest, UpdateLibraryRequest } from "@soundbucket/api";
 import { z } from "zod";
 import { requireAdmin, requireUser } from "../../auth/authorize.js";
 import type { UploadsService } from "../../uploads/index.js";
@@ -10,13 +10,20 @@ import { createDriveLibrary } from "./drive.js";
 const idParam = z.string().min(1).max(64);
 
 function userLibraryView(
-  lib: { id: string; name: string; kind: string; ownerUserId: string | null },
+  lib: {
+    id: string;
+    name: string;
+    kind: string;
+    bookLayout: string;
+    ownerUserId: string | null;
+  },
   userId: string,
 ) {
   return {
     id: lib.id,
     name: lib.name,
     kind: lib.kind,
+    bookLayout: lib.bookLayout,
     role: "library_admin" as const,
     canDownload: true,
     canUpload: true,
@@ -211,15 +218,24 @@ export function uploadRoutes(
     uploads.assertCanCreateLibraries();
     const r = svc.rateLimiters.libraryCreate.hit(user.id);
     if (!r.allowed) h.refuse(req, "library_create", r.retryAfterSec);
-    const library = uploads.createLibrary(user, { name: body.name, kind: body.kind });
+    const library = uploads.createLibrary(user, {
+      name: body.name,
+      kind: body.kind,
+      bookLayout: body.bookLayout,
+    });
     h.deps.libraryCreated?.(library);
     return reply.code(201).send({ library: userLibraryView(library, user.id) });
   });
 
   app.patch<{ Params: { id: string } }>("/api/libraries/:id", async (req) => {
-    const body = parse(z.object({ name: z.string() }), req.body);
+    const body = parse(UpdateLibraryRequest, req.body);
     const { user } = requireUser(req);
-    const library = uploads.renameLibrary(user, parse(idParam, req.params.id), body.name);
+    const { library, layoutChanged } = uploads.updateLibrary(
+      user,
+      parse(idParam, req.params.id),
+      body,
+    );
+    if (layoutChanged) h.deps.libraryLayoutChanged?.(library);
     return { library: userLibraryView(library, user.id) };
   });
 

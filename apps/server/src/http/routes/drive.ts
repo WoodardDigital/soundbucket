@@ -48,6 +48,7 @@ export async function createDriveLibrary(
       id: library.id,
       name: library.name,
       kind: library.kind,
+      bookLayout: library.bookLayout,
       role: "library_admin" as const,
       canDownload: true,
       canUpload: true,

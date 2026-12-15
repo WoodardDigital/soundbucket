@@ -70,6 +70,9 @@ fun KitFact(label: String, value: String, modifier: Modifier = Modifier, mono: B
     }
 }
 
+/** Help text of the per-library "Sermons" layout switch (book libraries). */
+const val SERMONS_HELP = "Each file is its own book. Top folders are preachers."
+
 /** A row with a title, a note and a switch. */
 @Composable
 fun KitSwitchRow(title: String, note: String?, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tag: String? = null) {

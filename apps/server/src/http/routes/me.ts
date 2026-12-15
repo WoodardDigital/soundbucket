@@ -96,6 +96,7 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
             id: a.library.id,
             name: a.library.name,
             kind: a.library.kind,
+            bookLayout: a.library.bookLayout,
             role: a.role,
             canDownload: a.canDownload,
             canUpload: a.canUpload,

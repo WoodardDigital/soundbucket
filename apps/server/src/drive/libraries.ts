@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { DriveLimitError } from "../auth/libraries.js";
 import type { Db } from "../db/client.js";
-import { type Library, type User, users } from "../db/schema.js";
+import { type BookLayout, type Library, type User, users } from "../db/schema.js";
 import { HttpError, notFound } from "../http/errors.js";
 import type { DriveService } from "./index.js";
 import type { DriveLibraryConfig } from "./lib-config.js";
@@ -18,6 +18,7 @@ import { driveHttpError } from "./service.js";
 export const CreateDriveLibrary = z.object({
   name: z.string(),
   kind: z.enum(["book", "music", "podcast"]),
+  bookLayout: z.enum(["folders", "sermons"]).optional(),
   source: z.object({
     type: z.literal("gdrive"),
     connectionId: z.string().min(1).max(64),
@@ -33,6 +34,7 @@ export interface DriveLibrariesDeps {
   createRow: (input: {
     name: string;
     kind: "book" | "music" | "podcast";
+    bookLayout?: BookLayout;
     ownerUserId: string;
     credentialId: string;
     maxDriveLibraries: number | null;
@@ -105,6 +107,7 @@ export function createDriveLibraries(d: DriveLibrariesDeps) {
         return d.createRow({
           name: body.name,
           kind: body.kind,
+          bookLayout: body.bookLayout,
           ownerUserId: user.id,
           credentialId: cred.id,
           maxDriveLibraries: limit,

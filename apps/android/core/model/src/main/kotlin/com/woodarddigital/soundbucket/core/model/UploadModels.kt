@@ -100,7 +100,7 @@ data class UploadedDeleteResponse(val deleted: Int = 0, val failed: List<Uploade
 data class DriveSource(val type: String = "gdrive", val connectionId: String, val folder: String? = null)
 
 @Serializable
-data class CreateLibraryRequest(val name: String, val kind: String, val source: DriveSource? = null)
+data class CreateLibraryRequest(val name: String, val kind: String, val source: DriveSource? = null, val bookLayout: String? = null)
 
 @Serializable
 data class UserLibrary(
@@ -111,6 +111,7 @@ data class UserLibrary(
     val canDownload: Boolean = true,
     val canUpload: Boolean = true,
     val owned: Boolean = true,
+    val bookLayout: String? = null,
 )
 
 @Serializable

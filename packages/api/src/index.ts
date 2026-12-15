@@ -50,11 +50,16 @@ export type MfaRequiredResponse = z.infer<typeof MfaRequiredResponse>;
 
 export const LibraryRole = z.enum(["listener", "library_admin"]);
 export const LibraryKind = z.enum(["book", "music", "podcast"]);
+/** Book libraries: `folders` = a folder is a book; `sermons` = every audio file is its own book. */
+export const BookLayout = z.enum(["folders", "sermons"]);
+export type BookLayout = z.infer<typeof BookLayout>;
 
 export const MeLibrary = z.object({
   id: z.string(),
   name: z.string(),
   kind: LibraryKind,
+  /** Absent on older servers (treat as `folders`). */
+  bookLayout: BookLayout.optional(),
   role: LibraryRole,
   canDownload: z.boolean(),
   /** Phase 5. Optional so older fixtures still parse; the server always sends them. */

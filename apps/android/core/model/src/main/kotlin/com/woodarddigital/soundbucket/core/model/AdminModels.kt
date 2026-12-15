@@ -123,6 +123,8 @@ data class AdminLibrary(
     val prefix: String = "",
     val owner: AdminLibraryOwner? = null,
     val purge: PurgeState? = null,
+    /** `folders` (default, also for older servers) or `sermons` (every audio file is its own book). */
+    val bookLayout: String = "folders",
 )
 
 @Serializable
@@ -132,10 +134,10 @@ data class AdminLibrariesResponse(val libraries: List<AdminLibrary> = emptyList(
 data class AdminLibraryResponse(val library: AdminLibrary, val warnings: List<String> = emptyList())
 
 @Serializable
-data class CreateAdminLibraryRequest(val name: String, val kind: String, val prefix: String)
+data class CreateAdminLibraryRequest(val name: String, val kind: String, val prefix: String, val bookLayout: String? = null)
 
 @Serializable
-data class RenameLibraryBody(val name: String)
+data class RenameLibraryBody(val name: String? = null, val bookLayout: String? = null)
 
 @Serializable
 data class DeleteLibraryResponse(val ok: Boolean = true, val warnings: List<String> = emptyList())

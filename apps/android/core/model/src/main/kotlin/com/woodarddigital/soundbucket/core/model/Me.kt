@@ -25,6 +25,8 @@ data class MeLibrary(
     @SerialName("private") val isPrivate: Boolean? = null,
     val sharedBy: String? = null,
     val uploads: LibraryUploads? = null,
+    /** `folders` or `sermons`; absent on older servers (treat as `folders`). */
+    val bookLayout: String? = null,
 )
 
 /** Per-account default views and theme. Every key is optional (absent = the default). */

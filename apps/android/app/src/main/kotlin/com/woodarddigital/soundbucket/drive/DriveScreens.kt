@@ -38,6 +38,7 @@ import com.woodarddigital.soundbucket.common.KitPill
 import com.woodarddigital.soundbucket.common.KitSection
 import com.woodarddigital.soundbucket.common.KitSwitchRow
 import com.woodarddigital.soundbucket.common.KitTextAction
+import com.woodarddigital.soundbucket.common.SERMONS_HELP
 import com.woodarddigital.soundbucket.common.openCustomTab
 import com.woodarddigital.soundbucket.core.data.MAX_KEY_CHARS
 import com.woodarddigital.soundbucket.core.designsystem.SbBanner
@@ -57,6 +58,7 @@ import com.woodarddigital.soundbucket.core.model.DriveConnection
 object DriveTags {
     const val KindRow = "drive_kind_row"
     const val KindNote = "drive_kind_note"
+    const val SermonsSwitch = "drive_sermons_switch"
     const val Add = "drive_add"
     fun connection(id: String) = "drive_connection_$id"
     fun reconnect(id: String) = "drive_reconnect_$id"
@@ -327,6 +329,9 @@ private fun FolderStep(state: DriveConnectUiState, vm: DriveConnectViewModel?) {
         )
         val kindNote = if (kind == "podcast") PODCAST_HELP else podcast?.reason
         if (kindNote != null) Text(kindNote, color = c.muted, fontSize = 12.sp, modifier = Modifier.testTag(DriveTags.KindNote))
+        if (kind == "book") {
+            KitSwitchRow("Sermons", SERMONS_HELP, state.sermons, { vm?.setSermons(it) }, tag = DriveTags.SermonsSwitch)
+        }
         val ready = state.libraryName.isNotBlank() && (!state.needsFolder || check != null)
         SbPrimaryButton("Create library", { vm?.createLibrary() }, Modifier.testTag(DriveTags.CreateLibrary), enabled = ready, loading = state.busy)
     }

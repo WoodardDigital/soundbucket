@@ -69,6 +69,7 @@ let folderError = $state<string | null>(null);
 let folderCheck = $state<DriveFolderCheck | null>(null);
 let libName = $state("");
 let libKind = $state<LibraryKindChoice>("music");
+let sermons = $state(false);
 const kinds = $derived(folderCheck ? kindOptions(folderCheck) : kindOptions({}));
 const kindNow = $derived(effectiveKind(libKind, folderCheck));
 let nameError = $state<string | null>(null);
@@ -311,6 +312,7 @@ async function createLibrary() {
     const { library } = await api.createUserLibrary({
       name: libName.trim(),
       kind: kindNow,
+      ...(kindNow === "book" && sermons ? { bookLayout: "sermons" as const } : {}),
       source,
     });
     await api.scanLibrary(library.id).catch(() => null);
@@ -589,6 +591,15 @@ async function refreshMe() {
             {/if}
           {/each}
         </fieldset>
+        {#if kindNow === "book"}
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" bind:checked={sermons} aria-describedby="sermons-help" />
+              <span>Sermons</span>
+            </label>
+            <p id="sermons-help" class="kindnote">Each file is its own book. Top folders are preachers.</p>
+          </div>
+        {/if}
         <button class="btn-primary big" type="submit" disabled={busy || (needsFolder && !folderCheck)}>
           Create library
         </button>

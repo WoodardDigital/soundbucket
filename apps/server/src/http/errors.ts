@@ -50,6 +50,7 @@ const AUTH_STATUS: Record<AuthErrorCode, number> = {
   library_limit: 409,
   name_taken: 409,
   invalid_name: 400,
+  invalid_book_layout: 400,
   setup_complete: 409,
   invalid_setup_token: 403,
 };

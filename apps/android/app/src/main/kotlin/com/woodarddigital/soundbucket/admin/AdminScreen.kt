@@ -49,7 +49,8 @@ interface AdminCommands {
     fun removeGrant(libraryId: String, userId: String) {}
     fun createInvite(request: CreateInviteRequest, onDone: () -> Unit = {}) {}
     fun revokeInvite(id: String) {}
-    fun createLibrary(name: String, kind: String, prefix: String, onDone: () -> Unit = {}) {}
+    fun createLibrary(name: String, kind: String, prefix: String, sermons: Boolean = false, onDone: () -> Unit = {}) {}
+    fun setBookLayout(id: String, sermons: Boolean) {}
     fun renameLibrary(id: String, name: String, onDone: () -> Unit = {}) {}
     fun rescan(id: String) {}
     fun abortUpload(id: String) {}

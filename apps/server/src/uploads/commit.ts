@@ -35,6 +35,7 @@ import {
   partLength,
   planBook,
   planMusic,
+  planSermons,
   type UploadKind,
 } from "./paths.js";
 import { canUpload } from "./permissions.js";
@@ -346,7 +347,9 @@ export function createCommitter(rt: UploadsRuntime) {
         const prefixBytes = Buffer.byteLength(lib.prefix, "utf8");
         plan =
           kind === "book"
-            ? await planBook(input, hints, lookup, prefixBytes)
+            ? lib.bookLayout === "sermons"
+              ? await planSermons(input, hints, lookup, prefixBytes)
+              : await planBook(input, hints, lookup, prefixBytes)
             : await planMusic(input, hints, lookup, prefixBytes);
       } catch (e) {
         if (e instanceof CrashError || e instanceof ReadOnlyViolationError) throw e;

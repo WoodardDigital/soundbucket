@@ -26,7 +26,7 @@ import type { Audnexus } from "./audnexus.js";
 import { fillFromAudnexus } from "./audnexus.js";
 import { buildChapters } from "./chapters.js";
 import { artFilesExist, buildCover, type CoverSettings, SIDECAR_MAX_BYTES } from "./covers.js";
-import { type BookGroup, groupBooks, orderByTags } from "./group.js";
+import { type BookGroup, groupBooks, groupSermons, orderByTags } from "./group.js";
 import {
   basename,
   classifyKey,
@@ -84,7 +84,12 @@ export interface ScannerSettings {
 
 /** The library fields a scan needs (`bucket` absent = the media bucket). */
 export type ScanLibrary = Pick<Library, "id" | "name" | "kind" | "prefix"> &
-  Partial<Pick<Library, "bucket" | "ownerUserId" | "createdAt" | "updatedAt" | "storageType">>;
+  Partial<
+    Pick<
+      Library,
+      "bucket" | "ownerUserId" | "createdAt" | "updatedAt" | "storageType" | "bookLayout"
+    >
+  >;
 
 /** What a scan reads from a library's store; ffprobe input comes from `probeInput` (or a presign). */
 export type ScannerStore = Pick<Storage, "list" | "getBytes"> &
@@ -304,7 +309,7 @@ export class LibraryScanner {
       const groups = await this.resolveSplits(
         store,
         lib.prefix,
-        groupBooks(
+        (lib.bookLayout === "sermons" ? groupSermons : groupBooks)(
           lib.prefix,
           [...audio.keys()].map((k) => k.slice(lib.prefix.length)),
           coverRel,
@@ -811,7 +816,7 @@ export class LibraryScanner {
     const firstTags = firstOk ? firstOk.outcome.result.tags : {};
     let meta: ItemMetadata = mergeMetadata(group, firstTags, group.audioKeys.length === 1);
     let source: "scan" | "audnexus" = "scan";
-    if (this.d.audnexus && meta.asin) {
+    if (this.d.audnexus && meta.asin && group.layout !== "sermon") {
       try {
         const filled = fillFromAudnexus(meta, await this.d.audnexus.lookup(meta.asin));
         if (filled) {

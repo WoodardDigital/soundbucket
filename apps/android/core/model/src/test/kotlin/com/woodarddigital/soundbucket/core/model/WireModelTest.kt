@@ -254,4 +254,20 @@ class WireModelTest {
         assertEquals("playlists", json.decodeFromString<UserPreferences>("""{"musicView":"playlists"}""").musicView)
         assertEquals("podcasts", json.decodeFromString<UserPreferences>("""{"musicView":"podcasts"}""").musicView)
     }
+
+    @Test
+    fun bookLayoutIsOptionalOnOlderServers() {
+        val old = json.decodeFromString<AdminLibrary>("""{"id":"l1","name":"Books","kind":"book","prefix":"books/"}""")
+        assertEquals("folders", old.bookLayout)
+        val sermons = json.decodeFromString<AdminLibrary>("""{"id":"l1","name":"M","kind":"book","prefix":"m/","bookLayout":"sermons"}""")
+        assertEquals("sermons", sermons.bookLayout)
+        assertNull(json.decodeFromString<MeLibrary>("""{"id":"l1","name":"Books","kind":"book","role":"listener"}""").bookLayout)
+        assertEquals("sermons", json.decodeFromString<MeLibrary>("""{"id":"l1","name":"M","kind":"book","role":"listener","bookLayout":"sermons"}""").bookLayout)
+    }
+
+    @Test
+    fun bookLayoutIsOnlySentWhenSet() {
+        assertFalse("bookLayout" in json.encodeToString(CreateLibraryRequest.serializer(), CreateLibraryRequest("A", "book")))
+        assertTrue("\"bookLayout\":\"sermons\"" in json.encodeToString(CreateAdminLibraryRequest.serializer(), CreateAdminLibraryRequest("A", "book", "a/", "sermons")))
+    }
 }

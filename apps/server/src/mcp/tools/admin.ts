@@ -294,6 +294,7 @@ const adminListLibraries = defineTool({
           id: l.id,
           name: l.name,
           kind: l.kind,
+          bookLayout: l.bookLayout,
           source: source(l),
           prefix: l.storageType === "gdrive" ? null : l.prefix,
           owner: owner ? { id: owner.id, username: owner.username } : null,
@@ -583,13 +584,19 @@ const adminCreateLibrary = defineTool({
   async run(a, ctx) {
     const { svc, deps } = ctx.env.h;
     const targets = [...new Set(a.grantTo ?? [])].map((id) => mustUser(ctx, id));
-    const library = svc.libraries.create({ name: a.name, kind: a.kind, prefix: a.prefix });
+    const library = svc.libraries.create({
+      name: a.name,
+      kind: a.kind,
+      prefix: a.prefix,
+      bookLayout: a.bookLayout,
+    });
     ctx.audit("library.create", {
       details: {
         tool: "admin_create_library",
         libraryId: library.id,
         name: library.name,
         kind: library.kind,
+        bookLayout: library.bookLayout,
         prefix: library.prefix,
       },
     });
@@ -610,7 +617,13 @@ const adminCreateLibrary = defineTool({
     }
     const warnings = await prefixWarnings(deps.media, library.prefix);
     return result("Created the library; the first scan is queued.", {
-      library: { id: library.id, name: library.name, kind: library.kind, prefix: library.prefix },
+      library: {
+        id: library.id,
+        name: library.name,
+        kind: library.kind,
+        bookLayout: library.bookLayout,
+        prefix: library.prefix,
+      },
       grantedTo: targets.map((u) => u.id),
       warnings,
     });

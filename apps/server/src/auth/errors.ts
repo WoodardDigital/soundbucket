@@ -17,6 +17,7 @@ export type AuthErrorCode =
   | "library_limit"
   | "name_taken"
   | "invalid_name"
+  | "invalid_book_layout"
   | "setup_complete"
   | "invalid_setup_token";
 

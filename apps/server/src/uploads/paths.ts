@@ -295,6 +295,104 @@ export async function planBook(
 }
 
 /**
+ * Sermons library: every audio file is its own book, placed as `Preacher/[Series/]<file name>`.
+ * The preacher is the author hint, else the file's own artist tags; a file with neither sits at the
+ * library root. The series folder comes from the series hint only (tags name a church or a series
+ * of something else far too often). A single file with a title hint is named after that title (the
+ * scanner reads a sermon's title from its file name), with the sequence number in front when the
+ * hint gives one. A cover goes next to the audio when every audio file shares one folder.
+ */
+export async function planSermons(
+  files: readonly PlanFile[],
+  hints: Hints,
+  lookup: Lookup,
+  prefixBytes = 0,
+): Promise<Plan> {
+  const audio = files.filter((f) => f.kind === "audio");
+  const single = audio.length === 1;
+  const series = clean(hints.series);
+  const placements: Placement[] = [];
+  const rejections: Rejection[] = [];
+
+  const folderCache = new Map<string, string>();
+  const folderFor = async (preacher: string | undefined): Promise<string[]> => {
+    const chain: string[] = [];
+    let parent = "";
+    const step = async (name: string) => {
+      const seg = reuseFolder(sanitizeSegment(name), await lookup(parent));
+      chain.push(seg);
+      parent = `${parent}${seg}/`;
+    };
+    if (preacher) await step(preacher);
+    if (series) await step(series);
+    return chain;
+  };
+
+  const stems = audio.map((f) => {
+    const ext = extensionOf(f.name);
+    const title = single ? clean(hints.title) : undefined;
+    if (!title) return f.name;
+    const year = clean(hints.year);
+    let stem = title;
+    if (series && clean(hints.sequence)) stem = `${clean(hints.sequence)} - ${stem}`;
+    if (year && /^(?:1[5-9]|20)\d{2}$/.test(year)) stem = `${stem} (${year})`;
+    return `${stem}${ext}`;
+  });
+
+  // Dedupe within each destination folder, not across the whole batch.
+  const byFolder = new Map<string, { file: PlanFile; name: string }[]>();
+  const folderOfFile = new Map<number, string>();
+  for (const [i, f] of audio.entries()) {
+    const t = f.tags;
+    const preacher = clean(hints.author) ?? primaryName(t?.albumArtist) ?? primaryName(t?.artist);
+    const key = preacher ?? "\u0000";
+    let chainStr = folderCache.get(key);
+    if (chainStr === undefined) {
+      chainStr = (await folderFor(preacher)).join("/");
+      folderCache.set(key, chainStr);
+    }
+    const name = sanitizeFileName(stems[i] as string);
+    const list = byFolder.get(chainStr);
+    if (list) list.push({ file: f, name });
+    else byFolder.set(chainStr, [{ file: f, name }]);
+    folderOfFile.set(f.index, chainStr);
+  }
+  const finalFolders = new Set<string>();
+  for (const [chainStr, list] of byFolder) {
+    const names = dedupeNames(list.map((x) => x.name));
+    const longest = names.reduce((n, s) => Math.max(n, bytes(s)), 16);
+    const segs = chainStr === "" ? [] : chainStr.split("/");
+    const fit = fitSegments(prefixBytes, segs, "x".repeat(longest));
+    const folder = fit.length === 0 ? "" : `${fit.join("/")}/`;
+    finalFolders.add(folder);
+    list.forEach((x, i) => {
+      placements.push({
+        index: x.file.index,
+        folder,
+        rel: `${folder}${names[i] as string}`,
+      });
+    });
+  }
+  let coverTaken = false;
+  for (const f of files) {
+    if (f.kind !== "cover") continue;
+    if (finalFolders.size !== 1) {
+      rejections.push({ index: f.index, code: "ambiguous_cover" });
+      continue;
+    }
+    if (coverTaken) {
+      rejections.push({ index: f.index, code: "duplicate_cover" });
+      continue;
+    }
+    coverTaken = true;
+    const folder = [...finalFolders][0] as string;
+    placements.push({ index: f.index, folder, rel: `${folder}cover${extensionOf(f.name)}` });
+  }
+  placements.sort((x, y) => x.index - y.index);
+  return { placements, rejections };
+}
+
+/**
  * Music: tags decide, hints fill gaps. Files group by album tag (else the album hint, else
  * `unknown`); each group's folder is `<AlbumArtist>/<Album>/` using the scanner's own album-artist
  * rules (`mergeAlbum`).

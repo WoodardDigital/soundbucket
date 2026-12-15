@@ -173,6 +173,7 @@ data class DriveConnectUiState(
     val browser: FolderBrowserState? = null,
     val libraryName: String = "",
     val kind: String = "music",
+    val sermons: Boolean = false,
     val createdLibraryId: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
@@ -275,6 +276,7 @@ class DriveConnectViewModel internal constructor(
     fun setFolder(v: String) = _state.update { it.copy(folderInput = v, folderCheck = null, chosenFolder = null) }
     fun setLibraryName(v: String) = _state.update { it.copy(libraryName = v.take(100)) }
     fun setKind(v: String) = _state.update { it.copy(kind = v) }
+    fun setSermons(v: Boolean) = _state.update { it.copy(sermons = v) }
     fun browserOpened() = _state.update { it.copy(browserUrl = null) }
     fun messageShown() = _state.update { it.copy(message = null) }
 
@@ -437,7 +439,7 @@ class DriveConnectViewModel internal constructor(
             return
         }
         run {
-            val lib = drive.createLibrary(s.libraryName, effectiveKind(s.kind, s.folderCheck?.podcastAllowed), conn.id, folder)
+            val lib = drive.createLibrary(s.libraryName, effectiveKind(s.kind, s.folderCheck?.podcastAllowed), conn.id, folder, s.sermons)
             _state.update { it.copy(createdLibraryId = lib.id, step = WizardStep.Done) }
         }
     }

@@ -183,7 +183,8 @@ export function seedBook(env: AuthEnv, b: SeedBook): { itemId: string; fileIds: 
   return { itemId, fileIds };
 }
 
-export interface MediaEnvOptions extends Omit<HttpEnvOptions, "mediaDeps" | "libraryCreated"> {
+export interface MediaEnvOptions
+  extends Omit<HttpEnvOptions, "mediaDeps" | "libraryCreated" | "libraryLayoutChanged"> {
   downloads?: { maxPerUser: number; maxBgPerUser: number };
   scanner?: Pick<LibraryScanner, "scan">;
   /** Build a real scanner over the env's database (integration tests). */
@@ -239,6 +240,9 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
     libraryCreated: (lib) => {
       if (lib.kind === "book" || (lib.kind === "music" && opts.makeMusicScanner))
         scans.start(lib, { trigger: "manual" });
+    },
+    libraryLayoutChanged: (lib) => {
+      if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true });
     },
     auth: { requireTotp: "none", ...opts.auth },
     mediaDeps: (e) => {
