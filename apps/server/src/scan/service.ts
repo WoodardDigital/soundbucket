@@ -24,6 +24,8 @@ export interface ScanRunView {
   finishedAt: number | null;
   counts: ScanCounts;
   error: string | null;
+  /** `missing_guard` when the run stopped at the missing-files safety guard (a forced scan overrides it). */
+  errorCode: "missing_guard" | null;
   warnings: string[];
 }
 
@@ -70,6 +72,7 @@ export function toRunView(r: Row): ScanRunView {
       items: r.itemsTotal ?? 0,
     },
     error: r.error,
+    errorCode: r.error?.startsWith("refusing to mark ") ? "missing_guard" : null,
     warnings,
   };
 }
@@ -95,8 +98,15 @@ interface Slot {
   scope: Set<string> | null;
   full: boolean;
   force: boolean;
+  /** Full keys the Drive change feed reported removed; they accumulate until the scan starts. */
+  confirmedGone: Set<string>;
   /** True once the scan has begun (the scope is frozen from then on). */
   started: boolean;
+}
+
+/** What a prepare hook may report back: keys its refresh saw removed. */
+export interface PrepareOutcome {
+  confirmedGone?: string[];
 }
 
 export type RunFinishedListener = (run: ScanRunView) => void;
@@ -120,7 +130,7 @@ export class ScanService {
     | ((
         lib: Library,
         ctx: { trigger: ScanTrigger; full: boolean; scoped: boolean },
-      ) => Promise<void>)
+      ) => Promise<PrepareOutcome | undefined>)
     | null = null;
 
   constructor(private readonly d: ScanServiceDeps) {}
@@ -130,7 +140,7 @@ export class ScanService {
     fn: (
       lib: Library,
       ctx: { trigger: ScanTrigger; full: boolean; scoped: boolean },
-    ) => Promise<void>,
+    ) => Promise<PrepareOutcome | undefined>,
   ): void {
     this.prepareHook = fn;
   }
@@ -184,7 +194,9 @@ export class ScanService {
   private create(
     libraryId: string,
     trigger: ScanTrigger,
-    slot: Omit<Slot, "runId" | "started" | "trigger">,
+    slot: Omit<Slot, "runId" | "started" | "trigger" | "confirmedGone"> & {
+      confirmedGone?: Iterable<string>;
+    },
   ): Slot {
     const runId = randomUUID();
     this.d.db
@@ -199,7 +211,13 @@ export class ScanService {
         startedAt: this.d.now(),
       })
       .run();
-    return { ...slot, runId, trigger, started: false };
+    return {
+      ...slot,
+      confirmedGone: new Set(slot.confirmedGone ?? []),
+      runId,
+      trigger,
+      started: false,
+    };
   }
 
   private enqueue(libraryId: string, slot: Slot): void {
@@ -223,7 +241,12 @@ export class ScanService {
 
   start(
     library: Pick<Library, "id">,
-    opts: { trigger: ScanTrigger; full?: boolean; force?: boolean },
+    opts: {
+      trigger: ScanTrigger;
+      full?: boolean;
+      force?: boolean;
+      confirmedGone?: Iterable<string>;
+    },
   ): { run: ScanRunView; alreadyRunning: boolean } {
     const id = library.id;
     const cur = this.cur.get(id);
@@ -232,14 +255,19 @@ export class ScanService {
         scope: null,
         full: opts.full ?? false,
         force: opts.force ?? false,
+        confirmedGone: opts.confirmedGone,
       });
       this.enqueue(id, slot);
       return { run: this.view(slot.runId), alreadyRunning: false };
     }
-    if (cur.scope === null) return { run: this.view(cur.runId), alreadyRunning: true };
+    if (cur.scope === null) {
+      if (!cur.started) for (const k of opts.confirmedGone ?? []) cur.confirmedGone.add(k);
+      return { run: this.view(cur.runId), alreadyRunning: true };
+    }
     if (!cur.started) {
       // Queued scoped run that has not listed yet: the whole-library run replaces it.
       this.absorb(cur, opts.trigger, opts);
+      for (const k of opts.confirmedGone ?? []) cur.confirmedGone.add(k);
       cur.force = opts.force ?? false;
       return { run: this.view(cur.runId), alreadyRunning: false };
     }
@@ -250,14 +278,17 @@ export class ScanService {
         scope: null,
         full: opts.full ?? false,
         force: opts.force ?? false,
+        confirmedGone: opts.confirmedGone,
       });
       this.next.set(id, slot);
       return { run: this.view(slot.runId), alreadyRunning: false };
     }
     if (nxt.scope === null) {
+      for (const k of opts.confirmedGone ?? []) nxt.confirmedGone.add(k);
       return { run: this.view(nxt.runId), alreadyRunning: true };
     }
     this.absorb(nxt, opts.trigger, opts);
+    for (const k of opts.confirmedGone ?? []) nxt.confirmedGone.add(k);
     nxt.force = opts.force ?? false;
     return { run: this.view(nxt.runId), alreadyRunning: false };
   }
@@ -271,13 +302,19 @@ export class ScanService {
   startScoped(
     library: Pick<Library, "id">,
     scope: string[],
-    opts: { trigger: ScanTrigger; force?: boolean },
+    opts: { trigger: ScanTrigger; force?: boolean; confirmedGone?: Iterable<string> },
   ): { run: ScanRunView; alreadyRunning: boolean } {
     const id = library.id;
     const norm = scope.length > MAX_SCOPES ? null : normalizeScope(scope);
-    if (norm === null) return this.start(library, { trigger: opts.trigger, force: opts.force });
+    if (norm === null)
+      return this.start(library, {
+        trigger: opts.trigger,
+        force: opts.force,
+        confirmedGone: opts.confirmedGone,
+      });
     const force = opts.force ?? false;
     const join = (slot: Slot): { run: ScanRunView; alreadyRunning: boolean } => {
+      if (!slot.started) for (const k of opts.confirmedGone ?? []) slot.confirmedGone.add(k);
       if (slot.scope === null) return { run: this.view(slot.runId), alreadyRunning: true };
       const merged = normalizeScope([...slot.scope, ...norm]);
       if (merged === null) {
@@ -296,7 +333,12 @@ export class ScanService {
     };
     const cur = this.cur.get(id);
     if (!cur) {
-      const slot = this.create(id, opts.trigger, { scope: new Set(norm), full: false, force });
+      const slot = this.create(id, opts.trigger, {
+        scope: new Set(norm),
+        full: false,
+        force,
+        confirmedGone: opts.confirmedGone,
+      });
       this.enqueue(id, slot);
       return { run: this.view(slot.runId), alreadyRunning: false };
     }
@@ -304,7 +346,12 @@ export class ScanService {
     if (!cur.started) return join(cur);
     const nxt = this.next.get(id);
     if (nxt) return join(nxt);
-    const slot = this.create(id, opts.trigger, { scope: new Set(norm), full: false, force });
+    const slot = this.create(id, opts.trigger, {
+      scope: new Set(norm),
+      full: false,
+      force,
+      confirmedGone: opts.confirmedGone,
+    });
     this.next.set(id, slot);
     return { run: this.view(slot.runId), alreadyRunning: false };
   }
@@ -328,11 +375,12 @@ export class ScanService {
       metrics.scanRunning.set(1);
       if (this.prepareHook) {
         try {
-          await this.prepareHook(lib, {
+          const out = await this.prepareHook(lib, {
             trigger: slot.trigger,
             full: slot.full,
             scoped: slot.scope !== null,
           });
+          for (const k of out?.confirmedGone ?? []) slot.confirmedGone.add(k);
         } catch (err) {
           // A refresh that could not run (credential, quota, too many files): the run fails with a
           // plain reason and the library is left exactly as it was.
@@ -356,6 +404,7 @@ export class ScanService {
         runId,
         full: slot.full,
         force: slot.force,
+        ...(slot.confirmedGone.size > 0 ? { confirmedGone: slot.confirmedGone } : {}),
         ...(scope ? { scope } : {}),
       });
       const finishedAt = now();

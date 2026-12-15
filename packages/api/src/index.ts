@@ -157,6 +157,8 @@ export const ScanRun = z.object({
   finishedAt: z.number().nullable(),
   counts: ScanCounts,
   error: z.string().nullable(),
+  /** Stable code for a failure a user can override with a forced scan (`missing_guard`). */
+  errorCode: z.enum(["missing_guard"]).nullable().optional(),
   warnings: z.array(z.string()),
 });
 export type ScanRun = z.infer<typeof ScanRun>;

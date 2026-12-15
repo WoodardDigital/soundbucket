@@ -8,6 +8,7 @@ import Sheet from "$lib/ui/Sheet.svelte";
 import { compactBytes } from "$lib/upload/format";
 import DeleteLibrarySheet from "./DeleteLibrarySheet.svelte";
 import { labelledUsername } from "./names";
+import ScanGuardNotice from "./ScanGuardNotice.svelte";
 
 type LibStat = { itemCount: number; lastScan?: { at: number; status: string } };
 
@@ -238,6 +239,9 @@ function memberCount(id: string): number {
             <span class="meta">Each file is its own book. Top folders are preachers.</span>
           {/if}
           {#if scanNote[l.id]}<span class="ok" role="status">{scanNote[l.id]}</span>{/if}
+          {#if l.kind !== "podcast" && stats[l.id]?.lastScan?.status === "failed"}
+            <ScanGuardNotice libraryId={l.id} drive={l.prefix.startsWith("drive/")} onfinished={loadStats} />
+          {/if}
           {#if l.purge}
             <span class="meta warnline">{l.purge.state === "running" ? "Deleting files…" : `Deleting files didn't finish: ${l.purge.remaining.objects} left (${compactBytes(l.purge.remaining.bytes)}). Delete again to retry.`}</span>
           {/if}

@@ -223,6 +223,74 @@ describe("incremental scans", () => {
     expect(e.runtime.sync.tree(lib.id, root.id).files.size).toBe(0);
   });
 
+  describe("change-feed removals and the missing-files guard", () => {
+    async function withBigFolder() {
+      const base = await seeded();
+      const big = e.fake.addFolder("Big Series", { parents: [base.root.id] });
+      for (let i = 0; i < 25; i++) {
+        e.fake.addFile(`${String(i).padStart(2, "0")}.mp3`, `d${i}`.repeat(10 + i), {
+          parents: [big.id],
+        });
+      }
+      await e.runtime.pollOnce(e.runtime.libraryRow(base.lib.id) as never, e.scans);
+      await e.scans.idle();
+      expect(keys(base.lib.id).length).toBe(27);
+      return { ...base, big };
+    }
+    // The test clock is frozen and runs order by start time, so the run under test must start later
+    // than the seeding runs or `lastRun` could return one of those instead.
+    const lastRun = (libraryId: string) => e.scans.lastRun(libraryId);
+    const later = () => {
+      e.clock.t += 60_000;
+    };
+
+    it("a folder moved out of the root is removed even when it is most of a scoped scan", async () => {
+      const { big, lib } = await withBigFolder();
+      const elsewhere = e.fake.addFolder("Elsewhere");
+      e.fake.move(big.id, elsewhere.id);
+      later();
+      await e.runtime.pollOnce(e.runtime.libraryRow(lib.id) as never, e.scans);
+      await e.scans.idle();
+      expect(lastRun(lib.id)?.status).toBe("ok");
+      expect(keys(lib.id).map(rel(lib.id))).toEqual([
+        "Author A/Book One/01.mp3",
+        "Author A/Book One/02.mp3",
+      ]);
+    });
+
+    it("a trashed folder is removed the same way", async () => {
+      const { big, lib } = await withBigFolder();
+      e.fake.trash(big.id);
+      later();
+      await e.runtime.pollOnce(e.runtime.libraryRow(lib.id) as never, e.scans);
+      await e.scans.idle();
+      expect(lastRun(lib.id)?.status).toBe("ok");
+      expect(keys(lib.id).length).toBe(2);
+    });
+
+    it("still refuses when the listing is empty without change-feed evidence", async () => {
+      const { big, lib, root } = await withBigFolder();
+      const elsewhere = e.fake.addFolder("Elsewhere");
+      e.fake.move(big.id, elsewhere.id);
+      const row = e.runtime.libraryRow(lib.id) as never;
+      // The feed batch is consumed by a sync nobody turns into a scan: no evidence reaches the scan.
+      await e.runtime.sync.incremental({
+        libraryId: lib.id,
+        credentialId: credentialOf(lib.id),
+        rootId: root.id,
+        driveId: null,
+      });
+      later();
+      e.scans.startScoped(row, ["Big Series/"], { trigger: "poll" });
+      await e.scans.idle();
+      const run = lastRun(lib.id);
+      expect(run?.status).toBe("failed");
+      expect(run?.error).toMatch(/refusing to mark 25 of 25/);
+      expect(run?.errorCode).toBe("missing_guard");
+      expect(keys(lib.id).length).toBe(27);
+    });
+  });
+
   it("falls back to a full run when the page token has expired", async () => {
     const { b1, lib } = await seeded();
     e.fake.expireChangeTokens();

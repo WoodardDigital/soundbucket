@@ -228,7 +228,7 @@ export function createDriveRuntime(o: DriveRuntimeDeps) {
     async prepare(
       lib: Library,
       ctx: { trigger: string; full: boolean; scoped: boolean },
-    ): Promise<void> {
+    ): Promise<{ confirmedGone?: string[] } | undefined> {
       if (lib.storageType !== "gdrive" || ctx.scoped || !syncs(lib)) return;
       if (ctx.trigger === "manual" || ctx.full) hooks.refreshed?.(lib);
       try {
@@ -239,8 +239,13 @@ export function createDriveRuntime(o: DriveRuntimeDeps) {
         }
         if (ctx.trigger === "poll") return; // the poller just ran the incremental refresh
         const res = await sync.incremental(t);
-        if (res.mode === "incremental" && (await sync.rootHasUnknownChildren(t)))
+        if (res.mode === "incremental" && (await sync.rootHasUnknownChildren(t))) {
           await sync.full(t);
+          return;
+        }
+        if (res.mode === "incremental" && res.removedKeys?.length) {
+          return { confirmedGone: res.removedKeys.map((k) => lib.prefix + k) };
+        }
       } catch (e) {
         throw describe(e);
       }
@@ -260,10 +265,12 @@ export function createDriveRuntime(o: DriveRuntimeDeps) {
       try {
         const { t } = target(lib);
         const res = await sync.incremental(t);
+        const confirmedGone =
+          res.mode === "incremental" ? (res.removedKeys ?? []).map((k) => lib.prefix + k) : [];
         if (res.scopes === "full") {
-          scans.start(lib, { trigger: "poll" });
+          scans.start(lib, { trigger: "poll", confirmedGone });
         } else if (res.scopes.length > 0) {
-          scans.startScoped(lib, res.scopes, { trigger: "poll" });
+          scans.startScoped(lib, res.scopes, { trigger: "poll", confirmedGone });
         }
       } catch (e) {
         o.logger.warn(

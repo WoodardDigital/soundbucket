@@ -9,6 +9,8 @@ vi.mock("$lib/api/client", async (orig) => {
     "adminGrants",
     "adminUpdateLibrary",
     "scanLibrary",
+    "libraryScans",
+    "forceScanLibrary",
     "libraries",
     "createLibrary",
     "adminUploads",

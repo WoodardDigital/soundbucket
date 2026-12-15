@@ -339,16 +339,24 @@ export class MusicScanner {
         (r) => !albumRelinkedFileIds.has(r.id) && !fileRelinkedIds.has(r.id),
       );
       const known = [...state.filesByKey.values()].filter((r) => r.missingSince === null).length;
+      const confirmed = opts.confirmedGone;
+      const unconfirmed = confirmed ? missingNow.filter((r) => !confirmed.has(r.key)) : missingNow;
       const refuse =
-        (audio.size === 0 && known > 0) ||
-        (missingNow.length > 20 && missingNow.length > known / 2);
+        (audio.size === 0 && known > 0 && unconfirmed.length > 0) ||
+        (unconfirmed.length > 20 && unconfirmed.length > known / 2);
       if (refuse && !opts.force) {
         return {
           ok: false,
-          error: `refusing to mark ${missingNow.length} of ${known} files missing`,
+          error: `refusing to mark ${unconfirmed.length} of ${known} files missing`,
           counts,
           warnings,
         };
+      }
+      if (confirmed && unconfirmed.length < missingNow.length) {
+        this.d.logger.info(
+          { libraryId: lib.id, confirmed: missingNow.length - unconfirmed.length },
+          "missing-files guard bypassed for files the Drive change feed reported removed",
+        );
       }
 
       // --- execute re-links, then re-read the state -----------------------------------------------------

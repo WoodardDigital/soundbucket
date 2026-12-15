@@ -118,6 +118,11 @@ export interface ScanOptions {
   full: boolean;
   force: boolean;
   /**
+   * Full keys the Drive change feed explicitly reported removed. They do not count toward the
+   * missing-files guard (positive evidence, not a bad listing); they are still marked missing.
+   */
+  confirmedGone?: ReadonlySet<string>;
+  /**
    * Targeted scan (5a.8): library-relative folder prefixes, each ending `/`, at most
    * `MAX_SCOPES`; anything else (empty, invalid, too many) means a full run.
    */
@@ -371,16 +376,24 @@ export class LibraryScanner {
         for (const r of state.filesByItem.get(id) ?? []) relinkedFileIds.add(r.id);
       const missingNow = diff.missing.filter((r) => !relinkedFileIds.has(r.id));
       const known = [...state.filesByKey.values()].filter((r) => r.missingSince === null).length;
+      const confirmed = opts.confirmedGone;
+      const unconfirmed = confirmed ? missingNow.filter((r) => !confirmed.has(r.key)) : missingNow;
       const refuse =
-        (audio.size === 0 && known > 0) ||
-        (missingNow.length > 20 && missingNow.length > known / 2);
+        (audio.size === 0 && known > 0 && unconfirmed.length > 0) ||
+        (unconfirmed.length > 20 && unconfirmed.length > known / 2);
       if (refuse && !opts.force) {
         return {
           ok: false,
-          error: `refusing to mark ${missingNow.length} of ${known} files missing`,
+          error: `refusing to mark ${unconfirmed.length} of ${known} files missing`,
           counts,
           warnings,
         };
+      }
+      if (confirmed && unconfirmed.length < missingNow.length) {
+        this.d.logger.info(
+          { libraryId: lib.id, confirmed: missingNow.length - unconfirmed.length },
+          "missing-files guard bypassed for files the Drive change feed reported removed",
+        );
       }
 
       // --- execute re-links, then re-read the state ------------------------------------------------

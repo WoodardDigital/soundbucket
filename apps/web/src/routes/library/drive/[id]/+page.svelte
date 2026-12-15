@@ -3,6 +3,7 @@ import type { DriveConnection, DriveLibraryStatus } from "@soundbucket/api";
 import { onMount } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import ScanGuardNotice from "$lib/admin/ScanGuardNotice.svelte";
 import { api, type LibraryGrant } from "$lib/api/client";
 import { session } from "$lib/auth/session.svelte";
 import {
@@ -60,6 +61,15 @@ async function load() {
 }
 
 onMount(load);
+
+/** Re-read the status without the page-wide loading state (the scan notice keeps its message). */
+async function refreshStatus() {
+  try {
+    status = await api.driveLibrary(libId);
+  } catch {
+    // the page keeps what it had
+  }
+}
 
 function when(ts: number | null | undefined): string {
   return ts ? new Date(ts).toLocaleString() : "Never";
@@ -270,6 +280,7 @@ const otherLibs = $derived((conn?.libraries.length ?? 1) - 1);
         <button class="btn-secondary big" disabled={busy || status.status !== "connected"} onclick={() => rescan(true)}>Full rescan</button>
       </div>
       <p class="sub">A rescan looks for changes. A full rescan lists the whole folder again; use it after big changes.</p>
+      {#if isOwner}<ScanGuardNotice libraryId={libId} drive onfinished={refreshStatus} />{/if}
     </section>
 
     {#if isOwner && lib?.kind === "book"}

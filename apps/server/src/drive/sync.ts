@@ -71,7 +71,16 @@ function toRow(f: DriveFile, parentId: string | null): NodeRow {
 
 export type RefreshResult =
   | { mode: "full"; scopes: "full" }
-  | { mode: "incremental"; scopes: string[] | "full"; changes: number };
+  | {
+      mode: "incremental";
+      scopes: string[] | "full";
+      changes: number;
+      /**
+       * Library-relative keys of audio files the change feed explicitly removed (trashed, deleted or
+       * moved outside the root, with every file under a removed folder), from the tree before the batch.
+       */
+      removedKeys?: string[];
+    };
 
 export function createDriveSync(d: SyncDeps) {
   const { db, api } = d;
@@ -448,8 +457,13 @@ export function createDriveSync(d: SyncDeps) {
 
     const after = new DriveTree(t.rootId, rows.values());
     const scopes = rootTouched ? "full" : scopesBetween(before, after);
+    const gone = [...deleted].filter((id) => !upserted.has(id));
+    const goneSet = new Set(gone);
+    const removedKeys: string[] = [];
+    if (!rootTouched) {
+      for (const [key, n] of before.files) if (goneSet.has(n.fileId)) removedKeys.push(key);
+    }
     immediate(db, (tx) => {
-      const gone = [...deleted].filter((id) => !upserted.has(id));
       for (let i = 0; i < gone.length; i += CHUNK) {
         tx.delete(driveNodes)
           .where(
@@ -468,7 +482,7 @@ export function createDriveSync(d: SyncDeps) {
     });
     invalidate(t.libraryId);
     d.metrics?.scans.inc({ mode: "incremental", result: "ok" });
-    return { mode: "incremental", scopes, changes };
+    return { mode: "incremental", scopes, changes, removedKeys };
   }
 
   /**

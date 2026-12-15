@@ -133,6 +133,7 @@ import {
   RequestSearchResponse as RequestSearchResponseSchema,
   type RequestsConfig,
   RequestsConfig as RequestsConfigSchema,
+  type ScanRun,
   type SegmentFlagPut,
   type SegmentFlagResponse,
   SegmentFlagResponse as SegmentFlagResponseSchema,
@@ -791,6 +792,15 @@ export const api = {
     request<{ run: { id: string; status: string }; alreadyRunning: boolean }>(
       `/api/libraries/${enc(libraryId)}/scan`,
       { method: "POST", body: full ? { full: true } : {} },
+    ),
+  /** Recent scan runs of a library (library admin or server admin). */
+  libraryScans: (libraryId: string, limit = 1) =>
+    request<{ runs: ScanRun[] }>(`/api/libraries/${enc(libraryId)}/scans?limit=${limit}`),
+  /** Scan anyway: a full scan that skips the missing-files safety guard. */
+  forceScanLibrary: (libraryId: string) =>
+    request<{ run: { id: string; status: string }; alreadyRunning: boolean }>(
+      `/api/libraries/${enc(libraryId)}/scan`,
+      { method: "POST", body: { full: true, force: true } },
     ),
   /** Owner deletes a Drive library: rows and caches only, never Drive files. */
   deleteDriveLibrary: (libraryId: string) =>
