@@ -208,6 +208,8 @@ export const ItemSummary = z.object({
   durationMs: z.number(),
   coverHash: z.string().nullable(),
   addedAt: z.number(),
+  /** Absent on older servers. Used to order sermons (newest first). */
+  publishYear: z.number().nullable().optional(),
   progress: ItemProgress.nullable(),
 });
 export type ItemSummary = z.infer<typeof ItemSummary>;
@@ -262,6 +264,11 @@ export type HomeResponse = z.infer<typeof HomeResponse>;
 export const ItemsQuery = z.object({
   kind: z.literal("book").default("book"),
   library: z.string().min(1).max(100).optional(),
+  /**
+   * `books` (the default) leaves out sermons-layout libraries; `sermons` lists only those; `all` lists
+   * both (global search).
+   */
+  layout: z.enum(["books", "sermons", "all"]).default("books"),
   q: z.string().max(200).optional(),
   sort: z.enum(["added", "title", "author", "progress"]).optional(),
   order: z.enum(["asc", "desc"]).optional(),

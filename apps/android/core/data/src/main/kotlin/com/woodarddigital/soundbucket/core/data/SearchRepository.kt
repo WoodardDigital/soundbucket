@@ -108,7 +108,7 @@ class NetworkSearchRepository @Inject internal constructor(
                 SearchSection.Unavailable,
             )
         }
-        val books = async { section(bookCache, k, { ItemsResponse() }) { items.items(q = q, limit = BOOK_LIMIT, offset = 0) } }
+        val books = async { section(bookCache, k, { ItemsResponse() }) { items.items(q = q, limit = BOOK_LIMIT, offset = 0, layout = "all") } }
         val pods = async {
             if (!snapshot.podcastsAvailable) SearchSection.Unavailable
             else section(podcastCache, k, { PodcastSearchResponse() }) { podcasts.search(q, SECTION_LIMIT) }

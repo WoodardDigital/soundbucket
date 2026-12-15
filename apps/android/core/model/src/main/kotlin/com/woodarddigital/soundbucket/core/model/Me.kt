@@ -27,7 +27,10 @@ data class MeLibrary(
     val uploads: LibraryUploads? = null,
     /** `folders` or `sermons`; absent on older servers (treat as `folders`). */
     val bookLayout: String? = null,
-)
+) {
+    /** A book library laid out as sermons (one message per file). An older server omits `bookLayout`: never one. */
+    val isSermons: Boolean get() = kind == "book" && bookLayout == "sermons"
+}
 
 /** Per-account default views and theme. Every key is optional (absent = the default). */
 @Serializable

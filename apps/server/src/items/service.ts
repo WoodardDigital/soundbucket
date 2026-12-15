@@ -23,6 +23,7 @@ export interface ItemSummary {
   durationMs: number;
   coverHash: string | null;
   addedAt: number;
+  publishYear: number | null;
   progress: {
     positionMs: number;
     durationMs: number;
@@ -59,6 +60,8 @@ export const STATUSES = ["inprogress", "notstarted", "finished"] as const;
 export interface ListQuery {
   /** Libraries the caller may see (already intersected with any `library` filter). */
   libraryIds: string[];
+  /** `books`: leave out sermons-layout libraries; `sermons`: only those. Unset: both (search, MCP). */
+  layout?: "books" | "sermons";
   q?: string;
   sort?: (typeof SORTS)[number];
   order?: "asc" | "desc";
@@ -75,6 +78,7 @@ interface BaseRow {
   duration_ms: number;
   added_at: number;
   cover_hash: string | null;
+  publish_year: number | null;
 }
 
 const list = (ids: string[]) =>
@@ -125,6 +129,7 @@ export function createItemsService(deps: { db: Db }) {
         durationMs: r.duration_ms,
         coverHash: r.cover_hash,
         addedAt: r.added_at,
+        publishYear: r.publish_year,
         progress: p
           ? {
               positionMs: p.position_ms,
@@ -137,7 +142,7 @@ export function createItemsService(deps: { db: Db }) {
     });
   }
 
-  const BASE = sql`items.id, items.library_id, items.title, b.subtitle, items.duration_ms, items.added_at, a.hash AS cover_hash`;
+  const BASE = sql`items.id, items.library_id, items.title, b.subtitle, items.duration_ms, items.added_at, a.hash AS cover_hash, b.publish_year`;
 
   return {
     /** Browse and search. `null` for a query that sanitises to nothing is the caller's 400. */
@@ -153,6 +158,15 @@ export function createItemsService(deps: { db: Db }) {
         sql`items.library_id IN (${list(q.libraryIds)})`,
         VISIBLE,
       ];
+      if (q.layout === "sermons") {
+        where.push(
+          sql`items.library_id IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`,
+        );
+      } else if (q.layout === "books") {
+        where.push(
+          sql`items.library_id NOT IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`,
+        );
+      }
       if (match) where.push(sql`item_search MATCH ${match}`);
       if (q.status === "inprogress") where.push(sql`(p.position_ms > 0 AND p.is_finished = 0)`);
       else if (q.status === "notstarted")
@@ -194,7 +208,7 @@ export function createItemsService(deps: { db: Db }) {
           asin: string | null;
         }
       >(
-        sql`SELECT ${BASE}, b.description, b.publish_year, b.language, b.isbn, b.asin FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.id = ${id} AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`,
+        sql`SELECT ${BASE}, b.description, b.language, b.isbn, b.asin FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.id = ${id} AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`,
       );
       if (!row) return null;
       const [summary] = summaries(userId, [row]);

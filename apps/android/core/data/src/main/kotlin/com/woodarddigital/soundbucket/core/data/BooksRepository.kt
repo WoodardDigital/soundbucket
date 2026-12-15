@@ -49,6 +49,13 @@ data class BookListQuery(
     val status: BookStatus = BookStatus.ALL,
     /** 50 for the grid; the series view (which needs the whole list to group) uses 200. */
     val pageSize: Int = DEFAULT_PAGE_SIZE,
+    /** `sermons` asks the server for sermons only; null leaves the parameter out (the server's Books default). */
+    val layout: String? = null,
+    /**
+     * Libraries the cached rows are limited to (the Books tab leaves sermons libraries out, the Sermons tab keeps only
+     * them); null means no limit. The server filters the same way when online.
+     */
+    val libraryIds: Set<String>? = null,
 ) {
     companion object {
         const val DEFAULT_PAGE_SIZE = 50
@@ -185,7 +192,10 @@ class RoomBooksRepository @Inject internal constructor(
 
     override fun observeList(query: BookListQuery): Flow<List<ItemSummary>> =
         books.observeList(query.libraryId, query.query, query.sort, query.descending, query.status)
-            .map { rows -> rows.map { it.book.toSummary(it.progress) } }
+            .map { rows ->
+                rows.filter { query.libraryIds == null || it.book.libraryId in query.libraryIds }
+                    .map { it.book.toSummary(it.progress) }
+            }
 
     override fun observePaging(query: BookListQuery): Flow<PageInfo> = gate.observeInfo(listKey(query))
 
@@ -209,6 +219,7 @@ class RoomBooksRepository @Inject internal constructor(
             status = query.status.wire(),
             limit = limit,
             offset = offset,
+            layout = query.layout,
         )
         storeBookSummaries(r.items)
         return PageResult(r.items.size, r.total)
@@ -367,7 +378,7 @@ class RoomBooksRepository @Inject internal constructor(
     }
 
     private fun listKey(q: BookListQuery) =
-        "books:list:${q.libraryId ?: "all"}:${q.sort.wire()}:${if (q.descending) "desc" else "asc"}:" +
+        "books:list:${q.layout?.let { "$it:" }.orEmpty()}${q.libraryId ?: "all"}:${q.sort.wire()}:${if (q.descending) "desc" else "asc"}:" +
             "${q.status.wire() ?: "all"}:${q.query?.trim()?.lowercase().orEmpty()}"
 
     companion object {

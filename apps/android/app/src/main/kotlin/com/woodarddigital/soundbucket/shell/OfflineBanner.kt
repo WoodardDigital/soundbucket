@@ -10,6 +10,7 @@ const val OFFLINE_TEXT = "You're offline. Showing what's saved on this phone."
 
 fun offlineText(tab: MainTab?): String = when (tab) {
     MainTab.Books -> "Offline. Showing downloaded books."
+    MainTab.Sermons -> "Offline. Showing downloaded sermons."
     MainTab.Music -> "Offline. Showing downloaded music."
     MainTab.Podcasts -> "Offline. Showing downloaded episodes."
     else -> OFFLINE_TEXT

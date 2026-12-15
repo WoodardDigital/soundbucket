@@ -55,6 +55,8 @@ data class ItemSummary(
     val coverHash: String? = null,
     val addedAt: Long = 0,
     val progress: ItemProgress? = null,
+    /** Present on servers that list sermons; used to order messages newest first. */
+    val publishYear: Int? = null,
 ) : ContinueListeningEntry, RecentlyAddedEntry
 
 @Serializable
@@ -100,6 +102,7 @@ data class ItemDetail(
 ) {
     fun toSummary() = ItemSummary(
         id, libraryId, kind, title, subtitle, authors, narrators, series, durationMs, coverHash, addedAt, progress,
+        publishYear,
     )
 }
 

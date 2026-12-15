@@ -37,6 +37,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class BookDetail(val id: String)
 
+/** The Sermons tab: sermons libraries only, grouped by preacher. Shown only to accounts that can see one. */
+@Serializable object Sermons
+
 /** [tab] picks the Music sub-view (`albums`, `artists`, `songs`, `playlists`, `genres`); null is the overview. */
 @Serializable data class Music(val tab: String? = null)
 

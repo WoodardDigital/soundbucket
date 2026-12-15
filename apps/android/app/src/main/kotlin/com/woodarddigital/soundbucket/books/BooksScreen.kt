@@ -238,12 +238,12 @@ private fun BooksColumn(state: BooksUiState, actions: BooksActions, header: @Com
 }
 
 @Composable
-private fun Banner(b: BooksBanner) {
+internal fun Banner(b: BooksBanner) {
     SbBanner(b.text, kind = b.kind)
 }
 
 @Composable
-private fun FooterSpinner() {
+internal fun FooterSpinner() {
     Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(24.dp), color = SbTheme.colors.accent, strokeWidth = 2.5.dp)
     }
@@ -291,7 +291,12 @@ private fun LibraryPill(name: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit) {
+internal fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    hint: String = BOOKS_SEARCH_HINT,
+    label: String = "Search books",
+) {
     val c = SbTheme.colors
     var text by rememberSaveable { mutableStateOf(query) }
     val shape = RoundedCornerShape(22.dp)
@@ -312,10 +317,10 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             cursorBrush = SolidColor(c.accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(),
-            modifier = Modifier.weight(1f).testTag(BooksTags.Search).semantics { contentDescription = "Search books" },
+            modifier = Modifier.weight(1f).testTag(BooksTags.Search).semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) Text(BOOKS_SEARCH_HINT, color = c.dim, fontSize = 14.sp)
+                    if (text.isEmpty()) Text(hint, color = c.dim, fontSize = 14.sp)
                     inner()
                 }
             },
@@ -396,7 +401,7 @@ private fun ViewGlyph(grid: Boolean, tint: Color, size: Dp = 18.dp) {
 
 /** A cover with the progress line over its bottom edge, shown while a book is started and not finished. */
 @Composable
-private fun BookCover(book: ItemSummary, modifier: Modifier) {
+internal fun BookCover(book: ItemSummary, modifier: Modifier) {
     val pct = bookPercent(book.progress)
     Box(modifier) {
         SbCover(book.id, book.coverHash, book.title, CoverSize.Thumb, Modifier.fillMaxWidth())

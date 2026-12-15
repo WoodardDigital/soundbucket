@@ -30,6 +30,7 @@ import com.woodarddigital.soundbucket.nav.Music as MusicRoute
 import com.woodarddigital.soundbucket.nav.Playlist
 import com.woodarddigital.soundbucket.nav.PodcastDetail
 import com.woodarddigital.soundbucket.nav.Podcasts as PodcastsRoute
+import com.woodarddigital.soundbucket.nav.Sermons as SermonsRoute
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -39,6 +40,7 @@ import kotlin.reflect.KClass
 enum class MainTab(val label: String, val icon: SbIcon, val root: Any, private val owns: List<KClass<*>>) {
     Home("Home", SbIcon.Home, HomeRoute, listOf(HomeRoute::class, HomeCustomize::class)),
     Books("Books", SbIcon.Books, BooksRoute(), listOf(BooksRoute::class, BookDetail::class)),
+    Sermons("Sermons", SbIcon.Mic, SermonsRoute, listOf(SermonsRoute::class)),
     Music(
         "Music", SbIcon.Music, MusicRoute(),
         listOf(MusicRoute::class, Album::class, Artist::class, Genre::class, Liked::class, Playlist::class),
@@ -76,12 +78,15 @@ data class ShellState(
 
 /**
  * Which tabs the bar shows. Home, Books, Music, Podcasts and Library always show, whatever libraries the account has
- * (the screens show empty states, as the web does); Admin follows Library for server admins only.
+ * (the screens show empty states, as the web does); Admin follows Library for server admins only. Sermons follows Books
+ * only when [libraries] (the account's accessible libraries from `GET /api/me`, granted ones included) has a sermons
+ * library. A server that does not send `bookLayout` never has one.
  */
 object NavDestinationsPolicy {
-    @Suppress("UNUSED_PARAMETER") // libraries: deliberately not a factor, kept so callers pass what the policy is given
-    fun tabs(isAdmin: Boolean, libraries: List<MeLibrary> = emptyList()): List<MainTab> =
-        MainTab.entries.filter { it != MainTab.Admin || isAdmin }
+    fun tabs(isAdmin: Boolean, libraries: List<MeLibrary> = emptyList()): List<MainTab> {
+        val hasSermons = libraries.any { it.isSermons }
+        return MainTab.entries.filter { (it != MainTab.Admin || isAdmin) && (it != MainTab.Sermons || hasSermons) }
+    }
 }
 
 /**

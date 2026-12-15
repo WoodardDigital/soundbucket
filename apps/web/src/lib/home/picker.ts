@@ -38,7 +38,7 @@ export async function searchEntries(q: string, signal?: AbortSignal): Promise<Pi
   if (term.length < 2) return [];
   const settle = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
   const [books, music, pods] = await Promise.all([
-    settle(api.items({ q: term, limit: 6 }, signal)),
+    settle(api.items({ q: term, limit: 6, layout: "all" }, signal)),
     settle(api.musicSearch(term, 6, signal)),
     settle(api.podcastSearch(term, 6, signal)),
   ]);

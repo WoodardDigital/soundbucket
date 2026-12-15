@@ -55,7 +55,7 @@ describe("Search", () => {
     const link = await screen.findByRole("link", { name: /Emma/ });
     expect(link).toHaveAttribute("href", "/books/b1");
     expect(items).toHaveBeenCalledTimes(1);
-    expect(items.mock.calls[0]?.[0]).toEqual({ q: "emma", limit: 50, offset: 0 });
+    expect(items.mock.calls[0]?.[0]).toEqual({ q: "emma", limit: 50, offset: 0, layout: "all" });
     expect(screen.getByText("1 result")).toBeInTheDocument();
   });
 

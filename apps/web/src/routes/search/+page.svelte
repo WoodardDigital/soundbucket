@@ -91,7 +91,7 @@ $effect(() => {
   loading = true;
   error = null;
   api
-    .items({ q: term, limit: 50, offset: 0 }, mine.signal)
+    .items({ q: term, limit: 50, offset: 0, layout: "all" }, mine.signal)
     .then((r) => {
       if (mine.signal.aborted) return;
       progressStore.applySummaries(r.items);

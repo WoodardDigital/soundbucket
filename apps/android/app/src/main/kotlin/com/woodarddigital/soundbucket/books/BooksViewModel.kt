@@ -7,6 +7,7 @@ import com.woodarddigital.soundbucket.core.data.BookListQuery
 import com.woodarddigital.soundbucket.core.data.BooksRepository
 import com.woodarddigital.soundbucket.core.data.LibraryKind
 import com.woodarddigital.soundbucket.core.data.MeRepository
+import com.woodarddigital.soundbucket.core.data.MeSnapshot
 import com.woodarddigital.soundbucket.core.data.RefreshResult
 import com.woodarddigital.soundbucket.core.database.dao.BookSort
 import com.woodarddigital.soundbucket.core.database.dao.BookStatus
@@ -64,8 +65,7 @@ internal fun booksStatusArg(value: String?): BookStatus = when (value) {
  * new query refreshes page one (TTL-aware); the grid pages on demand ([loadMore]) and the series view loads every page
  * because it has to group them all.
  */
-@HiltViewModel
-class BooksViewModel internal constructor(
+abstract class BookListViewModel internal constructor(
     private val me: MeRepository,
     private val books: BooksRepository,
     private val prefs: UiPrefs,
@@ -73,9 +73,9 @@ class BooksViewModel internal constructor(
     debounceMs: Long,
     /** The filter to open on (a Home "Books in progress" pin); All by default. */
     initialStatus: BookStatus = BookStatus.ALL,
+    /** True for the Sermons tab: only sermons libraries, always loaded whole (they are grouped by preacher). */
+    private val sermons: Boolean = false,
 ) : ViewModel() {
-    @Inject constructor(me: MeRepository, books: BooksRepository, prefs: UiPrefs, network: NetworkMonitor, handle: SavedStateHandle) :
-        this(me, books, prefs, network, SEARCH_DEBOUNCE_MS, booksStatusArg(handle["status"]))
 
     private val queryText = MutableStateFlow("")
     private val appliedQuery = MutableStateFlow("")
@@ -89,12 +89,22 @@ class BooksViewModel internal constructor(
     private var moreJob: Job? = null
 
     private val view: StateFlow<BooksView> =
-        prefs.booksView.stateIn(viewModelScope, SharingStarted.Eagerly, BooksView.GRID)
+        if (sermons) MutableStateFlow(BooksView.SERIES)
+        else prefs.booksView.stateIn(viewModelScope, SharingStarted.Eagerly, BooksView.GRID)
+
+    /** The libraries this list can show: Books leaves sermons libraries out, Sermons shows only those. */
+    private fun MeSnapshot.offered() = if (sermons) sermonLibraries else bookLibraries
 
     private val libraryId = combine(me.snapshot, choice) { snapshot, picked ->
-        val offered = snapshot.libraries(LibraryKind.BOOK)
+        val offered = snapshot.offered()
         if (picked != null) picked.id?.takeIf { id -> offered.any { it.id == id } }
+        else if (sermons) null
         else snapshot.defaultLibrary(LibraryKind.BOOK)?.id
+    }.distinctUntilChanged()
+
+    /** What the cached rows are limited to (see [BookListQuery.libraryIds]); null when nothing needs filtering. */
+    private val layoutLibraryIds: Flow<Set<String>?> = me.snapshot.map { snapshot ->
+        if (sermons || snapshot.sermonLibraries.isNotEmpty()) snapshot.offered().map { it.id }.toSet() else null
     }.distinctUntilChanged()
 
     /** Offline, "All" means what is on this phone: only downloaded books can play, so only they are listed. */
@@ -103,15 +113,18 @@ class BooksViewModel internal constructor(
     }.distinctUntilChanged()
 
     /** The query the list shows right now. */
-    private val query: Flow<BookListQuery> = combine(libraryId, appliedQuery, sort, effectiveStatus, view) { lib, q, s, st, v ->
-        BookListQuery(
-            libraryId = lib,
-            query = q.ifEmpty { null },
-            sort = s,
-            status = st,
-            pageSize = if (v == BooksView.SERIES) BookListQuery.SERIES_PAGE_SIZE else BookListQuery.DEFAULT_PAGE_SIZE,
-        )
-    }.distinctUntilChanged()
+    private val query: Flow<BookListQuery> = combine(
+        combine(libraryId, appliedQuery, sort, effectiveStatus, view) { lib, q, s, st, v ->
+            BookListQuery(
+                libraryId = lib,
+                query = q.ifEmpty { null },
+                sort = s,
+                status = st,
+                pageSize = if (v == BooksView.SERIES) BookListQuery.SERIES_PAGE_SIZE else BookListQuery.DEFAULT_PAGE_SIZE,
+            )
+        },
+        layoutLibraryIds,
+    ) { q, ids -> q.copy(layout = if (sermons) "sermons" else null, libraryIds = ids) }.distinctUntilChanged()
 
     /** The latest [query], for the actions that run outside the flow (pull to refresh, next page). */
     private var current = BookListQuery()
@@ -124,7 +137,7 @@ class BooksViewModel internal constructor(
     val state: StateFlow<BooksUiState> = combine(
         combine(me.snapshot, libraryId, queryText, sort, status) { snapshot, lib, text, s, st ->
             BooksUiState(
-                libraries = snapshot.libraries(LibraryKind.BOOK).map { LibraryOption(it.id, it.name) },
+                libraries = snapshot.offered().map { LibraryOption(it.id, it.name) },
                 libraryId = lib,
                 query = text,
                 sort = s,
@@ -224,7 +237,7 @@ class BooksViewModel internal constructor(
     }
 
     fun setView(value: BooksView) {
-        viewModelScope.launch { prefs.setBooksView(value) }
+        if (!sermons) viewModelScope.launch { prefs.setBooksView(value) }
     }
 
     /** Pull to refresh and Try again: page one again, ignoring the TTL. */
@@ -261,4 +274,31 @@ class BooksViewModel internal constructor(
     companion object {
         const val SEARCH_DEBOUNCE_MS = 250L
     }
+}
+
+/** The Books tab. */
+@HiltViewModel
+class BooksViewModel internal constructor(
+    me: MeRepository,
+    books: BooksRepository,
+    prefs: UiPrefs,
+    network: NetworkMonitor,
+    debounceMs: Long,
+    initialStatus: BookStatus = BookStatus.ALL,
+) : BookListViewModel(me, books, prefs, network, debounceMs, initialStatus, sermons = false) {
+    @Inject constructor(me: MeRepository, books: BooksRepository, prefs: UiPrefs, network: NetworkMonitor, handle: SavedStateHandle) :
+        this(me, books, prefs, network, BookListViewModel.SEARCH_DEBOUNCE_MS, booksStatusArg(handle["status"]))
+}
+
+/** The Sermons tab: the same list machinery over sermons libraries only. */
+@HiltViewModel
+class SermonsViewModel internal constructor(
+    me: MeRepository,
+    books: BooksRepository,
+    prefs: UiPrefs,
+    network: NetworkMonitor,
+    debounceMs: Long,
+) : BookListViewModel(me, books, prefs, network, debounceMs, BookStatus.ALL, sermons = true) {
+    @Inject constructor(me: MeRepository, books: BooksRepository, prefs: UiPrefs, network: NetworkMonitor) :
+        this(me, books, prefs, network, BookListViewModel.SEARCH_DEBOUNCE_MS)
 }

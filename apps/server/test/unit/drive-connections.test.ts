@@ -590,6 +590,42 @@ describe("revocation and disconnect", () => {
     expect(e.fake.count("POST", /\/token$/) - tokens).toBe(1);
   });
 
+  it("lists each library's Drive folder id on the connection, to its owner and admins only", async () => {
+    const a = await e.user("alice");
+    const b = await e.user("bob");
+    const root = await e.user("root", { admin: true });
+    const { id } = await e.connectByo(a);
+    const lib = addLibrary(a.account.id, id, "Sermons Lib");
+    e.http.opened.sqlite
+      .prepare("UPDATE libraries SET storage_config_json = ? WHERE id = ?")
+      .run(JSON.stringify({ rootId: "folderRoot123", rootName: "Top" }), lib);
+    addLibrary(a.account.id, id, "No Config");
+    const own = (await e.http.api.get(`/api/drive/connections/${id}`, e.as(a))).json().connection;
+    expect(own.libraries).toEqual(
+      expect.arrayContaining([
+        { id: lib, name: "Sermons Lib", rootId: "folderRoot123" },
+        { id: "lib-No Config", name: "No Config" },
+      ]),
+    );
+    const listed = (await e.http.api.get("/api/drive/connections", e.as(a))).json().connections;
+    expect(listed[0].libraries.find((l: { id: string }) => l.id === lib).rootId).toBe(
+      "folderRoot123",
+    );
+    // Another user cannot read the connection at all.
+    expect((await e.http.api.get(`/api/drive/connections/${id}`, e.as(b))).statusCode).toBe(404);
+    expect((await e.http.api.get("/api/drive/connections", e.as(b))).json().connections).toEqual(
+      [],
+    );
+    // An admin sees it through the all-users list.
+    const all = (await e.http.api.get("/api/drive/connections?all=1", e.as(root))).json()
+      .connections;
+    expect(
+      all
+        .find((c: { id: string }) => c.id === id)
+        .libraries.map((l: { rootId?: string }) => l.rootId),
+    ).toContain("folderRoot123");
+  });
+
   it("disconnect revokes, nulls the columns, keeps libraries and lists who is affected", async () => {
     const a = await e.user("alice");
     const b = await e.user("bob");

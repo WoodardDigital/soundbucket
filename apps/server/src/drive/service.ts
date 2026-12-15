@@ -30,6 +30,7 @@ import {
   scopesFor,
 } from "./credentials.js";
 import { parseFolderRef } from "./folder.js";
+import { parseLibraryConfig } from "./lib-config.js";
 import type { DriveLibraries } from "./libraries.js";
 import type { DriveRuntime } from "./runtime.js";
 import { ServiceAccountKeyError, validateServiceAccountKey } from "./service-account.js";
@@ -107,7 +108,8 @@ export interface ConnectionView {
   saEmail: string | null;
   connectedAt: number | null;
   lastOkAt: number | null;
-  libraries: { id: string; name: string }[];
+  /** `rootId` is the Drive folder id the library is rooted at (no secret; owner and admin only see it). */
+  libraries: { id: string; name: string; rootId?: string }[];
   owner: { id: string; username: string };
 }
 
@@ -214,10 +216,23 @@ export function createDriveService(d: DriveServiceDeps) {
       db.select({ u: users.username }).from(users).where(eq(users.id, row.userId)).get()?.u ??
       "";
     const libs = db
-      .select({ id: libraries.id, name: libraries.name })
+      .select({
+        id: libraries.id,
+        name: libraries.name,
+        storageConfigJson: libraries.storageConfigJson,
+      })
       .from(libraries)
       .where(eq(libraries.credentialId, row.id))
-      .all();
+      .all()
+      .map((l) => {
+        let rootId: string | undefined;
+        try {
+          rootId = parseLibraryConfig(l.storageConfigJson).rootId;
+        } catch {
+          rootId = undefined;
+        }
+        return rootId ? { id: l.id, name: l.name, rootId } : { id: l.id, name: l.name };
+      });
     return {
       id: row.id,
       mode: row.mode,

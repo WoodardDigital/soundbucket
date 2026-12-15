@@ -102,6 +102,7 @@ internal fun ItemSummary.toRow() = BookSummaryRow(
     durationMs = durationMs,
     coverHash = coverHash,
     addedAt = addedAt,
+    publishYear = publishYear,
 )
 
 internal fun ItemDetail.toEntity(fetchedAt: Long) = BookEntity(
@@ -178,6 +179,7 @@ internal fun BookEntity.toSummary(progress: ProgressEntity?) = ItemSummary(
     coverHash = coverHash,
     addedAt = addedAt,
     progress = progress?.toItemProgress(),
+    publishYear = publishYear,
 )
 
 internal fun BookEntity.toDetail(

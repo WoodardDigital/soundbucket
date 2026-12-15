@@ -148,6 +148,24 @@ describe("Classic drawer content", () => {
     expect(within(drawer()).queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
+  it("shows Sermons only when a sermons library is accessible", () => {
+    session.me = me({
+      libraries: [
+        { id: "b1", kind: "book", bookLayout: "folders" },
+        { id: "b2", kind: "book" },
+      ],
+    });
+    render(ChromeHarness, { persistent: true });
+    expect(within(drawer()).queryByRole("link", { name: "Sermons" })).toBeNull();
+    cleanup();
+    session.me = me({ libraries: [{ id: "b3", kind: "book", bookLayout: "sermons" }] });
+    render(ChromeHarness, { persistent: true });
+    expect(within(drawer()).getByRole("link", { name: "Sermons" })).toHaveAttribute(
+      "href",
+      "/sermons",
+    );
+  });
+
   it("marks Admin as the current section on /admin", () => {
     session.me = me({ isAdmin: true });
     h.url.current = new URL("http://x/admin");

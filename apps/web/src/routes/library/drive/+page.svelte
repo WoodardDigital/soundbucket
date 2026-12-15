@@ -178,6 +178,12 @@ onMount(load);
             {/if}
             {#if renamingId !== c.id}
               <div class="acts">
+                {#if c.status === "connected" && c.owner.id === session.me?.id}
+                  <a
+                    class="btn-secondary"
+                    href={`/library/drive/add?connection=${encodeURIComponent(c.id)}`}
+                    aria-label={`Add folders from ${displayName(c)}`}>Add folders</a>
+                {/if}
                 <button
                   type="button"
                   class="btn-secondary"
@@ -325,7 +331,7 @@ onMount(load);
   .used { line-height: 1.6; }
   .used a { display: inline-block; padding: 2px 0; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .acts button { min-height: 44px; }
+  .acts button, .acts a { min-height: 44px; display: inline-flex; align-items: center; }
   .rename { display: flex; flex-direction: column; gap: 8px; }
   .rename input { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 8px; background: var(--surface); color: var(--text); font-size: 15px; }
   .err { font-size: 13px; color: var(--danger-link); }

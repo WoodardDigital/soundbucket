@@ -71,8 +71,21 @@ class SessionStore {
     const libs = kind === "book" ? this.bookLibraries : this.musicLibraries;
     return id && libs.some((l) => l.id === id) ? id : null;
   }
+  /** Book libraries for the Books section: sermons-layout libraries have their own section. */
   get bookLibraries() {
-    return (this.me?.libraries ?? []).filter((l) => l.kind === "book");
+    return (this.me?.libraries ?? []).filter(
+      (l) => l.kind === "book" && l.bookLayout !== "sermons",
+    );
+  }
+  /** Sermons libraries the user can see (owned or granted). An older server omits `bookLayout`. */
+  get sermonLibraries() {
+    return (this.me?.libraries ?? []).filter(
+      (l) => l.kind === "book" && l.bookLayout === "sermons",
+    );
+  }
+  /** Whether the Sermons section is shown: only with access to at least one sermons library. */
+  get hasSermons(): boolean {
+    return this.sermonLibraries.length > 0;
   }
   get musicLibraries() {
     return (this.me?.libraries ?? []).filter((l) => l.kind === "music");
@@ -93,7 +106,7 @@ class SessionStore {
     return this.musicLibraries.some((l) => l.canDownload);
   }
   get canDownloadAny(): boolean {
-    return this.bookLibraries.some((l) => l.canDownload);
+    return [...this.bookLibraries, ...this.sermonLibraries].some((l) => l.canDownload);
   }
 
   /** Libraries the user may upload to (podcasts never take uploads). Admins may upload to any. */

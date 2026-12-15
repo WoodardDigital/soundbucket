@@ -61,7 +61,11 @@ data class MeSnapshot(
 
     fun libraries(kind: String): List<MeLibrary> = libraries.filter { it.kind == kind }
 
-    val bookLibraries: List<MeLibrary> get() = libraries(LibraryKind.BOOK)
+    /** Book libraries for the Books tab: sermons libraries have their own Sermons tab. */
+    val bookLibraries: List<MeLibrary> get() = libraries(LibraryKind.BOOK).filterNot { it.isSermons }
+
+    /** Sermons libraries the account can see (owned or granted). */
+    val sermonLibraries: List<MeLibrary> get() = libraries.filter { it.isSermons }
     val musicLibraries: List<MeLibrary> get() = libraries(LibraryKind.MUSIC)
     val podcastLibraries: List<MeLibrary> get() = libraries(LibraryKind.PODCAST)
 
@@ -82,7 +86,7 @@ data class MeSnapshot(
             LibraryKind.MUSIC -> preferences.musicLibrary
             else -> null
         } ?: return null
-        return libraries.firstOrNull { it.id == id && it.kind == kind }
+        return libraries.firstOrNull { it.id == id && it.kind == kind && !it.isSermons }
     }
 }
 

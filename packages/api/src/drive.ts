@@ -63,7 +63,14 @@ export const DriveConnection = z.object({
   saEmail: z.string().nullable(),
   connectedAt: z.number().nullable(),
   lastOkAt: z.number().nullable(),
-  libraries: z.array(z.object({ id: z.string(), name: z.string() })),
+  libraries: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      /** The Drive folder id the library is rooted at; absent on older servers. */
+      rootId: z.string().optional(),
+    }),
+  ),
   owner: z.object({ id: z.string(), username: z.string() }),
 });
 export type DriveConnection = z.infer<typeof DriveConnection>;

@@ -4,7 +4,7 @@ import { session } from "$lib/auth/session.svelte";
 import Icon from "./Icon.svelte";
 import { isActivePath, mainTabs } from "./nav";
 
-const tabs = $derived(mainTabs(session.isAdmin));
+const tabs = $derived(mainTabs(session.isAdmin, session.hasSermons));
 </script>
 
 <!-- Modern theme, desktop: the main tabs (Admin for server admins) as a left sidebar. -->

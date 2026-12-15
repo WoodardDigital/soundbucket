@@ -19,6 +19,7 @@ const title = $derived.by(() => {
   if (path === "/") return "Listen now";
   if (is("/music")) return "Music library";
   if (is("/books")) return "Audiobooks";
+  if (is("/sermons")) return "Sermons";
   if (is("/podcasts")) return "Podcasts";
   if (is("/library")) return "Library";
   if (is("/admin")) return "Admin";

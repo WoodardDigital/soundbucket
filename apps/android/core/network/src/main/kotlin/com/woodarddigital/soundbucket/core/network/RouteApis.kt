@@ -114,6 +114,8 @@ interface ItemsApi {
         @Query("status") status: String? = null,
         @Query("limit") limit: Int? = null,
         @Query("offset") offset: Int? = null,
+        /** `books` (the server's default), `sermons` or `all`. An older server ignores it. */
+        @Query("layout") layout: String? = null,
     ): ItemsResponse
 
     @GET("api/items/{id}")

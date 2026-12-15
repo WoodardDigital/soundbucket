@@ -15,12 +15,13 @@ import { ADMIN_TAB, isActivePath } from "./nav";
 let { open, persistent, onclose }: { open: boolean; persistent: boolean; onclose: () => void } =
   $props();
 
-const MAIN = [
+const MAIN = $derived([
   { href: "/", label: "Listen now", icon: "home" },
   { href: "/music", label: "Music library", icon: "music" },
   { href: "/books", label: "Audiobooks", icon: "books" },
+  ...(session.hasSermons ? [{ href: "/sermons", label: "Sermons", icon: "mic" }] : []),
   { href: "/podcasts", label: "Podcasts", icon: "mic" },
-];
+]);
 const MAX_PLAYLISTS = 8;
 
 let panel = $state<HTMLElement | null>(null);

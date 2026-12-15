@@ -33,6 +33,7 @@ export function itemRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): void
     }
     return m.items.list(user.id, {
       libraryIds,
+      layout: q.layout === "all" ? undefined : q.layout,
       q: q.q,
       sort: q.sort,
       order: q.order,

@@ -68,6 +68,7 @@ data class BookSummaryRow(
     val durationMs: Long,
     val coverHash: String?,
     val addedAt: Long,
+    val publishYear: Int? = null,
 )
 
 @Entity(
