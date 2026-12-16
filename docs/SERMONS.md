@@ -13,10 +13,13 @@ never show up as a book by omission.
 - Item: `items.kind = 'sermon'`.
 - **Legacy input.** Already-installed clients (Android 0.3.x admin screens, older web) send
   `{ kind: "book", bookLayout: "sermons" }` to create and `{ bookLayout: "sermons" | "folders" }` to
-  patch. `resolveKindLayout` / `libraries.update` in `apps/server/src/auth/libraries.ts` translate
-  these once: create becomes kind `sermon`; a patch of `sermons` on a book library flips it to
-  `sermon`, and `folders` on a sermons library flips it back to `book`. `bookLayout: "sermons"` on
-  `music` or `podcast` is `400 invalid_book_layout`.
+  patch (rename screens only ever send `{ name }`). `resolveKindLayout` in
+  `apps/server/src/auth/libraries.ts` translates a create once: it becomes kind `sermon`. A patch
+  that would change the type (`sermons` on a book library, `folders` on a sermons library, or a
+  different `kind`) is refused: `400 kind_immutable`. When `kind` is also sent, the pair resolves as
+  on create, so echoing a library's own `{ kind: "sermon", bookLayout: "folders" }` is a no-op. The matching no-op (`folders` on a book
+  library, `sermons` on a sermons library) succeeds. `bookLayout: "sermons"` on `music` or
+  `podcast` is `400 invalid_book_layout`.
 - **Migration 0032** converted existing installs in place (ids kept, so links, progress, downloads,
   bookmarks, play history, grants and the search index survive): items of `book` libraries with
   layout `sermons` became `sermon`, then those libraries became kind `sermon` with layout `folders`.
@@ -24,9 +27,9 @@ never show up as a book by omission.
   no other table stores a kind. A sermon pinned on Home is stored as a `book` pin and still shows,
   as a sermon card; a pinned sermons library opens the Sermons section. The `booksLibrary`
   preference that pointed at a sermons library resolves to nothing on read.
-- **Flipping `book` and `sermon`** (admin or owner PATCH): files regroup into different items, so a
-  fresh full scan is queued (`libraryLayoutChanged` in `app.ts`) and removes the items of the old
-  kind. New items get new ids; progress on the old ones does not carry over.
+- **A library's type is fixed at creation.** No path changes `book` to `sermon` or back (admin or
+  owner PATCH, legacy `bookLayout`, MCP). Switching would regroup the files into different items (one per file instead of one per folder, or per album), so progress, downloads and pins would not carry over. To change type, an admin removes the library
+  and adds the folder again.
 
 ## Stats, Wrapped and recommendations
 
@@ -59,9 +62,10 @@ scanner for sermons only. Precedence: a full date in the file name (`1985-03-10`
 (file name `(1985)` / `1985`, then the `year` tag). Unparseable values leave it null. Sorting
 "newest first" uses `preached_on` when present, then `added_at`.
 
-**Kind flips.** Changing a library between `book` and `sermon` regroups its files into different items (one per file
-instead of one per folder, or back), so the new items get new ids and listening progress on the old items does not carry
-over. Ids, dates and progress survive a *full rescan* with an unchanged kind.
+**Kind is fixed.** A library's kind is chosen when it is created and cannot change (`400 kind_immutable`), because a
+`book` library groups files one item per folder and a `sermon` library one item per file: a switch would make new items
+with new ids, and listening progress, downloads and pins on the old ones would be lost. Ids, dates and progress survive
+a *full rescan*.
 
 **Title.** A leading date in the file name that `preached_on` was read from is dropped from the title
 (`1985-03-10 Faith.mp3` is "Faith"); a `title` tag, when present, is used as is.

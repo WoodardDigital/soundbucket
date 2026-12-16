@@ -126,20 +126,15 @@ describe("LibrariesAdmin", () => {
     expect(await screen.findByText("No objects here")).toBeInTheDocument();
   });
 
-  it("creates a sermons library and switches an existing library between audiobooks and sermons", async () => {
+  it("creates a sermons library; existing rows show the type as text with no control to change it", async () => {
     a.createLibrary.mockResolvedValue({ library: { id: "l3" }, warnings: [] });
-    a.adminUpdateLibrary.mockResolvedValue({ library: { ...libs[0], kind: "sermon" } });
     render(LibrariesAdmin);
     await screen.findByText("books/classics/");
-    // Only audiobook and sermon libraries get the type switch.
-    const musicRow = screen.getByText("Ben's jazz").closest("li") as HTMLElement;
-    expect(within(musicRow).queryByLabelText("Type")).toBeNull();
+    // The type is read-only after creation: no per-row Type select, and nothing patches a kind.
     const bookRow = screen.getByText("Classics").closest("li") as HTMLElement;
-    await fireEvent.change(within(bookRow).getByLabelText("Type"), { target: { value: "sermon" } });
-    await waitFor(() =>
-      expect(a.adminUpdateLibrary).toHaveBeenCalledWith("l1", { kind: "sermon" }),
-    );
-    expect(await screen.findByText("Type changed. Rescanning")).toBeInTheDocument();
+    expect(within(bookRow).queryByRole("combobox")).toBeNull();
+    expect(within(bookRow).getByText("Audiobooks")).toBeInTheDocument();
+    expect(a.adminUpdateLibrary).not.toHaveBeenCalled();
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Messages" } });
     await fireEvent.input(screen.getByLabelText("Bucket prefix"), {
@@ -149,7 +144,7 @@ describe("LibrariesAdmin", () => {
     const form = screen
       .getByRole("button", { name: "Create library" })
       .closest("form") as HTMLElement;
-    await fireEvent.change(within(form).getByLabelText("Type"), { target: { value: "sermon" } });
+    await fireEvent.change(within(form).getByLabelText(/^Type/), { target: { value: "sermon" } });
     expect(
       within(form).getByText("Each file is its own sermon. Top folders are preachers."),
     ).toBeInTheDocument();
@@ -171,7 +166,7 @@ describe("LibrariesAdmin", () => {
     expect(within(podcastRow).queryByText(/Last scan|Not scanned yet/)).toBeNull();
     const bookRow = screen.getByText("Classics").closest("li") as HTMLElement;
     expect(within(bookRow).getByRole("button", { name: "Rescan Classics" })).toBeInTheDocument();
-    const select = screen.getAllByLabelText("Type").at(-1) as HTMLSelectElement;
+    const select = screen.getAllByLabelText(/^Type/).at(-1) as HTMLSelectElement;
     const opt = within(select).getByRole("option", { name: "Podcasts" }) as HTMLOptionElement;
     expect(opt.disabled).toBe(false);
   });

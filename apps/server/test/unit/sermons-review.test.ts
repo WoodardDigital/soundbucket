@@ -625,71 +625,38 @@ describe("sermons review: layout flips and rescans", () => {
     expect(after.facets).toEqual(before.facets);
   });
 
-  it("sermons to folders: the section empties for everyone and old ids stop resolving", async () => {
+  it("the legacy folders/sermons toggle is refused and leaves the sermons untouched", async () => {
     const w = await world();
     const c = w.member.cookie;
     const faith = w.id("Faith");
     await putProgress(c, faith, { positionMs: 123_000 });
+    const before = await list(c, "?sort=title");
+    const runs = () =>
+      e.opened.db.all<{ n: number }>(
+        sql`SELECT COUNT(*) n FROM scan_runs WHERE library_id = ${w.sermonsLib}`,
+      )[0]?.n;
+    const n = runs();
     const off = await e.api.patch(
       `/api/libraries/${w.sermonsLib}`,
       { bookLayout: "folders" },
       { cookie: w.owner.cookie },
     );
-    expect(off.statusCode).toBe(200);
-    await e.scans.idle();
-    expect(await list(c)).toEqual({ items: [], total: 0, facets: { preachers: [], series: [] } });
-    expect((await get(`/api/sermons/${faith}`, c)).statusCode).toBe(404);
-    expect(HomeResponse.parse((await get("/api/home", c)).json()).continueListening).toEqual([]);
-    // They are books now (regrouped by folder), so the Books list has them.
-    const books = (await get("/api/items", c)).json().items as { title: string }[];
-    expect(books.map((b) => b.title).sort()).toEqual([
-      "Emma",
-      "Loose message",
-      "Pastor Example",
-      "Romans",
-      "Teacher Sample",
-    ]);
-  });
-
-  it("folders to sermons: books regroup into sermons and none stays behind as a book", async () => {
-    const w = await world();
-    const c = w.member.cookie;
-    await e.api.patch(
-      `/api/libraries/${w.sermonsLib}`,
-      { bookLayout: "folders" },
-      { cookie: w.owner.cookie },
-    );
-    await e.scans.idle();
-    const asBooks = (await get("/api/items", c)).json().items as { id: string; title: string }[];
-    const romans = asBooks.find((b) => b.title === "Romans")?.id as string;
-    await putProgress(c, romans, { positionMs: 60_000, durationMs: 1_200_000 });
-    const on = await e.api.patch(
+    expect(off.statusCode).toBe(400);
+    expect(off.json().error.code).toBe("kind_immutable");
+    // A no-op toggle (what an old client's rename may carry) still works.
+    const same = await e.api.patch(
       `/api/libraries/${w.sermonsLib}`,
       { bookLayout: "sermons" },
       { cookie: w.owner.cookie },
     );
-    expect(on.statusCode).toBe(200);
+    expect(same.statusCode).toBe(200);
     await e.scans.idle();
-    const back = await list(c, "?sort=title");
-    expect(back.items.map((i) => i.title)).toEqual([
-      "Faith",
-      "Grace",
-      "Hope",
-      "Loose message",
-      "Mercy for today",
-      "Peace",
-    ]);
-    expect(back.items.find((i) => i.title === "Peace")?.preachedOn).toBe("1990");
-    expect(
-      ((await get("/api/items", c)).json().items as { title: string }[]).map((b) => b.title),
-    ).toEqual(["Emma"]);
-    // The old multi-file book is gone by id on both surfaces, and Home has no dangling card for it.
-    expect((await get(`/api/items/${romans}`, c)).statusCode).toBe(404);
-    expect((await get(`/api/sermons/${romans}`, c)).statusCode).toBe(404);
-    expect((await get("/api/home", c)).body).not.toContain(romans);
-    // Documented behaviour, not a wish: a regroup makes new items, so listening state does not
-    // follow a layout change (the book's progress row is orphaned, the new sermons start unplayed).
-    expect(back.items.every((i) => i.progress === null)).toBe(true);
+    expect(runs()).toBe(n);
+    const after = await list(c, "?sort=title");
+    expect(after.items.map((i) => [i.id, i.title, i.progress])).toEqual(
+      before.items.map((i) => [i.id, i.title, i.progress]),
+    );
+    expect((await get(`/api/sermons/${faith}`, c)).statusCode).toBe(200);
   });
 });
 

@@ -133,42 +133,29 @@ export function createUploads(ctx: UploadsContext) {
       return this.updateLibrary(user, libraryId, { name }).library;
     },
 
-    /** Owner (or admin) edit of a library: its name and, for books, the layout. */
+    /**
+     * Owner (or admin) edit of a library: its name. A library's type is fixed at creation, so a
+     * patch naming a different kind (or the legacy `bookLayout` flip) is refused (`kind_immutable`).
+     */
     updateLibrary(
       user: User,
       libraryId: string,
       patch: { name?: string; kind?: "book" | "sermon"; bookLayout?: BookLayout },
-    ): { library: Library; layoutChanged: boolean } {
+    ): { library: Library } {
       const lib = rt.auth.libraries.get(libraryId);
       const owner = lib?.ownerUserId === user.id;
       const visible = lib && (user.isAdmin || rt.auth.libraries.getGrant(libraryId, user.id));
       if (!lib || !visible || !(owner || user.isAdmin))
         throw err(404, "not_found", "library not found");
-      // Owners may only move a library between book and sermon (both scan with the book scanner);
-      // any other kind change is an admin edit.
-      if (
-        (patch.kind !== undefined || patch.bookLayout !== undefined) &&
-        lib.kind !== "book" &&
-        lib.kind !== "sermon"
-      )
-        throw err(400, "invalid_kind", "only audiobook and sermon libraries can change type");
       const updated = rt.auth.libraries.update(libraryId, patch);
-      rt.auth.audit.append({
-        action: "library.update",
-        actorUserId: user.id,
-        details: {
-          libraryId,
-          changes: {
-            ...(patch.name !== undefined ? { name: updated.name } : {}),
-            ...(patch.bookLayout !== undefined ? { bookLayout: updated.bookLayout } : {}),
-            ...(updated.kind !== lib.kind ? { kind: updated.kind } : {}),
-          },
-        },
-      });
-      return {
-        library: updated,
-        layoutChanged: updated.bookLayout !== lib.bookLayout || updated.kind !== lib.kind,
-      };
+      if (patch.name !== undefined) {
+        rt.auth.audit.append({
+          action: "library.update",
+          actorUserId: user.id,
+          details: { libraryId, changes: { name: updated.name } },
+        });
+      }
+      return { library: updated };
     },
 
     setAllowances(

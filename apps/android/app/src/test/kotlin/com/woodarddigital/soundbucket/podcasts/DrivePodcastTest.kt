@@ -19,7 +19,7 @@ class DrivePodcastTest {
         MeLibrary("l", "Shows", "podcast", "listener", storageType = type, uploads = uploads)
 
     @Test fun kindPickerHidesPodcastsWhenServerSaysNothing() {
-        assertEquals(listOf("music", "book"), kindOptions(null).map { it.value })
+        assertEquals(listOf("music", "book", "sermon"), kindOptions(null).map { it.value })
     }
 
     @Test fun kindPickerEnablesPodcastsWithHelpWhenAllowed() {

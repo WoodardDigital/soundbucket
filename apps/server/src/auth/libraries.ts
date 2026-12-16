@@ -127,6 +127,10 @@ export function resolveKindLayout(
   return { kind, bookLayout: "folders" };
 }
 
+export const KIND_IMMUTABLE_MESSAGE =
+  "a library's type is set when it is created; to change it, create a new library of the other type";
+const kindImmutable = () => new AuthError("kind_immutable", KIND_IMMUTABLE_MESSAGE);
+
 export interface AccessibleLibrary {
   library: Library;
   role: LibraryRole;
@@ -376,8 +380,8 @@ export function createLibraries({
         }
         const set: Partial<typeof libraries.$inferInsert> = { updatedAt: now() };
         if (patch.name !== undefined) set.name = validateLibraryName(patch.name);
-        // A podcast library with shows or preserved episode files keeps its kind and prefix: a
-        // scanner of another kind would adopt the copies, and the recorded keys would leave the prefix.
+        // A podcast library with shows or preserved episode files keeps its prefix: the recorded
+        // keys would leave it.
         const guard = () => {
           if (current.kind !== "podcast") return;
           const inUse = tx.get<{ n: number }>(sql`
@@ -389,21 +393,21 @@ export function createLibraries({
           if ((inUse?.n ?? 0) > 0) {
             throw new AuthError(
               "library_in_use",
-              "a podcast library with shows or preserved episodes cannot change its kind or prefix",
+              "a podcast library with shows or preserved episodes cannot change its prefix",
             );
           }
         };
-        // Resolve the target kind. Legacy clients toggle sermons through `bookLayout` alone: on a
-        // book library `sermons` means kind `sermon`; on a sermon library `folders` means `book`.
-        let nextKind: LibraryKind = patch.kind ?? current.kind;
-        if (patch.bookLayout !== undefined) {
-          const l = validateBookLayout(patch.bookLayout, nextKind);
-          if (l === "sermons") nextKind = "sermon";
-          else if (patch.kind === undefined && current.kind === "sermon") nextKind = "book";
-        }
-        if (nextKind !== current.kind) {
-          guard();
-          set.kind = nextKind;
+        // A library's type is fixed when it is created. Legacy clients toggled sermons through
+        // `bookLayout` alone (`sermons` on a book library, `folders` on a sermon library): refused
+        // the same way. Naming the current type (or the layout that matches it) is a no-op.
+        // With `kind` given, the pair resolves as on create (`book` + `sermons` is `sermon`), so a
+        // client echoing a library's own `{kind, bookLayout}` is a no-op.
+        if (patch.kind !== undefined) {
+          if (resolveKindLayout(patch.kind, patch.bookLayout).kind !== current.kind)
+            throw kindImmutable();
+        } else if (patch.bookLayout !== undefined) {
+          const l = validateBookLayout(patch.bookLayout, current.kind);
+          if ((l === "sermons") !== (current.kind === "sermon")) throw kindImmutable();
         }
         if (patch.prefix !== undefined) {
           const prefix = normalizePrefix(patch.prefix);

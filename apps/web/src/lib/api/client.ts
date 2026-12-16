@@ -578,7 +578,7 @@ export const api = {
   adminRevokeInvite: (id: string) =>
     request<{ ok: true }>(`/api/admin/invites/${enc(id)}`, { method: "DELETE" }),
   adminLibraries: () => request<{ libraries: AdminLibrary[] }>("/api/admin/libraries"),
-  adminUpdateLibrary: (id: string, body: { name?: string; kind?: "book" | "sermon" }) =>
+  adminUpdateLibrary: (id: string, body: { name?: string }) =>
     request<{ library: AdminLibrary; warnings: string[] }>(`/api/admin/libraries/${enc(id)}`, {
       method: "PATCH",
       body,
@@ -665,8 +665,8 @@ export const api = {
       method: "DELETE",
       schema: UploadedDeleteResponseSchema,
     }),
-  /** Owner edit of a library the caller owns: name and/or flip between audiobooks and sermons. */
-  updateUserLibrary: (id: string, body: { name?: string; kind?: "book" | "sermon" }) =>
+  /** Owner edit of a library the caller owns: its name. The type is fixed at creation. */
+  updateUserLibrary: (id: string, body: { name?: string }) =>
     request<{ library: UserLibrary }>(`/api/libraries/${enc(id)}`, { method: "PATCH", body }),
   createUserLibrary: (body: CreateLibraryRequest) =>
     request<CreateLibraryResponse>("/api/libraries", {

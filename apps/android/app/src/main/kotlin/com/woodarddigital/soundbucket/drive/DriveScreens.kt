@@ -58,7 +58,6 @@ import com.woodarddigital.soundbucket.core.model.DriveConnection
 object DriveTags {
     const val KindRow = "drive_kind_row"
     const val KindNote = "drive_kind_note"
-    const val SermonsSwitch = "drive_sermons_switch"
     const val Add = "drive_add"
     fun connection(id: String) = "drive_connection_$id"
     fun reconnect(id: String) = "drive_reconnect_$id"
@@ -324,14 +323,12 @@ private fun FolderStep(state: DriveConnectUiState, vm: DriveConnectViewModel?) {
         val kind = effectiveKind(state.kind, check?.podcastAllowed)
         val podcast = kinds.firstOrNull { it.value == "podcast" }
         KitChoiceRow(
-            "Contains", kinds.map { it.value to it.label }, kind, { vm?.setKind(it ?: "music") },
+            "Type", kinds.map { it.value to it.label }, kind, { vm?.setKind(it ?: "music") },
             disabledValues = kinds.filter { it.disabled }.map { it.value }.toSet(), tag = DriveTags.KindRow,
         )
-        val kindNote = if (kind == "podcast") PODCAST_HELP else podcast?.reason
+        val kindNote = if (kind == "podcast") PODCAST_HELP else if (kind == "sermon") SERMONS_HELP else podcast?.reason
         if (kindNote != null) Text(kindNote, color = c.muted, fontSize = 12.sp, modifier = Modifier.testTag(DriveTags.KindNote))
-        if (kind == "book") {
-            KitSwitchRow("Sermons", SERMONS_HELP, state.sermons, { vm?.setSermons(it) }, tag = DriveTags.SermonsSwitch)
-        }
+        Text("The type can't be changed after the library is created.", color = c.muted, fontSize = 12.sp)
         val ready = state.libraryName.isNotBlank() && (!state.needsFolder || check != null)
         SbPrimaryButton("Create library", { vm?.createLibrary() }, Modifier.testTag(DriveTags.CreateLibrary), enabled = ready, loading = state.busy)
     }

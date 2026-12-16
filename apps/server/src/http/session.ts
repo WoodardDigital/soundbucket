@@ -33,8 +33,6 @@ export interface AuthHttpDeps {
   oauth?: { fetch?: SafeFetch; version?: string };
   /** Called after an admin created a library (phase 2 queues its first scan). Must not throw. */
   libraryCreated?: (library: { id: string; kind: LibraryKind }) => void;
-  /** Called after a library's book layout changed: the next scan must regroup. Must not throw. */
-  libraryLayoutChanged?: (library: { id: string; kind: LibraryKind }) => void;
   /** Phase 5: quotas, availability and user libraries. Absent in tests of the older layers. */
   uploads?: UploadsService;
   /** Phase 6: Google Drive connections. Absent in tests of the older layers. */

@@ -619,12 +619,6 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
           if (isScannable(lib.kind)) scans.start(lib, { trigger: "manual" });
           driveRuntime?.watch(lib.id);
         },
-        // A new layout or a book/sermon kind flip regroups the files into different items.
-        libraryLayoutChanged: (lib) => {
-          if (lib.kind === "book" || lib.kind === "sermon") {
-            scans.start(lib, { trigger: "manual", full: true, fresh: true });
-          }
-        },
         uploads,
         drive,
         usage,

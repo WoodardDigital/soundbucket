@@ -109,3 +109,12 @@ fun purgeBlockedText(reason: String?, uploadsActive: Int): String? = when {
     uploadsActive > 0 -> "Finish or cancel the uploads into this library first"
     else -> null
 }
+
+/** The read-only type of a library, fixed at creation. A legacy book library with the sermons layout reads as Sermons. */
+fun libraryTypeLabel(kind: String, bookLayout: String = "folders"): String = when {
+    kind == "sermon" || (kind == "book" && bookLayout == "sermons") -> "Sermons"
+    kind == "book" -> "Audiobooks"
+    kind == "music" -> "Music"
+    kind == "podcast" -> "Podcasts"
+    else -> kind.replaceFirstChar { it.uppercase() }
+}

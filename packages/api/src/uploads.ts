@@ -205,9 +205,9 @@ export type CreateLibraryRequest = z.infer<typeof CreateLibraryRequest>;
 export const RenameLibraryRequest = z.object({ name: z.string() });
 export type RenameLibraryRequest = z.infer<typeof RenameLibraryRequest>;
 /**
- * Owner `PATCH /api/libraries/:id`: rename, and/or flip a library between `book` and `sermon`.
- * `bookLayout` is the legacy way to ask for the flip (`sermons` = kind `sermon`, `folders` on a
- * sermons library = kind `book`).
+ * Owner `PATCH /api/libraries/:id`: rename. A library's type (kind) is fixed when it is created:
+ * `kind` and the legacy `bookLayout` are accepted only so an unchanged value still succeeds (older
+ * clients); naming a different one is a 400 `kind_immutable`.
  */
 export const UpdateLibraryRequest = z
   .object({

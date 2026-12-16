@@ -214,15 +214,9 @@ class AdminViewModel @Inject constructor(
 
     // ---- libraries ----
 
-    override fun createLibrary(name: String, kind: String, prefix: String, sermons: Boolean, onDone: () -> Unit) = act(onOk = onDone) {
-        val warnings = admin.createLibrary(name, kind, prefix, sermons)
+    override fun createLibrary(name: String, kind: String, prefix: String, onDone: () -> Unit) = act(onOk = onDone) {
+        val warnings = admin.createLibrary(name, kind, prefix)
         local.update { it.copy(message = "Library created.", warnings = warnings) }
-        refreshOverviewQuietly()
-    }
-
-    override fun setBookLayout(id: String, sermons: Boolean) = act(onOk = {}) {
-        admin.setBookLayout(id, sermons)
-        local.update { it.copy(message = "Layout changed. Rescanning.") }
         refreshOverviewQuietly()
     }
 

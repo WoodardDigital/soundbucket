@@ -329,149 +329,85 @@ describe("sermons libraries over HTTP", () => {
     expect(row).toEqual({ kind: "book", book_layout: "folders" });
   });
 
-  it("switching folders to sermons regroups on the next scan: the multi-file book goes, per-file books appear", async () => {
-    const root = e.fake.addFolder("Audio");
-    const author = e.fake.addFolder("Pastor Example", { parents: [root.id] });
-    const msgs = e.fake.addFolder("Romans", { parents: [author.id] });
-    e.fake.addFile("a.mp3", "x".repeat(100), { parents: [msgs.id] });
-    e.fake.addFile("b.mp3", "y".repeat(110), { parents: [msgs.id] });
-    const owner = await e.user("owner");
-    const lib = await e.library(owner, root, "Messages", "book");
-    await e.scans.idle();
-    expect(books(lib.id).map((b) => b.n)).toEqual([2]);
-    const oldId = e.opened.db.all<{ id: string }>(
-      sql`SELECT id FROM items WHERE library_id = ${lib.id}`,
-    )[0]?.id;
-
-    // Owner edit (the Drive library has no admin-created prefix); the route requests a full scan.
-    const res = await e.api.patch(
-      `/api/libraries/${lib.id}`,
-      { kind: "sermon" },
-      { cookie: owner.cookie },
-    );
-    expect(res.statusCode).toBe(200);
-    expect(res.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
-    await e.scans.idle();
-    const runs = e.opened.db.all<{ full: number }>(
-      sql`SELECT full FROM scan_runs WHERE library_id = ${lib.id} ORDER BY started_at DESC`,
-    );
-    expect(runs[0]?.full).toBe(1);
-
-    const after = books(lib.id);
-    expect(after.map((b) => [b.source_key.replace(`drive/${lib.id}/`, ""), b.n])).toEqual([
-      ["Pastor Example/Romans/a.mp3", 1],
-      ["Pastor Example/Romans/b.mp3", 1],
-    ]);
-    // The old multi-file item was removed, not relinked onto one of the new books.
-    expect(e.opened.db.all<{ id: string }>(sql`SELECT id FROM items WHERE id = ${oldId}`)).toEqual(
-      [],
-    );
-    expect(
-      e.opened.db.all<{ n: number }>(
-        sql`SELECT COUNT(*) n FROM files WHERE library_id = ${lib.id} AND missing_since IS NOT NULL`,
-      )[0]?.n,
-    ).toBe(0);
-
-    const kinds = (id: string) =>
-      e.opened.db
-        .all<{ kind: string }>(sql`SELECT DISTINCT kind FROM items WHERE library_id = ${id}`)
-        .map((r) => r.kind);
-    expect(kinds(lib.id)).toEqual(["sermon"]);
-
-    // And back again: one book of two files, and no sermon rows left behind.
-    await e.api.patch(`/api/libraries/${lib.id}`, { kind: "book" }, { cookie: owner.cookie });
-    await e.scans.idle();
-    expect(books(lib.id).map((b) => b.n)).toEqual([2]);
-    expect(kinds(lib.id)).toEqual(["book"]);
-    // Setting the same kind again does not queue another scan.
-    const before = e.opened.db.all<{ n: number }>(
-      sql`SELECT COUNT(*) n FROM scan_runs WHERE library_id = ${lib.id}`,
+  const runCount = (id: string) =>
+    e.opened.db.all<{ n: number }>(
+      sql`SELECT COUNT(*) n FROM scan_runs WHERE library_id = ${id}`,
     )[0]?.n;
-    await e.api.patch(`/api/libraries/${lib.id}`, { kind: "book" }, { cookie: owner.cookie });
-    await e.scans.idle();
-    expect(
-      e.opened.db.all<{ n: number }>(
-        sql`SELECT COUNT(*) n FROM scan_runs WHERE library_id = ${lib.id}`,
-      )[0]?.n,
-    ).toBe(before);
+  const kindRow = (id: string) =>
+    e.opened.db.all<{ kind: string }>(sql`SELECT kind FROM libraries WHERE id = ${id}`)[0]?.kind;
+
+  it("an owner cannot change a library's kind: 400 kind_immutable, nothing stored, no scan queued", async () => {
+    const { alice, first, id } = await seeded("kind");
+    for (const [libId, body, kind] of [
+      [first.id, { kind: "sermon" }, "book"],
+      [first.id, { bookLayout: "sermons" }, "book"],
+      [id, { kind: "book" }, "sermon"],
+      [id, { bookLayout: "folders" }, "sermon"],
+    ] as const) {
+      const before = runCount(libId);
+      const res = await e.api.patch(`/api/libraries/${libId}`, body, { cookie: alice.cookie });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("kind_immutable");
+      await e.scans.idle();
+      expect(kindRow(libId)).toBe(kind);
+      expect(runCount(libId)).toBe(before);
+    }
   });
 
-  it("flipping the layout off and back on mid-scan ends grouped by the final layout", async () => {
-    const { id, alice } = await seeded("kind");
-    expect(books(id)).toHaveLength(3);
-    // Hold the next scan in its Drive refresh so the second change arrives while it is running.
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    let entered: () => void = () => undefined;
-    const inside = new Promise<void>((r) => {
-      entered = r;
-    });
-    e.scans.setPrepare(async (lib, ctx) => {
-      entered();
-      await held;
-      return e.runtime.prepare(lib, ctx);
-    });
-    const off = await e.api.patch(
-      `/api/libraries/${id}`,
-      { bookLayout: "folders" },
-      { cookie: alice.cookie },
-    );
-    expect(off.statusCode).toBe(200);
-    await inside; // the folders run has started and read the folders row
-    const on = await e.api.patch(
-      `/api/libraries/${id}`,
-      { bookLayout: "sermons" },
-      { cookie: alice.cookie },
-    );
-    expect(on.statusCode).toBe(200);
-    release();
+  it("an owner patch that names the current kind or layout, or only renames, still succeeds without a scan", async () => {
+    const { alice, first, id } = await seeded("kind");
+    const before = [runCount(first.id), runCount(id)];
+    for (const [libId, body] of [
+      [first.id, { kind: "book" }],
+      [first.id, { bookLayout: "folders" }],
+      [first.id, { name: "Renamed books" }],
+      [id, { kind: "sermon" }],
+      [id, { bookLayout: "sermons" }],
+      [id, { name: "Renamed sermons", bookLayout: "sermons" }],
+    ] as const) {
+      const res = await e.api.patch(`/api/libraries/${libId}`, body, { cookie: alice.cookie });
+      expect(res.statusCode).toBe(200);
+    }
     await e.scans.idle();
-    await e.scans.idle();
-    expect(books(id).map((b) => b.n)).toEqual([1, 1, 1]);
+    expect(kindRow(first.id)).toBe("book");
+    expect(kindRow(id)).toBe("sermon");
+    expect([runCount(first.id), runCount(id)]).toEqual(before);
   });
 
-  it("admin PATCH takes kind sermon, and the legacy bookLayout input means the same", async () => {
+  it("admin PATCH refuses a kind change too, including the legacy bookLayout input; renames work", async () => {
     const { first } = await seeded();
     const admin = await e.user("root", { admin: true });
-    const view = async () =>
-      (
-        (await e.api.get("/api/admin/libraries", { cookie: admin.cookie })).json().libraries as {
-          id: string;
-          kind: string;
-          bookLayout: string;
-        }[]
-      ).find((l) => l.id === first.id);
-    const res = await e.api.patch(
-      `/api/admin/libraries/${first.id}`,
-      { kind: "sermon" },
-      { cookie: admin.cookie },
-    );
-    expect(res.statusCode).toBe(200);
-    expect(res.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
-    expect(await view()).toMatchObject({ kind: "sermon", bookLayout: "folders" });
-    // Old admin screens untick "Sermons" by sending the layout alone: back to a book library.
-    const off = await e.api.patch(
-      `/api/admin/libraries/${first.id}`,
-      { bookLayout: "folders" },
-      { cookie: admin.cookie },
-    );
-    expect(off.json().library).toMatchObject({ kind: "book", bookLayout: "folders" });
-    // ... and tick it again: legacy input on a book library becomes kind sermon.
-    const on = await e.api.patch(
-      `/api/admin/libraries/${first.id}`,
-      { bookLayout: "sermons" },
-      { cookie: admin.cookie },
-    );
-    expect(on.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
-    // Legacy create through the admin route.
+    const patch = (body: unknown) =>
+      e.api.patch(`/api/admin/libraries/${first.id}`, body, { cookie: admin.cookie });
+    const before = runCount(first.id);
+    for (const body of [{ kind: "sermon" }, { bookLayout: "sermons" }, { kind: "music" }]) {
+      const res = await patch(body);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("kind_immutable");
+    }
+    expect(kindRow(first.id)).toBe("book");
+    // What an old client sends: the current type, a no-op layout, or just the name.
+    for (const body of [{ kind: "book" }, { bookLayout: "folders" }, { name: "Renamed" }]) {
+      expect((await patch(body)).statusCode).toBe(200);
+    }
+    await e.scans.idle();
+    expect(kindRow(first.id)).toBe("book");
+    expect(runCount(first.id)).toBe(before);
+    // Legacy create through the admin route still makes a sermon library.
     const created = await e.api.post(
       "/api/admin/libraries",
       { name: "Old client", kind: "book", prefix: "old/", bookLayout: "sermons" },
       { cookie: admin.cookie },
     );
     expect(created.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
+    // A sermon library refuses the legacy "untick Sermons" too.
+    const off = await e.api.patch(
+      `/api/admin/libraries/${created.json().library.id}`,
+      { bookLayout: "folders" },
+      { cookie: admin.cookie },
+    );
+    expect(off.statusCode).toBe(400);
+    expect(off.json().error.code).toBe("kind_immutable");
   });
 
   it("stores preached_on for sermons from the file name, and leaves it null for plain books", async () => {
@@ -505,10 +441,6 @@ describe("sermons libraries over HTTP", () => {
       ["Plain", null],
     ]);
     expect(dates(first.id).every(([, d]) => d === null)).toBe(true);
-    // Rescanning as a books library clears it.
-    await e.api.patch(`/api/libraries/${id}`, { kind: "book" }, { cookie: alice.cookie });
-    await e.scans.idle();
-    expect(dates(id).every(([, d]) => d === null)).toBe(true);
   });
 });
 

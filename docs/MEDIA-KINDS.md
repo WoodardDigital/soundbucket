@@ -42,6 +42,14 @@ through a flag on another kind's library.
   streaming, downloads, bookmarks and progress writes need nothing new. Anything that *lists* or
   *counts* by kind joins `items.kind`, never `target_type`.
 
+### A library's kind is fixed at creation
+
+The kind is chosen once, in the create form, and no path changes it afterwards (admin or owner PATCH, the legacy
+`bookLayout` toggle, MCP, Drive routes): the server answers `400 kind_immutable`. A different kind regroups the files
+into different items (one per file, per folder or per album), so ids change and progress, downloads and pins would not
+carry over. To change type, an admin removes the library and adds the folder again. Every UI shows the type as read-only
+text after creation. A new kind therefore needs no "switch" code, only creation.
+
 ### Adding a kind: step 1 is the enums
 
 Before any route or screen, add the kind to every enum that carries it. Missing one fails typecheck
@@ -55,16 +63,15 @@ in most places; the rest are listed here:
    migration test that starts from the previous schema (see `test/unit/migration-sermon-kind.test.ts`).
 3. `packages/api`: `LibraryKind` (`index.ts`), the library kind enums in `uploads.ts`, `storage.ts`
    and `mcp.ts` (`McpAdminCreateLibraryInput`), plus the item/home/search/MCP kind enums.
-4. Library create and update everywhere: `auth/libraries.ts` (`create`, `createDrive`, `update`,
+4. Library create everywhere (update never changes the kind): `auth/libraries.ts` (`create`, `createDrive`,
    `resolveKindLayout`), admin routes, MCP `admin_create_library`, user libraries (`uploads/`), Drive
    libraries (`drive/libraries.ts`).
 5. Scanning and uploads: which strategy a kind uses (`scan/scanner.ts`, `scan/service.ts`), upload
-   placement (`uploads/commit.ts`, `uploads/sessions.ts`), `libraryLayoutChanged` in `app.ts` if a
-   kind change regroups files.
+   placement (`uploads/commit.ts`, `uploads/sessions.ts`).
 6. Every `kind ===` decision and exhaustive switch: `grep -n "kind ===\|kind !==\|libraryIds(" apps/server/src`.
    Home cards and shortcut tiles (`music/plays.ts`), search, MCP (`mcp/tools`, `ctx.libraryIds`),
    metrics (`items.libraryStats`).
-7. Web: `session.svelte.ts` library getters, the admin library type select, the new-library sheet and
+7. Web: `session.svelte.ts` library getters, the admin create form (type chosen up front, read-only after), the new-library sheet and
    the Drive connect page, upload page, Downloads and offline lists.
 8. Stats and recommendations: decide whether the kind counts in listening stats, Wrapped and
    suggestions, and document it. Music stats and radio read `play_history` rows with

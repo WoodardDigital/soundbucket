@@ -246,11 +246,6 @@ export class ScanService {
       full?: boolean;
       force?: boolean;
       confirmedGone?: Iterable<string>;
-      /**
-       * The library itself changed (its layout): a run that has already started read the old row,
-       * so joining it is not enough. Queue a whole-library run behind it instead.
-       */
-      fresh?: boolean;
     },
   ): { run: ScanRunView; alreadyRunning: boolean } {
     const id = library.id;
@@ -265,7 +260,7 @@ export class ScanService {
       this.enqueue(id, slot);
       return { run: this.view(slot.runId), alreadyRunning: false };
     }
-    if (cur.scope === null && !(opts.fresh && cur.started)) {
+    if (cur.scope === null) {
       if (!cur.started) {
         for (const k of opts.confirmedGone ?? []) cur.confirmedGone.add(k);
         if (opts.full && !cur.full) {
@@ -282,7 +277,7 @@ export class ScanService {
       cur.force = opts.force ?? false;
       return { run: this.view(cur.runId), alreadyRunning: false };
     }
-    // A scoped run (or, for `fresh`, any run) is executing: the whole-library run waits behind it.
+    // A scoped run is executing: the whole-library run waits behind it.
     const nxt = this.next.get(id);
     if (!nxt) {
       const slot = this.create(id, opts.trigger, {

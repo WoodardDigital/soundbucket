@@ -18,6 +18,7 @@ export type AuthErrorCode =
   | "name_taken"
   | "invalid_name"
   | "invalid_book_layout"
+  | "kind_immutable"
   | "setup_complete"
   | "invalid_setup_token";
 

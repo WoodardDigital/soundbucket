@@ -423,17 +423,11 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
         .refine((b) => Object.keys(b).length > 0, { message: "nothing to change" }),
       req.body,
     );
-    const before = svc.libraries.get(id);
     const library = svc.libraries.update(id, body);
     h.audit(req, {
       action: "library.update",
       details: { libraryId: id, changes: body },
     });
-    // A new layout, or a book/sermon flip, regroups the files into different items: queue a fresh
-    // full scan (which also removes the items of the old kind).
-    if (before && (before.bookLayout !== library.bookLayout || before.kind !== library.kind)) {
-      h.deps.libraryLayoutChanged?.(library);
-    }
     const warnings = body.prefix !== undefined ? await warningsFor(library.prefix) : [];
     return { library: libView(library), warnings };
   });

@@ -179,6 +179,7 @@ function setKind(row: AddRow, kind: RowKind) {
         Folders in <strong>{top.name}</strong>.
         <button type="button" class="link" onclick={chooseAnother}>Choose a different folder</button>
       </p>
+      <p class="intro">Check each folder's type before adding: it can't be changed later.</p>
 
       {#if listing}
         <p class="note" role="status">Loading folders…</p>

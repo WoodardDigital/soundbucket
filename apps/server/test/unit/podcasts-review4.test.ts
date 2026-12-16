@@ -690,23 +690,24 @@ describe("finding 10: a podcast library with shows keeps its kind and prefix", (
     const w = await e.world();
     await show(e, w, () => [item(e, 1, pub.url("/a.mp3"))]);
     const lib = e.svc.libraries;
-    expect(code(() => lib.update(w.lib.id, { kind: "book" }))).toBe("library_in_use");
-    expect(code(() => lib.update(w.lib.id, { kind: "music" }))).toBe("library_in_use");
+    expect(code(() => lib.update(w.lib.id, { kind: "book" }))).toBe("kind_immutable");
+    expect(code(() => lib.update(w.lib.id, { kind: "music" }))).toBe("kind_immutable");
     expect(code(() => lib.update(w.lib.id, { prefix: "elsewhere/" }))).toBe("library_in_use");
     expect(lib.get(w.lib.id)).toMatchObject({ kind: "podcast", prefix: "podcasts/" });
     expect(
       code(() => lib.update(w.lib.id, { name: "Renamed", kind: "podcast", prefix: "podcasts" })),
     ).toBe(null);
     expect(lib.get(w.lib.id)?.name).toBe("Renamed");
-    // an empty podcast library can still be changed
-    expect(code(() => lib.update(w.lib2.id, { prefix: "moved/", kind: "book" }))).toBe(null);
+    // an empty podcast library can still move its prefix, but never its kind
+    expect(code(() => lib.update(w.lib2.id, { prefix: "moved/" }))).toBe(null);
+    expect(code(() => lib.update(w.lib2.id, { kind: "book" }))).toBe("kind_immutable");
     // over HTTP
     const r = await e.api.patch(
       `/api/admin/libraries/${w.lib.id}`,
       { kind: "book" },
       { cookie: w.cookies.admin },
     );
-    expect([r.statusCode, r.json().error.code]).toEqual([409, "library_in_use"]);
+    expect([r.statusCode, r.json().error.code]).toEqual([400, "kind_immutable"]);
   });
 
   it("also rejects when only a preserved episode file remains in the library", async () => {

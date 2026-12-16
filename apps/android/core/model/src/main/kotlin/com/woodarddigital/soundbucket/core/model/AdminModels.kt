@@ -137,7 +137,8 @@ data class AdminLibraryResponse(val library: AdminLibrary, val warnings: List<St
 data class CreateAdminLibraryRequest(val name: String, val kind: String, val prefix: String, val bookLayout: String? = null)
 
 @Serializable
-data class RenameLibraryBody(val name: String? = null, val bookLayout: String? = null, val kind: String? = null)
+/** A rename sends only the name: a library's type is fixed at creation (the server answers 400 `kind_immutable` otherwise). */
+data class RenameLibraryBody(val name: String)
 
 @Serializable
 data class DeleteLibraryResponse(val ok: Boolean = true, val warnings: List<String> = emptyList())

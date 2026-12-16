@@ -150,20 +150,6 @@ async function saveName(l: AdminLibrary): Promise<void> {
   }
 }
 
-/** Switching between audiobooks and sermons regroups the files into different items; the server queues a full scan. */
-async function setKind(l: AdminLibrary, kind: "book" | "sermon"): Promise<void> {
-  libError = null;
-  try {
-    const r = await api.adminUpdateLibrary(l.id, { kind });
-    libs = libs.map((x) => (x.id === l.id ? r.library : x));
-    scanNote[l.id] = "Type changed. Rescanning";
-    await loadStats();
-  } catch (err) {
-    libError = msg(err, "Couldn't change the type.");
-    await load();
-  }
-}
-
 async function rescan(l: AdminLibrary): Promise<void> {
   libError = null;
   try {
@@ -232,16 +218,7 @@ function memberCount(id: string): number {
           <span class="mono">{l.prefix}</span>
           <span class="meta">{stats[l.id]?.itemCount ?? 0} {(stats[l.id]?.itemCount ?? 0) === 1 ? "item" : "items"} · {memberCount(l.id)} members</span>
           {#if l.kind !== "podcast"}<span class="meta">{scanText(l.id)}</span>{:else}<span class="meta">Feeds are checked every hour</span>{/if}
-          {#if l.kind === "book" || l.kind === "sermon"}
-            <label class="switch">
-              <span>Type</span>
-              <select class="input" value={l.kind} onchange={(e) => setKind(l, e.currentTarget.value as "book" | "sermon")}>
-                <option value="book">Audiobooks</option>
-                <option value="sermon">Sermons</option>
-              </select>
-            </label>
-            {#if l.kind === "sermon"}<span class="meta">Each file is its own sermon. Top folders are preachers.</span>{/if}
-          {/if}
+          {#if l.kind === "sermon"}<span class="meta">Each file is its own sermon. Top folders are preachers.</span>{/if}
           {#if scanNote[l.id]}<span class="ok" role="status">{scanNote[l.id]}</span>{/if}
           {#if l.kind !== "podcast" && stats[l.id]?.lastScan?.status === "failed"}
             <ScanGuardNotice libraryId={l.id} drive={l.prefix.startsWith("drive/")} onfinished={loadStats} />
@@ -270,7 +247,7 @@ function memberCount(id: string): number {
       <input id="lib-name" class="input" bind:value={newName} />
     </div>
     <div class="field">
-      <label for="lib-type">Type</label>
+      <label for="lib-type">Type (can't be changed later)</label>
       <select id="lib-type" class="input" bind:value={newKind}>
         <option value="book">Audiobooks</option>
         <option value="sermon">Sermons</option>
@@ -358,7 +335,6 @@ function memberCount(id: string): number {
   .lrow { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 10px 16px; border-bottom: 1px solid var(--surface-2); }
   .nm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .mono { font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; }
-  .switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .lbtns { display: flex; flex-direction: column; gap: 4px; }
   .banner { padding: 10px 12px; border-radius: 8px; background: var(--accent-bg); color: var(--accent-text); font-size: 13px; display: flex; gap: 8px; align-items: center; }
   .sheetp { margin: 8px 0 0; font-size: 13px; }

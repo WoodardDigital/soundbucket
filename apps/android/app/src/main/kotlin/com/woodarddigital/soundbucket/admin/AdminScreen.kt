@@ -49,8 +49,7 @@ interface AdminCommands {
     fun removeGrant(libraryId: String, userId: String) {}
     fun createInvite(request: CreateInviteRequest, onDone: () -> Unit = {}) {}
     fun revokeInvite(id: String) {}
-    fun createLibrary(name: String, kind: String, prefix: String, sermons: Boolean = false, onDone: () -> Unit = {}) {}
-    fun setBookLayout(id: String, sermons: Boolean) {}
+    fun createLibrary(name: String, kind: String, prefix: String, onDone: () -> Unit = {}) {}
     fun renameLibrary(id: String, name: String, onDone: () -> Unit = {}) {}
     fun rescan(id: String) {}
     fun abortUpload(id: String) {}
@@ -71,6 +70,7 @@ object AdminTags {
     fun user(id: String) = "admin_user_$id"
     const val ResetPassword = "admin_reset_password"
     const val DeleteLibrary = "admin_delete_library"
+    const val LibraryType = "admin_library_type"
 }
 
 @Composable

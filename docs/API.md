@@ -171,7 +171,8 @@ Codes from the auth service. The status comes from `AUTH_STATUS` in `errors.ts`.
 | 409 | `username_taken` | Username already exists. |
 | 409 | `name_taken` | A library with this name exists. |
 | 409 | `prefix_overlap` | Library prefix overlaps another library's prefix. |
-| 409 | `library_in_use` | A podcast library with shows or preserved episodes cannot change its kind or prefix. |
+| 409 | `library_in_use` | A podcast library with shows or preserved episodes cannot change its prefix. |
+| 400 | `kind_immutable` | A library PATCH (admin or owner, `kind` or the legacy `bookLayout`) would change the library's type. Message: "a library's type is set when it is created; to change it, create a new library of the other type". |
 | 409 | `last_admin` | The change would leave no active admin. |
 | 409 | `setup_complete` | Setup has already been done. |
 | 403 | `invalid_setup_token` | Setup token is wrong. |
@@ -2021,11 +2022,14 @@ A library is a named set of objects in the media bucket, under one prefix. Creat
 
 - Access: admin.
 - Path: `id`.
-- Body (at least one field): `name`, `kind`, `prefix`. Same rules as POST. Legacy: `bookLayout: "sermons"` on a book
-  library means kind `sermon`, and `bookLayout: "folders"` on a sermons library means kind `book`.
-- Changing between `book` and `sermon` regroups the files into different items, so a fresh full scan is queued and the
-  items of the old kind are removed by it. Listening progress on those items does not carry over (new ids). The one-off
-  upgrade of existing sermons libraries (migration 0032) converts in place and keeps ids; see docs/SERMONS.md.
+- Body (at least one field): `name`, `kind`, `prefix`. Same rules as POST, except that **the kind cannot change**: a
+  library's type is set when it is created. A `kind` different from the library's, `bookLayout: "sermons"` on a book
+  library or `bookLayout: "folders"` on a sermons library sent without `kind` (what older clients sent to flip the type) is
+  `400 kind_immutable`, nothing is stored and no scan is queued. Sending the current kind, or the matching no-op
+  `bookLayout`, succeeds; with `kind` given the pair resolves as on create, so echoing a library's own
+  `{ kind, bookLayout }` (for example `sermon` + `folders`) is a no-op. Why: switching regroups the files into different items (new ids), so progress, downloads and
+  pins would not carry over. To change type, remove the library and add the folder again. (The one-off upgrade of
+  existing sermons libraries, migration 0032, converted in place and kept ids; see docs/SERMONS.md.)
 - Response: `200 {"library": {...}, "warnings": [...]}`. `warnings` is filled only when `prefix` changed.
 - A podcast library that has shows or preserved episode files keeps its `kind` and `prefix`: changing
   either returns `409 library_in_use`. Rename it, or remove the shows first.
@@ -2286,8 +2290,8 @@ freed at once and a targeted scan follows. Only objects SoundBucket itself publi
 ## POST /api/libraries, PATCH /api/libraries/:id
 
 `POST {name, kind: "book"|"sermon"|"music"}` creates a user library (needs `max_libraries > owned` and
-`SB_USER_LIBRARY_PREFIX`): `201 {library}`. The owner becomes its library admin. `PATCH {name?, kind?: "book"|"sermon"}` renames and/or flips a book library to sermons and back (a legacy
-`bookLayout` has the same meaning; see the admin PATCH; the flip queues a fresh full scan)
+`SB_USER_LIBRARY_PREFIX`): `201 {library}`. The owner becomes its library admin. `PATCH {name?}` renames. The type is fixed at creation: `kind` or the legacy `bookLayout` are accepted only when they
+name the current type; anything else is `400 kind_immutable` (see the admin PATCH)
 (owner or server admin; others `404`). Owners cannot delete their library, and sharing stays admin-only.
 
 ## GET /api/admin/uploads

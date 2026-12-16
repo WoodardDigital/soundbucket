@@ -31,7 +31,6 @@ export interface HttpEnvOptions {
   mediaDeps?: (env: AuthEnv) => ServerDeps["media"];
   web?: ServerDeps["web"];
   libraryCreated?: (library: { id: string; kind: string }) => void;
-  libraryLayoutChanged?: (library: { id: string; kind: string }) => void;
   /** Phase 6: build the Drive service over the env's DB (routes are mounted when given). */
   drive?: (d: {
     env: AuthEnv;
@@ -118,7 +117,6 @@ export function makeHttpEnv(opts: HttpEnvOptions = {}) {
       media,
       metrics,
       libraryCreated: opts.libraryCreated,
-      libraryLayoutChanged: opts.libraryLayoutChanged,
       drive: opts.drive?.({ env, metrics, logger }),
       uploads: opts.uploads?.(),
       usage: mediaDeps?.usage,

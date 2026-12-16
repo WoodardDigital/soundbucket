@@ -230,12 +230,7 @@ export function uploadRoutes(
   app.patch<{ Params: { id: string } }>("/api/libraries/:id", async (req) => {
     const body = parse(UpdateLibraryRequest, req.body);
     const { user } = requireUser(req);
-    const { library, layoutChanged } = uploads.updateLibrary(
-      user,
-      parse(idParam, req.params.id),
-      body,
-    );
-    if (layoutChanged) h.deps.libraryLayoutChanged?.(library);
+    const { library } = uploads.updateLibrary(user, parse(idParam, req.params.id), body);
     return { library: userLibraryView(library, user.id) };
   });
 

@@ -575,7 +575,7 @@ async function refreshMe() {
           {#if nameError}<span id="lname-err" class="err">{nameError}</span>{/if}
         </div>
         <fieldset class="field">
-          <legend>What is in it?</legend>
+          <legend>What is in it? (can't be changed later)</legend>
           {#each kinds as k (k.value)}
             <label class="check" class:off={k.disabled}>
               <input type="radio" name="kind" value={k.value} bind:group={libKind}

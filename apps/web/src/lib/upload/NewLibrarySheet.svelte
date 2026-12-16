@@ -60,7 +60,7 @@ async function submit(e: SubmitEvent) {
       <input id="nl-name" class="input" bind:value={name} maxlength="100" autocomplete="off" autofocus />
     </div>
     <div class="field">
-      <span id="nl-kind" class="label">Type</span>
+      <span id="nl-kind" class="label">Type (can't be changed later)</span>
       <div class="seg" role="group" aria-labelledby="nl-kind">
         <button type="button" aria-pressed={kind === "book"} class:on={kind === "book"} onclick={() => (kind = "book")}>Audiobooks</button>
         <button type="button" aria-pressed={kind === "sermon"} class:on={kind === "sermon"} onclick={() => (kind = "sermon")}>Sermons</button>

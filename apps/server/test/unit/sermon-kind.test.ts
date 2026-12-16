@@ -121,20 +121,42 @@ describe("legacy library input", () => {
     }
   });
 
-  it("flips a library between book and sermon by kind or by the legacy layout", async () => {
+  it("refuses every kind change, by kind or by the legacy layout, and accepts no-ops", async () => {
     const e = makeMediaEnv();
     env = e;
-    const lib = e.svc.libraries.create({ name: "L", kind: "book", prefix: "l/" });
-    expect(e.svc.libraries.update(lib.id, { kind: "sermon" })).toMatchObject({ kind: "sermon" });
-    expect(e.svc.libraries.update(lib.id, { bookLayout: "folders" })).toMatchObject({
-      kind: "book",
-    });
-    expect(e.svc.libraries.update(lib.id, { bookLayout: "sermons" })).toMatchObject({
-      kind: "sermon",
-      bookLayout: "folders",
-    });
-    expect(() => e.svc.libraries.update(lib.id, { kind: "music", bookLayout: "sermons" })).toThrow(
-      AuthError,
+    const book = e.svc.libraries.create({ name: "L", kind: "book", prefix: "l/" });
+    const sermon = e.svc.libraries.create({ name: "S", kind: "sermon", prefix: "s/" });
+    const music = e.svc.libraries.create({ name: "M", kind: "music", prefix: "m/" });
+    const code = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (err) {
+        return err instanceof AuthError ? err.code : "other";
+      }
+      return "none";
+    };
+    expect(code(() => e.svc.libraries.update(book.id, { kind: "sermon" }))).toBe("kind_immutable");
+    expect(code(() => e.svc.libraries.update(book.id, { bookLayout: "sermons" }))).toBe(
+      "kind_immutable",
     );
+    expect(code(() => e.svc.libraries.update(sermon.id, { kind: "book" }))).toBe("kind_immutable");
+    expect(code(() => e.svc.libraries.update(sermon.id, { bookLayout: "folders" }))).toBe(
+      "kind_immutable",
+    );
+    expect(code(() => e.svc.libraries.update(music.id, { kind: "book" }))).toBe("kind_immutable");
+    expect(code(() => e.svc.libraries.update(music.id, { bookLayout: "sermons" }))).toBe(
+      "invalid_book_layout",
+    );
+    expect(e.svc.libraries.get(book.id)?.kind).toBe("book");
+    expect(e.svc.libraries.get(sermon.id)?.kind).toBe("sermon");
+    expect(e.svc.libraries.get(music.id)?.kind).toBe("music");
+    // No-ops succeed.
+    expect(e.svc.libraries.update(book.id, { kind: "book", bookLayout: "folders" }).kind).toBe(
+      "book",
+    );
+    expect(e.svc.libraries.update(sermon.id, { kind: "sermon", bookLayout: "sermons" }).kind).toBe(
+      "sermon",
+    );
+    expect(e.svc.libraries.update(music.id, { name: "Tunes" }).name).toBe("Tunes");
   });
 });

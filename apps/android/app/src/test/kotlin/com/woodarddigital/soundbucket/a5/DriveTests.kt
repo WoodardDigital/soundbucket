@@ -391,6 +391,22 @@ class FolderStepFlowTest {
         val body = t.requests("POST /api/libraries").single().body.readUtf8()
         assertTrue(body, body.contains(""""connectionId":"c1""""))
         assertTrue(body, body.contains(""""folder":"F1aaaaaaaaaa""""))
+        assertTrue(body, body.contains(""""kind":"book""""))
+    }
+
+    @Test fun theSermonsChoiceCreatesAKindSermonLibrary() = runBlocking {
+        t.route("GET /api/drive/status", body = statusJson("\"server\"", "file", browse = true))
+        t.route("GET /api/drive/connections/c1", body = connJson("server", "file"))
+        t.route("POST /api/libraries", 201, CREATED)
+        t.route("POST /api/libraries/L1/scan", body = """{"alreadyRunning":false}""")
+        val vm = DriveConnectViewModel("c1", t.drive, t.driveReturns)
+        vm.state.await { it.step == WizardStep.Folder }
+        vm.setLibraryName("Messages")
+        vm.setKind("sermon")
+        vm.createLibrary()
+        vm.state.await { it.step == WizardStep.Done }
+        val body = t.requests("POST /api/libraries").single().body.readUtf8()
+        assertTrue(body, body.contains(""""kind":"sermon""""))
     }
 
     @Test fun serverAppAtFileScopeSendsNoFolderAndNeverBrowses() = runBlocking {

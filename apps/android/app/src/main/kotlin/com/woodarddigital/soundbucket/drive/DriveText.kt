@@ -1,5 +1,6 @@
 package com.woodarddigital.soundbucket.drive
 
+import com.woodarddigital.soundbucket.common.SERMONS_HELP
 import com.woodarddigital.soundbucket.core.data.CONFIRM_EXPIRED
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.managementMessage
@@ -91,10 +92,11 @@ fun podcastBlockedReason(reason: String?): String = when (reason) {
     else -> "Podcasts are saved into the folder, so SoundBucket needs permission to add files there. Pick a folder you can write to."
 }
 
-/** Music and Audiobooks always; Podcasts only when the server says `podcastAllowed` (shown disabled on false, left out on null). */
+/** Music, Audiobooks and Sermons always; Podcasts only when the server says `podcastAllowed` (shown disabled on false, left out on null). */
 fun kindOptions(podcastAllowed: Boolean?, writeBlockedReason: String? = null): List<KindOption> = buildList {
     add(KindOption("music", "Music"))
     add(KindOption("book", "Audiobooks"))
+    add(KindOption("sermon", "Sermons", help = SERMONS_HELP))
     when (podcastAllowed) {
         true -> add(KindOption("podcast", "Podcasts", help = PODCAST_HELP))
         false -> add(KindOption("podcast", "Podcasts", disabled = true, reason = podcastBlockedReason(writeBlockedReason)))

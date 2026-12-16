@@ -110,23 +110,6 @@ async function reconnect() {
   }
 }
 
-const sermons = $derived(lib?.kind === "sermon");
-
-/** Switching regroups the files into different items; the server queues a full rescan. */
-async function setSermons(on: boolean) {
-  error = null;
-  busy = true;
-  try {
-    await api.updateUserLibrary(libId, { kind: on ? "sermon" : "book" });
-    await session.refreshMe();
-    notice = "Type changed. Rescanning your folder.";
-  } catch (err) {
-    error = driveOrApiMessage(err);
-  } finally {
-    busy = false;
-  }
-}
-
 async function addPerson() {
   addError = null;
   const name = addName.trim();
@@ -283,14 +266,13 @@ const otherLibs = $derived((conn?.libraries.length ?? 1) - 1);
       {#if isOwner}<ScanGuardNotice libraryId={libId} drive onfinished={refreshStatus} />{/if}
     </section>
 
-    {#if isOwner && (lib?.kind === "book" || lib?.kind === "sermon")}
+    {#if lib?.kind === "book" || lib?.kind === "sermon"}
       <section class="card" aria-labelledby="lay-h">
         <h2 id="lay-h" class="h2">Type</h2>
-        <label class="switch">
-          <input type="checkbox" checked={sermons} disabled={busy} onchange={(e) => setSermons(e.currentTarget.checked)} />
-          <span>Sermons</span>
-        </label>
-        <p class="sub">Each file is its own sermon. Top folders are preachers.</p>
+        <p>{lib.kind === "sermon" ? "Sermons" : "Audiobooks"}</p>
+        <p class="sub">
+          {lib.kind === "sermon" ? "Each file is its own sermon. Top folders are preachers. " : ""}The type is set when a library is added and can't be changed. To change it, remove the library and add the folder again.
+        </p>
       </section>
     {/if}
 

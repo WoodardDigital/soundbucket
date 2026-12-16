@@ -26,6 +26,7 @@ fun Throwable.managementMessage(ctx: ErrorContext = ErrorContext.Generic): Strin
         "part_corrupt", "storage_error" -> "The storage service had a problem. Retry to continue."
         "upload_closed", "file_closed" -> "That upload is already finished or closed."
         "library_purging" -> "That library is being deleted."
+        "kind_immutable" -> "A library's type is chosen when it is created and can't be changed. Create a new library of the other type instead."
         "name_taken" -> "A library with that name already exists."
         "invalid_name" -> "Name must be 1 to 100 characters."
         "invalid_prefix" -> "That bucket folder isn't valid. Use a path like books/classics/ with no leading slash."

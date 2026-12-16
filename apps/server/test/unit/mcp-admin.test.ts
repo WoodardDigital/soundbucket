@@ -297,6 +297,14 @@ describe("admin_create_library and library admin", () => {
       name: "Music",
     });
     expect(dup.data.error.code).toBe("name_taken");
+    // The type is fixed at creation: the rename tool takes a name only and never touches the kind.
+    const kindArg = await t.call(admin.client, "admin_rename_library", {
+      libraryId: t.bookLib.id,
+      name: "Books",
+      kind: "sermon",
+    });
+    expect(kindArg.isError).toBe(true);
+    expect(t.e.svc.libraries.get(t.bookLib.id)?.kind).toBe("book");
 
     const scan = await t.call(admin.client, "admin_scan_library", { libraryId: t.bookLib.id });
     expect(scan.isError).toBe(false);

@@ -282,6 +282,8 @@ class WireModelTest {
     fun bookLayoutIsOnlySentWhenSet() {
         assertFalse("bookLayout" in json.encodeToString(CreateLibraryRequest.serializer(), CreateLibraryRequest("A", "book")))
         assertTrue("\"bookLayout\":\"sermons\"" in json.encodeToString(CreateAdminLibraryRequest.serializer(), CreateAdminLibraryRequest("A", "book", "a/", "sermons")))
-        assertTrue("\"kind\":\"sermon\"" in json.encodeToString(RenameLibraryBody.serializer(), RenameLibraryBody(kind = "sermon")))
+        assertTrue("\"kind\":\"sermon\"" in json.encodeToString(CreateLibraryRequest.serializer(), CreateLibraryRequest("A", "sermon")))
+        // A rename carries the name and nothing else: the type is fixed at creation.
+        assertEquals("""{"name":"B"}""", json.encodeToString(RenameLibraryBody.serializer(), RenameLibraryBody("B")))
     }
 }

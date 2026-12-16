@@ -7,6 +7,7 @@ import com.woodarddigital.soundbucket.admin.AdminViewModel
 import com.woodarddigital.soundbucket.books.FakeNetwork
 import com.woodarddigital.soundbucket.core.data.MeSnapshot
 import com.woodarddigital.soundbucket.core.model.MeLibrary
+import com.woodarddigital.soundbucket.core.network.managementMessage
 import com.woodarddigital.soundbucket.core.model.UploadsAvailability
 import com.woodarddigital.soundbucket.requests.AdminRequestsViewModel
 import com.woodarddigital.soundbucket.requests.MyRequestsViewModel
@@ -95,6 +96,35 @@ class AdminViewModelTest {
         val link = vm.state.await { it.link != null }.link!!
         assertTrue(link.link.url, link.link.url.endsWith("/reset/tok123"))
         assertTrue(link.link.url.startsWith("http"))
+    }
+
+    @Test fun renamingALibrarySendsOnlyTheName() = runBlocking {
+        t = A5Rig(tmp.newFolder())
+        routes()
+        t.route("PATCH /api/admin/libraries/l1", body = """{"library":{"id":"l1","name":"Fiction","kind":"book","prefix":"books/"}}""")
+        val vm = AdminViewModel(t.admin, t.me)
+        vm.state.await { it.overview != null }
+        vm.renameLibrary("l1", " Fiction ") {}
+        vm.state.await { it.message == "Renamed." }
+        assertEquals("""{"name":"Fiction"}""", t.requests("PATCH /api/admin/libraries/l1").single().body.readUtf8())
+    }
+
+    @Test fun creatingALibrarySendsTheChosenKind() = runBlocking {
+        t = A5Rig(tmp.newFolder())
+        routes()
+        t.route("POST /api/admin/libraries", 201, """{"library":{"id":"l2","name":"Messages","kind":"sermon","prefix":"s/"},"warnings":[]}""")
+        val vm = AdminViewModel(t.admin, t.me)
+        vm.state.await { it.overview != null }
+        vm.createLibrary("Messages", "sermon", "s/") {}
+        vm.state.await { it.message == "Library created." }
+        val body = t.requests("POST /api/admin/libraries").single().body.readUtf8()
+        assertTrue(body, body.contains(""""kind":"sermon""""))
+    }
+
+    @Test fun kindImmutableReadsAsASentence() {
+        t = A5Rig(tmp.newFolder())
+        val msg = com.woodarddigital.soundbucket.core.network.ApiException(400, "kind_immutable", "x").managementMessage()
+        assertTrue(msg, msg.contains("can't be changed"))
     }
 
     @Test fun removingALibraryNeedsTheRemovalInfoFirstAndUsesTheAdminDelete() = runBlocking {

@@ -264,7 +264,7 @@ private fun NewLibraryDialog(state: UploadUiState, actions: UploadActions, onClo
     var kind by remember { mutableStateOf("music") }
     KitConfirmDialog("New library", "A library of your own to upload into.", "Create", { actions.onCreateLibrary(name, kind, onClose) }, onClose, confirmEnabled = name.isNotBlank() && !state.busy) {
         SbTextField("Name", name, { name = it.take(100) })
-        KitChoiceRow("Contains", listOf("book" to "Audiobooks", "music" to "Music"), kind, { kind = it ?: kind })
+        KitChoiceRow("Type (can't be changed later)", listOf("book" to "Audiobooks", "sermon" to "Sermons", "music" to "Music"), kind, { kind = it ?: kind })
         state.error?.let { SbErrorBanner(it) }
     }
 }
