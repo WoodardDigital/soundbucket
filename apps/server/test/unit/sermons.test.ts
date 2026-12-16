@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { groupBooks, groupSermons } from "../../src/scan/group.js";
-import { mergeMetadata } from "../../src/scan/metadata.js";
+import { mergeMetadata, parsePreachedOn } from "../../src/scan/metadata.js";
 import { emptyTags, type TrackTags } from "../../src/scan/music-tags.js";
 import { type PlanFile, planSermons } from "../../src/uploads/paths.js";
 import { type DriveMediaEnv, makeDriveMediaEnv } from "../helpers/drive-media-env.js";
@@ -431,5 +431,105 @@ describe("sermons libraries over HTTP", () => {
     expect(list.libraries.find((l: { id: string }) => l.id === first.id).bookLayout).toBe(
       "sermons",
     );
+  });
+
+  it("stores preached_on for sermons from the file name, and leaves it null for plain books", async () => {
+    const root = e.fake.addFolder("Audio");
+    const preacher = e.fake.addFolder("Pastor Example", { parents: [root.id] });
+    e.fake.addFile("1985-03-10 Faith.mp3", "x".repeat(100), { parents: [preacher.id] });
+    e.fake.addFile("Hope (1990).mp3", "y".repeat(110), { parents: [preacher.id] });
+    e.fake.addFile("Plain.mp3", "z".repeat(120), { parents: [preacher.id] });
+    const alice = await e.user("alice");
+    const first = await e.library(alice, root, "Drive Books", "book");
+    const res = await e.api.post(
+      "/api/libraries",
+      {
+        name: "Sermons",
+        kind: "book",
+        bookLayout: "sermons",
+        source: { type: "gdrive", connectionId: first.connectionId, folder: root.id },
+      },
+      { cookie: alice.cookie },
+    );
+    await e.scans.idle();
+    const id = res.json().library.id as string;
+    const dates = (lib: string) =>
+      e.opened.db
+        .all<{ title: string; preached_on: string | null }>(
+          sql`SELECT i.title, b.preached_on FROM items i JOIN books b ON b.item_id = i.id WHERE i.library_id = ${lib} ORDER BY i.title`,
+        )
+        .map((r) => [r.title, r.preached_on]);
+    expect(dates(id)).toEqual([
+      ["Faith", "1985-03-10"],
+      ["Hope", "1990"],
+      ["Plain", null],
+    ]);
+    expect(dates(first.id).every(([, d]) => d === null)).toBe(true);
+    // Rescanning as a books library clears it.
+    await e.api.patch(`/api/libraries/${id}`, { bookLayout: "folders" }, { cookie: alice.cookie });
+    await e.scans.idle();
+    expect(dates(id).every(([, d]) => d === null)).toBe(true);
+  });
+});
+
+describe("parsePreachedOn", () => {
+  it("reads a full date in the file name: ISO, dotted and month-day-year", () => {
+    expect(parsePreachedOn("1985-03-10 Faith", {})).toBe("1985-03-10");
+    expect(parsePreachedOn("1985.03.10 - Faith", {})).toBe("1985-03-10");
+    expect(parsePreachedOn("Faith 03-10-1985", {})).toBe("1985-03-10");
+    expect(parsePreachedOn("Faith 3-9-1985", {})).toBe("1985-03-09");
+    expect(parsePreachedOn("Faith_2001-1-5_morning", {})).toBe("2001-01-05");
+  });
+
+  it("rejects impossible dates and falls through", () => {
+    expect(parsePreachedOn("1985-13-40 Faith", {})).toBe("1985");
+    expect(parsePreachedOn("02-30-1985", {})).toBe("1985");
+    expect(parsePreachedOn("1985-02-29 x", {})).toBe("1985");
+    expect(parsePreachedOn("2000-02-29 leap", {})).toBe("2000-02-29");
+  });
+
+  it("prefers the file name's full date over any tag", () => {
+    expect(parsePreachedOn("1985-03-10 Faith", { date: "1999-01-01", year: "2005" })).toBe(
+      "1985-03-10",
+    );
+  });
+
+  it("uses date, recording_date and TDRC tags (case-insensitive) when the name has no full date", () => {
+    expect(parsePreachedOn("Faith", { date: "1999-04-02" })).toBe("1999-04-02");
+    expect(parsePreachedOn("Faith", { date: "1999-04-02T08:30:00" })).toBe("1999-04-02");
+    expect(parsePreachedOn("Faith", { recording_date: "1999/04/02" })).toBe("1999-04-02");
+    expect(parsePreachedOn("Faith", { TDRC: "19990402" })).toBe("1999-04-02");
+    expect(parsePreachedOn("Faith", { tdrc: "1999-04" })).toBe("1999-04");
+    expect(parsePreachedOn("Faith", { date: "1999-04-02", recording_date: "2001-01-01" })).toBe(
+      "1999-04-02",
+    );
+    // a date tag beats a year in the file name
+    expect(parsePreachedOn("Faith (1980)", { date: "1999-04-02" })).toBe("1999-04-02");
+  });
+
+  it("falls back to a bare year: file name, then a year-only date tag, then the year tag", () => {
+    expect(parsePreachedOn("Faith (1985)", {})).toBe("1985");
+    expect(parsePreachedOn("Faith 1985", {})).toBe("1985");
+    expect(parsePreachedOn("Faith (1985)", { year: "2001" })).toBe("1985");
+    expect(parsePreachedOn("Faith", { date: "1999" })).toBe("1999");
+    expect(parsePreachedOn("Faith", { date: "1999", year: "2001" })).toBe("1999");
+    expect(parsePreachedOn("Faith", { year: "2001" })).toBe("2001");
+    expect(parsePreachedOn("Faith", { year: "2001-06-01" })).toBe("2001");
+  });
+
+  it("leaves unparseable values null", () => {
+    expect(parsePreachedOn("Faith", {})).toBeNull();
+    expect(
+      parsePreachedOn("Faith", { date: "sometime", year: "n/a", recording_date: "" }),
+    ).toBeNull();
+    expect(parsePreachedOn("Psalm 119 verse 12345", {})).toBeNull();
+    expect(parsePreachedOn("Faith", { year: "0000" })).toBeNull();
+  });
+
+  it("is set by mergeMetadata for sermons only", () => {
+    const sermon = groupSermons(P, ["Pastor Example/1985-03-10 Faith.mp3"], [])[0] as never;
+    expect(mergeMetadata(sermon, {}, true).preachedOn).toBe("1985-03-10");
+    const book = groupBooks(P, ["A/Book (1985)/1.mp3"], [])[0] as never;
+    expect(mergeMetadata(book, { date: "1999-04-02" }, true).preachedOn).toBeNull();
   });
 });

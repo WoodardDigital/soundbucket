@@ -21,6 +21,7 @@ import com.woodarddigital.soundbucket.core.model.HomeKinds
 import com.woodarddigital.soundbucket.core.model.HomeResolvedRow
 import com.woodarddigital.soundbucket.core.model.EpisodeSummary
 import com.woodarddigital.soundbucket.core.model.ItemSummary
+import com.woodarddigital.soundbucket.core.model.SermonSummary
 import com.woodarddigital.soundbucket.core.model.TargetType
 import com.woodarddigital.soundbucket.podcasts.episodeMeta
 import com.woodarddigital.soundbucket.podcasts.episodeProgressPct
@@ -104,6 +105,25 @@ internal suspend fun buildFeed(home: HomeData, chapterNumber: suspend (String, L
                     percent = pct,
                 )
             }
+            is SermonSummary -> {
+                val p = entry.progress
+                val pos = p?.positionMs ?: 0
+                val dur = p?.durationMs?.takeIf { it > 0 } ?: entry.durationMs ?: 0
+                // A sermon has no chapters: its line starts with the preacher.
+                val lead = entry.preacher?.name?.takeIf { it.isNotBlank() } ?: "Sermon"
+                ContinueCard(
+                    key = "book:${entry.id}",
+                    isEpisode = false,
+                    targetId = entry.id,
+                    coverId = entry.id,
+                    coverHash = entry.coverKey,
+                    coverTitle = entry.title,
+                    title = entry.title,
+                    subtitle = "$lead · ${formatLeft(dur - pos)}",
+                    percent = barePercent(pos, dur, p?.played == true),
+                    isSermon = true,
+                )
+            }
             is EpisodeSummary -> {
                 val p = entry.progress
                 val left = if (p != null && p.durationMs > 0) maxOf(0L, p.durationMs - p.positionMs) else entry.durationMs ?: 0
@@ -173,7 +193,7 @@ internal suspend fun buildRow(row: HomeResolvedRow, chapterNumber: suspend (Stri
                     "book" -> {
                         val pos = p?.positionMsOrZero ?: 0
                         val dur = p?.durationMsOrZero?.takeIf { it > 0 } ?: c.durationMs ?: 0
-                        val pct = barePercent(pos, dur, p?.isFinished == true)
+                        val pct = barePercent(pos, dur, p?.done == true)
                         val first = chapterNumber(id, pos)?.let { "Chapter $it" } ?: "$pct%"
                         ContinueCard("book:$id", false, id, id, c.coverHash, c.title, c.title, "$first · ${formatLeft(dur - pos)}", pct)
                     }
@@ -185,6 +205,13 @@ internal suspend fun buildRow(row: HomeResolvedRow, chapterNumber: suspend (Stri
                             "episode:$id", true, e.podcastId, e.podcastId, c.coverHash, show.ifBlank { c.title }, c.title,
                             if (left > 0) "$show · ${formatAlbumLength(left)} left" else show, episodeProgressPct(e),
                         )
+                    }
+                    "sermon" -> {
+                        val pos = p?.positionMsOrZero ?: 0
+                        val dur = p?.durationMsOrZero?.takeIf { it > 0 } ?: c.durationMs ?: 0
+                        val pct = barePercent(pos, dur, p?.done == true)
+                        val lead = c.subtitle?.takeIf { it.isNotBlank() } ?: "Sermon"
+                        ContinueCard("book:$id", false, id, id, c.coverHash, c.title, c.title, "$lead · ${formatLeft(dur - pos)}", pct, isSermon = true)
                     }
                     else -> null
                 }

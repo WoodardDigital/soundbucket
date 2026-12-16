@@ -16,6 +16,7 @@ import javax.inject.Singleton
 abstract class DataBindsModule {
     @Binds abstract fun me(impl: RoomMeRepository): MeRepository
     @Binds abstract fun books(impl: RoomBooksRepository): BooksRepository
+    @Binds abstract fun sermons(impl: RoomSermonsRepository): SermonsRepository
     @Binds abstract fun music(impl: RoomMusicRepository): MusicRepository
     @Binds abstract fun podcasts(impl: RoomPodcastsRepository): PodcastsRepository
     @Binds abstract fun search(impl: NetworkSearchRepository): SearchRepository

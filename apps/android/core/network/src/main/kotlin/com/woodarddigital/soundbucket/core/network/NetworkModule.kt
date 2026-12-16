@@ -63,6 +63,10 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun sermonsApi(client: OkHttpClient, json: Json): SermonsApi = buildSermonsApi(client, json)
+
+    @Provides
+    @Singleton
     fun progressApi(client: OkHttpClient, json: Json): ProgressApi = buildProgressApi(client, json)
 
     @Provides

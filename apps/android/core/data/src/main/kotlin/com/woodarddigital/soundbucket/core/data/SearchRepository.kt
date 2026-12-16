@@ -3,6 +3,8 @@ package com.woodarddigital.soundbucket.core.data
 import com.woodarddigital.soundbucket.core.model.ErrorCodes
 import com.woodarddigital.soundbucket.core.model.ItemsResponse
 import com.woodarddigital.soundbucket.core.model.MusicSearchResponse
+import com.woodarddigital.soundbucket.core.model.SermonsResponse
+import com.woodarddigital.soundbucket.core.network.SermonsApi
 import com.woodarddigital.soundbucket.core.model.PodcastSearchResponse
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.ItemsApi
@@ -31,6 +33,8 @@ data class SearchResults(
     val books: SearchSection<ItemsResponse>,
     val podcasts: SearchSection<PodcastSearchResponse>,
     val music: SearchSection<MusicSearchResponse>,
+    /** Sermons have their own group (docs/SERMONS.md); `books` never includes them. */
+    val sermons: SearchSection<SermonsResponse> = SearchSection.Unavailable,
 )
 
 /**
@@ -74,10 +78,12 @@ class NetworkSearchRepository @Inject internal constructor(
     private val podcasts: PodcastsApi,
     private val music: MusicApi,
     private val me: MeRepository,
+    private val sermonsApi: SermonsApi,
 ) : SearchRepository {
     private val bookCache = TermCache<ItemsResponse>()
     private val podcastCache = TermCache<PodcastSearchResponse>()
     private val musicCache = TermCache<MusicSearchResponse>()
+    private val sermonCache = TermCache<SermonsResponse>()
 
     private suspend fun key(term: String): String =
         (me.current().user?.id ?: "") + "\u0000" + term.trim().lowercase()
@@ -87,12 +93,14 @@ class NetworkSearchRepository @Inject internal constructor(
         val b = bookCache.get(k)
         val p = podcastCache.get(k)
         val m = musicCache.get(k)
-        if (b == null && p == null && m == null) return null
+        val sm = sermonCache.get(k)
+        if (b == null && p == null && m == null && sm == null) return null
         return SearchResults(
             term.trim(),
             b?.let { SearchSection.Found(it) } ?: SearchSection.Unavailable,
             p?.let { SearchSection.Found(it) } ?: SearchSection.Unavailable,
             m?.let { SearchSection.Found(it) } ?: SearchSection.Unavailable,
+            sm?.let { SearchSection.Found(it) } ?: SearchSection.Unavailable,
         )
     }
 
@@ -108,7 +116,7 @@ class NetworkSearchRepository @Inject internal constructor(
                 SearchSection.Unavailable,
             )
         }
-        val books = async { section(bookCache, k, { ItemsResponse() }) { items.items(q = q, limit = BOOK_LIMIT, offset = 0, layout = "all") } }
+        val books = async { section(bookCache, k, { ItemsResponse() }) { items.items(q = q, limit = BOOK_LIMIT, offset = 0) } }
         val pods = async {
             if (!snapshot.podcastsAvailable) SearchSection.Unavailable
             else section(podcastCache, k, { PodcastSearchResponse() }) { podcasts.search(q, SECTION_LIMIT) }
@@ -117,13 +125,18 @@ class NetworkSearchRepository @Inject internal constructor(
             if (snapshot.musicLibraries.isEmpty()) SearchSection.Unavailable
             else section(musicCache, k, { MusicSearchResponse() }) { music.search(q, SECTION_LIMIT) }
         }
-        SearchResults(q, books.await(), pods.await(), mus.await())
+        val sermons = async {
+            if (snapshot.sermonLibraries.isEmpty()) SearchSection.Unavailable
+            else section(sermonCache, k, { SermonsResponse() }) { sermonsApi.sermons(q = q, limit = SECTION_LIMIT, offset = 0) }
+        }
+        SearchResults(q, books.await(), pods.await(), mus.await(), sermons.await())
     }
 
     override fun clearCache() {
         bookCache.clear()
         podcastCache.clear()
         musicCache.clear()
+        sermonCache.clear()
     }
 
     private suspend fun <T> section(

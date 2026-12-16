@@ -2,9 +2,12 @@ package com.woodarddigital.soundbucket.core.player
 
 import com.woodarddigital.soundbucket.core.data.BooksRepository
 import com.woodarddigital.soundbucket.core.data.PodcastsRepository
+import com.woodarddigital.soundbucket.core.data.refreshBookOrSermon
+import com.woodarddigital.soundbucket.core.data.SermonsRepository
 import com.woodarddigital.soundbucket.core.model.EpisodeDetail
 import com.woodarddigital.soundbucket.core.model.EpisodeSummary
 import com.woodarddigital.soundbucket.core.model.ItemSummary
+import com.woodarddigital.soundbucket.core.model.SermonSummary
 import com.woodarddigital.soundbucket.core.model.ItemDetail
 import com.woodarddigital.soundbucket.core.model.ItemProgress
 import javax.inject.Inject
@@ -28,9 +31,10 @@ interface SpokenSource {
 class RepositorySpokenSource @Inject constructor(
     private val books: BooksRepository,
     private val podcasts: PodcastsRepository,
+    private val sermons: SermonsRepository,
 ) : SpokenSource {
     override suspend fun book(id: String): ItemDetail? {
-        books.refreshDetail(id)
+        refreshBookOrSermon(books, sermons, id, force = false)
         return books.observeDetail(id).first()?.takeIf { it.hasDetail }?.item
     }
 
@@ -46,6 +50,7 @@ class RepositorySpokenSource @Inject constructor(
     override suspend fun lastListening(): Pair<String, String>? =
         when (val e = books.observeHome().first()?.continueListening?.firstOrNull()) {
             is ItemSummary -> "book" to e.id
+            is SermonSummary -> "book" to e.id // a sermon plays through the book machinery with its own id
             is EpisodeSummary -> "episode" to e.id
             else -> null
         }

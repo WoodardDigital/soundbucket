@@ -110,8 +110,10 @@ data class BookDetailActions(
 }
 
 @Composable
-fun BookDetailScreen(onBack: () -> Unit, vm: BookDetailViewModel = hiltViewModel()) {
+fun BookDetailScreen(onBack: () -> Unit, onSermon: () -> Unit = {}, vm: BookDetailViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val isSermon by vm.isSermon.collectAsStateWithLifecycle()
+    LaunchedEffect(isSermon) { if (isSermon) onSermon() }
     val stub = rememberScreenSnackbar()
     val player = LocalPlayerUi.current
     LaunchedEffect(vm) {

@@ -7,6 +7,7 @@ import com.woodarddigital.soundbucket.core.database.MIGRATION_1_2
 import com.woodarddigital.soundbucket.core.database.MIGRATION_2_3
 import com.woodarddigital.soundbucket.core.database.MIGRATION_3_4
 import com.woodarddigital.soundbucket.core.database.MIGRATION_4_5
+import com.woodarddigital.soundbucket.core.database.MIGRATION_5_6
 import com.woodarddigital.soundbucket.core.database.SoundBucketDatabase
 import com.woodarddigital.soundbucket.core.database.dao.AlbumDao
 import com.woodarddigital.soundbucket.core.database.dao.ArtistDao
@@ -22,6 +23,7 @@ import com.woodarddigital.soundbucket.core.database.dao.OutboxDao
 import com.woodarddigital.soundbucket.core.database.dao.PlaylistDao
 import com.woodarddigital.soundbucket.core.database.dao.PodcastDao
 import com.woodarddigital.soundbucket.core.database.dao.ProgressDao
+import com.woodarddigital.soundbucket.core.database.dao.SermonDao
 import com.woodarddigital.soundbucket.core.database.dao.SyncStateDao
 import com.woodarddigital.soundbucket.core.database.dao.TrackDao
 import dagger.Module
@@ -35,7 +37,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     /** Add each new `Migration` here (v1 is the first schema). No destructive fallback is configured on purpose. */
-    internal val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    internal val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
     @Provides
     @Singleton
@@ -60,4 +62,5 @@ object DatabaseModule {
     @Provides fun syncStateDao(db: SoundBucketDatabase): SyncStateDao = db.syncStateDao()
     @Provides fun outboxDao(db: SoundBucketDatabase): OutboxDao = db.outboxDao()
     @Provides fun downloadDao(db: SoundBucketDatabase): DownloadDao = db.downloadDao()
+    @Provides fun sermonDao(db: SoundBucketDatabase): SermonDao = db.sermonDao()
 }

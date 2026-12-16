@@ -33,6 +33,7 @@ import { progressRoutes } from "./routes/progress.js";
 import { publicRoutes } from "./routes/public.js";
 import { type LidarrHttpDeps, requestRoutes } from "./routes/requests.js";
 import { scanRoutes } from "./routes/scan.js";
+import { sermonRoutes } from "./routes/sermons.js";
 import { skipRoutes } from "./routes/skip.js";
 import { storageRoutes } from "./routes/storage.js";
 import { uploadRoutes } from "./routes/uploads.js";
@@ -239,6 +240,7 @@ export function buildServer(deps: ServerDeps) {
     if (deps.auth.uploads) libraryPurgeRoutes(app, h, deps.auth.uploads, deps.auth.drive);
     if (deps.media) {
       itemRoutes(app, h, deps.media);
+      sermonRoutes(app, h, deps.media);
       homeRoutes(app, h, deps.media, deps.media.db);
       playbackRoutes(app, h, deps.media);
       musicRoutes(app, h, deps.media);

@@ -43,7 +43,7 @@ class AccountGuardTest : SyncTestBase() {
         settings = ClientSettings(PreferenceDataStoreFactory.create { File(tmp.root, "s${n++}.preferences_pb") })
         runBlocking { settings.setServer(normalizeServerUrl(server)!!) }
         val me = RoomMeRepository(authApi, requestsApi, db.libraryDao(), db.syncStateDao(), cache())
-        val search = NetworkSearchRepository(itemsApi, podcastsApi, musicApi, me)
+        val search = NetworkSearchRepository(itemsApi, podcastsApi, musicApi, me, sermonsApi)
         val cleaner = LocalDataCleaner(db, engine(), search, setOf(wiper, CountingWiper(fail = true)), identity)
         return IdentityAccountGuard(authApi, settings, identity, cleaner)
     }
@@ -130,7 +130,7 @@ class AccountGuardTest : SyncTestBase() {
         wiper.runs = 0
         seed()
         val me = RoomMeRepository(authApi, requestsApi, db.libraryDao(), db.syncStateDao(), cache())
-        LocalDataCleaner(db, engine(), NetworkSearchRepository(itemsApi, podcastsApi, musicApi, me), setOf(wiper), identity).clearAll()
+        LocalDataCleaner(db, engine(), NetworkSearchRepository(itemsApi, podcastsApi, musicApi, me, sermonsApi), setOf(wiper), identity).clearAll()
         assertEquals(1, wiper.runs)
         assertNull(identity.value)
         assertNull(db.bookDao().getById("b1"))

@@ -16,6 +16,7 @@ import com.woodarddigital.soundbucket.core.database.dao.OutboxDao
 import com.woodarddigital.soundbucket.core.database.dao.PlaylistDao
 import com.woodarddigital.soundbucket.core.database.dao.PodcastDao
 import com.woodarddigital.soundbucket.core.database.dao.ProgressDao
+import com.woodarddigital.soundbucket.core.database.dao.SermonDao
 import com.woodarddigital.soundbucket.core.database.dao.SyncStateDao
 import com.woodarddigital.soundbucket.core.database.dao.TrackDao
 import com.woodarddigital.soundbucket.core.database.entity.AlbumEntity
@@ -43,6 +44,8 @@ import com.woodarddigital.soundbucket.core.database.entity.PlaylistEntity
 import com.woodarddigital.soundbucket.core.database.entity.PlaylistTrackEntity
 import com.woodarddigital.soundbucket.core.database.entity.PodcastEntity
 import com.woodarddigital.soundbucket.core.database.entity.ProgressEntity
+import com.woodarddigital.soundbucket.core.database.entity.SermonEntity
+import com.woodarddigital.soundbucket.core.database.entity.SermonListMemberEntity
 import com.woodarddigital.soundbucket.core.database.entity.SyncStateEntity
 import com.woodarddigital.soundbucket.core.database.entity.TrackEntity
 import com.woodarddigital.soundbucket.core.database.entity.TrackGenreEntity
@@ -81,8 +84,10 @@ import com.woodarddigital.soundbucket.core.database.entity.TrackGenreEntity
         DownloadTombstoneEntity::class,
         AutoRuleEntity::class,
         PlaylistAliasEntity::class,
+        SermonEntity::class,
+        SermonListMemberEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class SoundBucketDatabase : RoomDatabase() {
@@ -102,6 +107,7 @@ abstract class SoundBucketDatabase : RoomDatabase() {
     abstract fun syncStateDao(): SyncStateDao
     abstract fun outboxDao(): OutboxDao
     abstract fun downloadDao(): DownloadDao
+    abstract fun sermonDao(): SermonDao
 
     companion object {
         const val NAME = "soundbucket.db"

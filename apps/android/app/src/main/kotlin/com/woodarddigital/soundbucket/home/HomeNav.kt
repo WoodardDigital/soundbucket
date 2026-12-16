@@ -19,6 +19,7 @@ import com.woodarddigital.soundbucket.nav.PodcastDetail
 import com.woodarddigital.soundbucket.nav.Podcasts
 import com.woodarddigital.soundbucket.nav.Playlist
 import com.woodarddigital.soundbucket.nav.Search
+import com.woodarddigital.soundbucket.nav.SermonDetail
 
 /**
  * The route a pinned view opens. Books in progress and Finished books open the Books list on that filter; Latest
@@ -38,6 +39,7 @@ fun HomeView.route(): Any = when (this) {
 /** The route a tap on a card of a customized row opens. A library card opens its kind's tab. */
 fun HomeTarget.route(): Any = when (this) {
     is HomeTarget.Book -> BookDetail(id)
+    is HomeTarget.Sermon -> SermonDetail(id)
     is HomeTarget.Podcast -> PodcastDetail(id)
     is HomeTarget.Album -> Album(id)
     is HomeTarget.Artist -> Artist(id)
@@ -59,6 +61,7 @@ fun NavGraphBuilder.homeDestination(nav: NavHostController) {
             onSearch = { nav.navigate(Search()) },
             onAccount = { nav.navigate(Account) },
             onBook = { nav.navigate(BookDetail(it)) },
+            onSermon = { nav.navigate(SermonDetail(it)) },
             onPodcast = { nav.navigate(PodcastDetail(it)) },
             onAlbum = { nav.navigate(Album(it)) },
             onPlaylist = { nav.navigate(Playlist(it)) },

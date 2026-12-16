@@ -1,5 +1,10 @@
 <script lang="ts">
-import type { ItemSummary, MusicSearchResponse, PodcastSearchResponse } from "@soundbucket/api";
+import type {
+  ItemSummary,
+  MusicSearchResponse,
+  PodcastSearchResponse,
+  SermonSummary,
+} from "@soundbucket/api";
 import { untrack } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
@@ -18,9 +23,11 @@ import { playEpisode } from "$lib/podcasts/actions";
 import { relativeDay } from "$lib/podcasts/format";
 import { progressStore } from "$lib/progress.svelte";
 import { requestsStore } from "$lib/requests/store.svelte";
-import { bookSearches, musicSearches, podcastSearches } from "$lib/search-cache";
+import { bookSearches, musicSearches, podcastSearches, sermonSearches } from "$lib/search-cache";
+import { applySermonProgress } from "$lib/sermons";
 import BookRow from "$lib/ui/BookRow.svelte";
 import Icon from "$lib/ui/Icon.svelte";
+import SermonRow from "$lib/ui/SermonRow.svelte";
 
 // The query starts from ?q= (the Classic top bar's search field links here) and follows it.
 const urlQuery = $derived(page.url.searchParams.get("q") ?? "");
@@ -91,7 +98,7 @@ $effect(() => {
   loading = true;
   error = null;
   api
-    .items({ q: term, limit: 50, offset: 0, layout: "all" }, mine.signal)
+    .items({ q: term, limit: 50, offset: 0, layout: "books" }, mine.signal)
     .then((r) => {
       if (mine.signal.aborted) return;
       progressStore.applySummaries(r.items);
@@ -170,6 +177,29 @@ $effect(() => {
   return () => mine.abort();
 });
 
+// Sermons are their own group (title, preacher and series match); they never join the books.
+const hasSermons = $derived(session.hasSermons);
+let sermons = $state<SermonSummary[]>([]);
+
+$effect(() => {
+  const term = q;
+  sermons = untrack(() => sermonSearches.get(scope, term)) ?? [];
+  if (!term || !hasSermons || session.offline) return;
+  const mine = new AbortController();
+  api
+    .sermons({ q: term, limit: 20 }, mine.signal)
+    .then((r) => {
+      if (mine.signal.aborted) return;
+      applySermonProgress(r.items);
+      sermons = r.items;
+      sermonSearches.set(scope, term, r.items);
+    })
+    .catch(() => {
+      // the other groups still show
+    });
+  return () => mine.abort();
+});
+
 const podCount = $derived(pods ? pods.podcasts.length + pods.episodes.length : 0);
 
 // Multi-select for the music albums and songs. Only one of the two is active at a time, and a
@@ -236,17 +266,27 @@ function back(): void {
     <p class="hint">Search your books by title, author or series.</p>
   {:else if loading && results.length === 0}
     <p class="hint" aria-busy="true">Searching…</p>
-  {:else if results.length === 0 && musicCount === 0 && podCount === 0}
+  {:else if results.length === 0 && musicCount === 0 && podCount === 0 && sermons.length === 0}
     <p class="hint">No books match "{q}".</p>
   {:else}
     {#if results.length > 0}
-      {#if musicCount > 0 || podCount > 0}<h2 class="section-title sec">Books</h2>{/if}
+      {#if musicCount > 0 || podCount > 0 || sermons.length > 0}<h2 class="section-title sec">Books</h2>{/if}
       <p class="count" aria-live="polite">{total} {total === 1 ? "result" : "results"}</p>
       <ul class="list">
         {#each results as b (b.id)}
           <li><BookRow item={b} /></li>
         {/each}
       </ul>
+    {/if}
+    {#if sermons.length > 0}
+      <section aria-label="Sermon results">
+        <h2 class="section-title sec">Sermons</h2>
+        <ul class="list">
+          {#each sermons as s (s.id)}
+            <li><SermonRow item={s} /></li>
+          {/each}
+        </ul>
+      </section>
     {/if}
     {#if pods && podCount > 0}
       <section aria-label="Podcast results">

@@ -48,6 +48,8 @@ abstract class BookDao {
         SELECT b.*, $PROGRESS_COLUMNS FROM books b
         LEFT JOIN progress p ON p.targetType = 'book' AND p.targetId = b.id
         WHERE (:libraryId IS NULL OR b.libraryId = :libraryId)
+          AND b.libraryId NOT IN (SELECT id FROM libraries WHERE bookLayout = 'sermons')
+          AND b.id NOT IN (SELECT id FROM sermons)
           AND (:pattern IS NULL OR b.title LIKE :pattern ESCAPE '\' OR b.authorsText LIKE :pattern ESCAPE '\')
           AND (:status = 'all'
             OR (:status = 'inprogress' AND COALESCE(p.positionMs, 0) > 0 AND COALESCE(p.isFinished, 0) = 0)
@@ -92,8 +94,9 @@ abstract class BookDao {
         observeListRaw(libraryId, likePattern(query), sort.key, status.key, descending, limit)
 
     @Query(
-        "SELECT * FROM books WHERE title LIKE :pattern ESCAPE '\\' OR authorsText LIKE :pattern ESCAPE '\\' " +
-            "ORDER BY title COLLATE NOCASE LIMIT :limit",
+        "SELECT * FROM books WHERE (title LIKE :pattern ESCAPE '\\' OR authorsText LIKE :pattern ESCAPE '\\') " +
+            "AND libraryId NOT IN (SELECT id FROM libraries WHERE bookLayout = 'sermons') " +
+            "AND id NOT IN (SELECT id FROM sermons) ORDER BY title COLLATE NOCASE LIMIT :limit",
     )
     protected abstract suspend fun searchRaw(pattern: String, limit: Int): List<BookEntity>
 

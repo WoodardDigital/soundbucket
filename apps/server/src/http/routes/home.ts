@@ -12,6 +12,7 @@ import {
   type Pin,
   ROW_DEFAULT_LIMIT,
   ROW_DEFAULT_TITLE,
+  type SermonHomeCard,
   VIEW_TITLE,
 } from "@soundbucket/api";
 import type { FastifyRequest } from "fastify";
@@ -41,8 +42,21 @@ const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(", ");
 const nonEmpty = (s: string | null | undefined) => (s ? s : undefined);
 
 /** Existing cards plus the unified fields (`type`, `subtitle`, `coverId`, `progress.position/duration`). */
-function itemCard(item: ItemSummary | EpisodeSummary | AlbumSummary): HomeCard {
+function itemCard(item: ItemSummary | EpisodeSummary | AlbumSummary | SermonHomeCard): HomeCard {
   const base = item as unknown as Anyish;
+  if (item.kind === "sermon") {
+    const p = item.progress;
+    return {
+      ...base,
+      type: "sermon",
+      id: item.id,
+      title: item.title,
+      ...(item.preacher ? { subtitle: item.preacher.name } : {}),
+      coverHash: item.coverHash ?? null,
+      coverId: item.coverHash ? item.id : null,
+      progress: p ? { ...p, position: p.positionMs, duration: p.durationMs } : null,
+    } as HomeCard;
+  }
   const subtitle =
     item.kind === "book"
       ? (nonEmpty(names(item.authors)) ?? nonEmpty(item.subtitle))
@@ -103,11 +117,21 @@ function buildHome(
     continueListening: Math.max(12, need("continue", "continue_podcasts")),
     newEpisodes: Math.max(12, need("new_episodes")),
   });
-  const continueAll = pod
-    ? [...base.continueListening, ...pod.continueListening].sort(
-        (a, b) => (b.progress?.updatedAt ?? 0) - (a.progress?.updatedAt ?? 0),
-      )
-    : base.continueListening;
+  // Sermons in progress sit in Continue Listening under their own kind; Books rows never show them.
+  const sermons: SermonHomeCard[] = m.sermons
+    .list(user.id, {
+      libraryIds: m.sermons.sermonLibraries(ids),
+      status: "inprogress",
+      sort: "recent",
+      limit: Math.max(12, need("continue")),
+      offset: 0,
+    })
+    .items.map((s) => ({ ...s, kind: "sermon" as const }));
+  const continueAll: (ItemSummary | EpisodeSummary | SermonHomeCard)[] = [
+    ...base.continueListening,
+    ...(pod?.continueListening ?? []),
+    ...sermons,
+  ].sort((a, b) => (b.progress?.updatedAt ?? 0) - (a.progress?.updatedAt ?? 0));
 
   const rows: HomeResolvedRow[] = visible.map((row) => {
     const n = lim(row);

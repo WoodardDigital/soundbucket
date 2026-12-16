@@ -109,7 +109,7 @@ class FakeBooksRepository : BooksRepository {
     }
 
     override fun observeDetail(id: String): Flow<BookDetail?> = detail.map { d -> d?.takeIf { it.item.id == id } }
-    override suspend fun refreshDetail(id: String, force: Boolean): RefreshResult {
+    override suspend fun refreshDetail(id: String, force: Boolean, sermonFallback: Boolean): RefreshResult {
         detailRefreshes += id to force
         return detailResult
     }

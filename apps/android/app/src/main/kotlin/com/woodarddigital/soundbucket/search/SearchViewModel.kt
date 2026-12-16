@@ -11,6 +11,7 @@ import com.woodarddigital.soundbucket.core.model.AlbumSummary
 import com.woodarddigital.soundbucket.core.model.ArtistSummary
 import com.woodarddigital.soundbucket.core.model.EpisodeSummary
 import com.woodarddigital.soundbucket.core.model.ItemSummary
+import com.woodarddigital.soundbucket.core.model.SermonSummary
 import com.woodarddigital.soundbucket.core.model.PlaylistSummary
 import com.woodarddigital.soundbucket.core.model.PodcastSummary
 import com.woodarddigital.soundbucket.core.model.TrackSummary
@@ -52,12 +53,14 @@ sealed interface SearchBody {
         val artists: List<ArtistSummary> = emptyList(),
         val songs: List<TrackSummary> = emptyList(),
         val playlists: List<PlaylistSummary> = emptyList(),
+        /** Their own group (never inside [books]); a tap opens Sermon detail. */
+        val sermons: List<SermonSummary> = emptyList(),
     ) : SearchBody {
         val podcastCount: Int get() = shows.size + episodes.size
         val musicCount: Int get() = albums.size + artists.size + songs.size + playlists.size
 
         /** The Books header only shows when another section does too. */
-        val showBooksHeader: Boolean get() = books.isNotEmpty() && (podcastCount > 0 || musicCount > 0)
+        val showBooksHeader: Boolean get() = books.isNotEmpty() && (podcastCount > 0 || musicCount > 0 || sermons.isNotEmpty())
     }
 }
 
@@ -108,8 +111,9 @@ fun searchBody(
         artists = music?.artists.orEmpty(),
         songs = music?.tracks.orEmpty(),
         playlists = music?.playlists.orEmpty(),
+        sermons = (results.sermons as? SearchSection.Found)?.value?.items.orEmpty(),
     )
-    if (body.books.isEmpty() && body.podcastCount == 0 && body.musicCount == 0) {
+    if (body.books.isEmpty() && body.podcastCount == 0 && body.musicCount == 0 && body.sermons.isEmpty()) {
         return if (searching) SearchBody.Searching else SearchBody.None(term)
     }
     return body

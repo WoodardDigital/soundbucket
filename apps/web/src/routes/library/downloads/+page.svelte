@@ -16,6 +16,7 @@ import type { DownloadRecord, EpisodeDownloadRecord, MusicDownloadRecord } from 
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { removeDownloadByHand } from "$lib/podcasts/actions";
 import { snapshotIsStale } from "$lib/podcasts/format";
+import { isSermonLibrary } from "$lib/sermons";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import ProgressBar from "$lib/ui/ProgressBar.svelte";
@@ -148,7 +149,15 @@ const barAria = $derived(
     : `${formatBytes(used)} used by downloads`,
 );
 const active = $derived(downloads.active);
-const done = $derived(downloads.completed);
+const sumBytes = (rows: { bytesTotal: number }[]) => rows.reduce((n, r) => n + r.bytesTotal, 0);
+const done = $derived(
+  downloads.completed.filter(
+    (r) => !isSermonLibrary((r.detail as { libraryId: string }).libraryId),
+  ),
+);
+const sermonsDone = $derived(
+  downloads.completed.filter((r) => isSermonLibrary((r.detail as { libraryId: string }).libraryId)),
+);
 const empty = $derived(
   active.length === 0 &&
     done.length === 0 &&
@@ -303,12 +312,9 @@ async function removeEverything() {
   </ul>
 {/if}
 
-{#if done.length > 0}
-  <h2 class="section-title sec head">
-    <span>Audiobooks</span><span class="tot">{formatBytes(downloads.totalBytes)}</span>
-  </h2>
-  <ul class="items" aria-label="Audiobooks">
-    {#each done as r (r.itemId)}
+{#snippet doneList(rows: typeof done, label: string)}
+  <ul class="items" aria-label={label}>
+    {#each rows as r (r.itemId)}
       <li class="item">
         <div class="cov"><Cover id={r.itemId} title={r.detail.title} coverHash={r.detail.coverHash} /></div>
         <div class="body">
@@ -322,6 +328,20 @@ async function removeEverything() {
       </li>
     {/each}
   </ul>
+{/snippet}
+
+{#if done.length > 0}
+  <h2 class="section-title sec head">
+    <span>Audiobooks</span><span class="tot">{formatBytes(sumBytes(done))}</span>
+  </h2>
+  {@render doneList(done, "Audiobooks")}
+{/if}
+
+{#if sermonsDone.length > 0}
+  <h2 class="section-title sec head">
+    <span>Sermons</span><span class="tot">{formatBytes(sumBytes(sermonsDone))}</span>
+  </h2>
+  {@render doneList(sermonsDone, "Sermons")}
 {/if}
 
 {#if musicActive.length > 0}

@@ -10,7 +10,7 @@ import org.junit.Test
 class SearchRepositoryTest : SyncTestBase() {
     private val gate by lazy { cache() }
     private val meRepo by lazy { RoomMeRepository(authApi, requestsApi, db.libraryDao(), db.syncStateDao(), gate) }
-    private fun search() = NetworkSearchRepository(itemsApi, podcastsApi, musicApi, meRepo)
+    private fun search() = NetworkSearchRepository(itemsApi, podcastsApi, musicApi, meRepo, sermonsApi)
 
     private fun lib(id: String, kind: String) = """{"id":"$id","name":"L","kind":"$kind","role":"listener","canDownload":false}"""
 

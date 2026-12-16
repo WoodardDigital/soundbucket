@@ -7,6 +7,7 @@ import type {
   EpisodeDetail,
   EpisodeSegment,
   EpisodeStreamResponse,
+  EpisodeSummary,
   ItemDetail,
   ItemSummary,
   ProgressRow,
@@ -21,6 +22,7 @@ import { getBookSpeed, setBookSpeed } from "../offline/idb";
 import { episodeFile, getFile } from "../offline/opfs";
 import { getQueuedProgress } from "../offline/progress-queue";
 import { progressStore } from "../progress.svelte";
+import { applySermonProgress, sermonAsItem } from "../sermons";
 import { syncRuntime } from "../sync-runtime.svelte";
 import { toast } from "../ui/toast.svelte";
 import { notReadyMessage, notReadyState, youtubeNotReady } from "../youtube/api";
@@ -403,7 +405,14 @@ class Player {
       detail = await api.item(itemId);
     } catch (err) {
       if (!(err instanceof ApiError) || err.isNetwork) detail = downloads.recordOf(itemId)?.detail;
-      else throw err;
+      else if (err.status === 404) {
+        // Sermons are not books: their detail has its own route (playback is the same).
+        try {
+          detail = sermonAsItem(await api.sermon(itemId));
+        } catch {
+          throw err;
+        }
+      } else throw err;
     }
     if (!detail) throw new ApiError({ kind: "network", message: "Can't reach the server" });
     await this.load(detail, opts);
@@ -763,9 +772,12 @@ class Player {
     try {
       const home = await api.home();
       progressStore.applySummaries([
-        ...home.continueListening,
+        ...home.continueListening.filter(
+          (i): i is ItemSummary | EpisodeSummary => i.kind !== "sermon",
+        ),
         ...home.recentlyAdded.filter((i): i is ItemSummary => i.kind === "book"),
       ]);
+      applySermonProgress(home.continueListening.flatMap((i) => (i.kind === "sermon" ? [i] : [])));
       progressStore.applySummaries(home.newEpisodes);
       const first = home.continueListening[0];
       if (first?.kind === "episode") await this.loadEpisodeById(first.id, { autoplay: false });

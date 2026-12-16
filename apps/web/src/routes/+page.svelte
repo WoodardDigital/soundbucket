@@ -6,6 +6,7 @@ import type {
   HomeCard,
   ItemSummary,
   RowKind,
+  SermonHomeCard,
   ShortcutTile,
 } from "@soundbucket/api";
 import { ApiError, api } from "$lib/api/client";
@@ -29,6 +30,7 @@ import EpisodeSelectionBar from "$lib/podcasts/EpisodeSelectionBar.svelte";
 import EpisodeSheet from "$lib/podcasts/EpisodeSheet.svelte";
 import { episodeProgressPct } from "$lib/podcasts/format";
 import { progressStore } from "$lib/progress.svelte";
+import { applySermonProgress, isSermonLibrary, sermonPct } from "$lib/sermons";
 import { theme } from "$lib/theme.svelte";
 import Chip from "$lib/ui/Chip.svelte";
 import Cover from "$lib/ui/Cover.svelte";
@@ -45,7 +47,7 @@ interface ViewRow {
   items: unknown[];
 }
 type Recent = ItemSummary | AlbumSummary;
-type Continue = ItemSummary | EpisodeSummary;
+type Continue = ItemSummary | EpisodeSummary | SermonHomeCard;
 
 // The account's default chip; a chip that is not offered (no such library) falls back to All.
 function initialFilter(): Filter {
@@ -79,8 +81,14 @@ async function load(): Promise<void> {
       | ItemSummary
       | EpisodeSummary
     )[];
+    applySermonProgress(
+      [...r.continueListening, ...(r.rows ?? []).flatMap((x) => x.items)].filter(
+        (x): x is SermonHomeCard =>
+          (x as { kind?: string }).kind === "sermon" || (x as { type?: string }).type === "sermon",
+      ) as SermonHomeCard[],
+    );
     progressStore.applySummaries([
-      ...r.continueListening,
+      ...r.continueListening.filter((x): x is ItemSummary | EpisodeSummary => x.kind !== "sermon"),
       ...books,
       ...(r.newEpisodes ?? []),
       ...rowItems.filter((c) => c.progress),
@@ -104,7 +112,10 @@ $effect(() => {
 });
 
 const offlineBooks = $derived(
-  downloads.completed.map((r) => r.detail as ItemSummary).sort((a, b) => b.addedAt - a.addedAt),
+  downloads.completed
+    .map((r) => r.detail as ItemSummary)
+    .filter((b) => !isSermonLibrary(b.libraryId))
+    .sort((a, b) => b.addedAt - a.addedAt),
 );
 const offlineContinue = $derived(
   offlineBooks.filter((b) => {
@@ -165,11 +176,14 @@ function offlineItems(kind: RowKind): unknown[] {
 /** One row's items for the active chip (and the offline lists when offline). */
 function visibleItems(r: ViewRow): unknown[] {
   const items = session.offline ? offlineItems(r.kind) : r.items;
-  const books = (x: { kind?: string }) => x.kind === "book";
+  // Sermons ride with the Books chip: there is no chip of their own.
+  const books = (x: { kind?: string }) => x.kind === "book" || x.kind === "sermon";
   switch (r.kind) {
     case "shortcuts":
       if (session.offline || filter === "books" || filter === "podcasts") return [];
-      return (items as ShortcutTile[]).filter((x) => filter === "all" || x.kind !== "book");
+      return (items as ShortcutTile[]).filter(
+        (x) => filter === "all" || (x.kind !== "book" && x.kind !== "sermon"),
+      );
     case "continue":
     case "continue_books":
     case "continue_podcasts":
@@ -361,6 +375,7 @@ async function playEp(e: EpisodeSummary): Promise<void> {
 
 function tileHref(s: ShortcutTile): string {
   if (s.kind === "book") return `/books/${s.id}`;
+  if (s.kind === "sermon") return `/sermons/${s.id}`;
   return s.kind === "album" ? `/music/albums/${s.id}` : `/music/playlists/${s.id}`;
 }
 const recentHref = (x: Recent) => (x.kind === "book" ? `/books/${x.id}` : `/music/albums/${x.id}`);
@@ -380,7 +395,18 @@ function lines(b: ItemSummary): { line1: string; line2: string; pct: number } {
   };
 }
 
-async function play(b: ItemSummary): Promise<void> {
+function sermonLine(s: SermonHomeCard): { l1: string; l2: string; pct: number } {
+  const p = progressStore.get(s.id);
+  const pos = p?.positionMs ?? s.progress?.positionMs ?? 0;
+  const dur = p?.durationMs || s.progress?.durationMs || s.durationMs || 0;
+  return {
+    l1: s.preacher?.name ?? "Sermon",
+    l2: formatLeft(dur - pos),
+    pct: sermonPct(s),
+  };
+}
+
+async function play(b: ItemSummary | SermonHomeCard): Promise<void> {
   try {
     await player.loadById(b.id, { autoplay: true });
     player.openFull();
@@ -526,6 +552,23 @@ async function play(b: ItemSummary): Promise<void> {
                     <Icon name="more" size={18} />
                   </button>
                   {/if}
+                </li>
+              {:else if b.kind === "sermon"}
+                {@const l = sermonLine(b)}
+                <li class="citem">
+                  <a href={`/sermons/${b.id}`} class="clink" aria-label={`${b.title}, ${l.l1}, ${l.l2}`}>
+                    <span class="art">
+                      <Cover id={b.id} title={b.title} coverHash={b.coverHash ?? null} />
+                      <span class="bar"><ProgressBar pct={l.pct} /></span>
+                    </span>
+                    <span class="l1">{b.title}</span>
+                    <span class="l2">
+                      {#if downloads.isDownloaded(b.id)}<DownloadBadge />{/if}{l.l1} · {l.l2}
+                    </span>
+                  </a>
+                  <button class="play" aria-label={`Play ${b.title}`} onclick={() => play(b)}>
+                    <Icon name="play" size={20} />
+                  </button>
                 </li>
               {:else}
                 {@const l = lines(b)}

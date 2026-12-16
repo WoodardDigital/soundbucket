@@ -517,6 +517,8 @@ export const books = sqliteTable("books", {
   subtitle: text("subtitle"),
   description: text("description"),
   publishYear: integer("publish_year"),
+  /** Sermons only: `YYYY`, `YYYY-MM` or `YYYY-MM-DD` as read from the file name or tags. */
+  preachedOn: text("preached_on"),
   asin: text("asin"),
   isbn: text("isbn"),
   language: text("language"),

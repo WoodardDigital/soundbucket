@@ -172,7 +172,7 @@ class MeRepositoryTest : SyncTestBase() {
         )
         writer().enqueueProgress("b1", positionMs = 1, durationMs = 10, isFinished = false)
         db.syncStateDao().setLong("progressSince", 5)
-        val search = NetworkSearchRepository(itemsApi, podcastsApi, musicApi, me)
+        val search = NetworkSearchRepository(itemsApi, podcastsApi, musicApi, me, sermonsApi)
         routes["/api/items"] = { json("""{"items":[],"total":0}""") }
         search.search("dune")
         assertTrue(search.cached("dune") != null)

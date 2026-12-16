@@ -8,6 +8,7 @@ import { MeDrive } from "./drive.js";
 import { HomeResolvedRow } from "./home.js";
 import { AlbumSummary, PlayPut, ShortcutTile, SyncPlayResult } from "./music.js";
 import { EpisodeSummary } from "./podcasts.js";
+import { SermonSummary } from "./sermons.js";
 import { QuotaView, UploadsAvailability } from "./uploads.js";
 
 export * from "./client-errors.js";
@@ -18,6 +19,7 @@ export * from "./music.js";
 export * from "./oauth.js";
 export * from "./podcasts.js";
 export * from "./requests.js";
+export * from "./sermons.js";
 export * from "./skip.js";
 export * from "./storage.js";
 export * from "./uploads.js";
@@ -212,6 +214,8 @@ export const ItemSummary = z.object({
   addedAt: z.number(),
   /** Absent on older servers. Used to order sermons (newest first). */
   publishYear: z.number().nullable().optional(),
+  /** Only on a sermon's offline copy (never sent by the server): `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. */
+  preachedOn: z.string().nullable().optional(),
   progress: ItemProgress.nullable(),
 });
 export type ItemSummary = z.infer<typeof ItemSummary>;
@@ -251,9 +255,13 @@ export type ItemDetail = z.infer<typeof ItemDetail>;
 export const ItemsResponse = z.object({ items: z.array(ItemSummary), total: z.number() });
 export type ItemsResponse = z.infer<typeof ItemsResponse>;
 
+/** A sermon in Continue Listening: the sermon summary under `kind: "sermon"`. */
+export const SermonHomeCard = SermonSummary.extend({ kind: z.literal("sermon") });
+export type SermonHomeCard = z.infer<typeof SermonHomeCard>;
+
 export const HomeResponse = z.object({
   /** Books and episodes, newest progress first (never albums). */
-  continueListening: z.array(z.union([ItemSummary, EpisodeSummary])),
+  continueListening: z.array(z.union([ItemSummary, EpisodeSummary, SermonHomeCard])),
   recentlyAdded: z.array(z.union([ItemSummary, AlbumSummary])),
   shortcuts: z.array(ShortcutTile).default([]),
   /** Phase 4: unfinished, unstarted episodes of followed shows inside the 30-day window. */

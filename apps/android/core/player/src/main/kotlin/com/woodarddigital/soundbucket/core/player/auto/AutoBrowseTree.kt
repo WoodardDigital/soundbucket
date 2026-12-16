@@ -9,6 +9,7 @@ import androidx.media3.session.MediaConstants
 import com.woodarddigital.soundbucket.core.model.AlbumSummary
 import com.woodarddigital.soundbucket.core.model.EpisodeSummary
 import com.woodarddigital.soundbucket.core.model.ItemSummary
+import com.woodarddigital.soundbucket.core.model.SermonSummary
 import com.woodarddigital.soundbucket.core.model.PlaylistSummary
 import com.woodarddigital.soundbucket.core.model.PodcastSummary
 import com.woodarddigital.soundbucket.core.model.RadioSeed
@@ -176,6 +177,8 @@ class AutoBrowseTree @Inject constructor(
         if (q.isEmpty()) {
             return when (val first = source.continueListening().firstOrNull()) {
                 is ItemSummary -> AutoPlay.Book(first.id)
+                // A sermon plays through the book machinery with its own id.
+                is SermonSummary -> AutoPlay.Book(first.id)
                 is EpisodeSummary -> AutoPlay.Episode(first.id)
                 else -> null
             }
@@ -212,6 +215,7 @@ class AutoBrowseTree @Inject constructor(
 
     private fun entryItem(e: com.woodarddigital.soundbucket.core.model.ContinueListeningEntry): MediaItem? = when (e) {
         is ItemSummary -> bookItem(e)
+        is SermonSummary -> sermonItem(e)
         is EpisodeSummary -> episodeItem(e)
         else -> null
     }
@@ -264,6 +268,15 @@ class AutoBrowseTree @Inject constructor(
         return playable(
             AutoIds.book(b.id), b.title, authors.ifEmpty { null }, covers.thumb(b.id, b.coverHash), authors.ifEmpty { null },
             MediaMetadata.MEDIA_TYPE_AUDIO_BOOK, completion(b.progress?.positionMs, b.progress?.durationMs ?: b.durationMs, b.progress?.isFinished),
+        )
+    }
+
+    /** A sermon in Continue listening: a playable book item (its id plays through the book machinery), the preacher as the artist. */
+    private fun sermonItem(s: SermonSummary): MediaItem {
+        val preacher = s.preacher?.name
+        return playable(
+            AutoIds.book(s.id), s.title, preacher, covers.thumb(s.id, s.coverKey), preacher,
+            MediaMetadata.MEDIA_TYPE_AUDIO_BOOK, completion(s.progress?.positionMs, s.progress?.durationMs ?: s.durationMs ?: 0, s.progress?.played),
         )
     }
 

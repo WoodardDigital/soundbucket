@@ -47,6 +47,9 @@ fun buildApi(client: OkHttpClient, json: Json = SoundBucketJson): SoundBucketApi
 fun buildItemsApi(client: OkHttpClient, json: Json = SoundBucketJson): ItemsApi =
     retrofit(client, json).create(ItemsApi::class.java)
 
+fun buildSermonsApi(client: OkHttpClient, json: Json = SoundBucketJson): SermonsApi =
+    retrofit(client, json).create(SermonsApi::class.java)
+
 fun buildProgressApi(client: OkHttpClient, json: Json = SoundBucketJson): ProgressApi =
     retrofit(client, json).create(ProgressApi::class.java)
 

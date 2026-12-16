@@ -932,6 +932,7 @@ export class LibraryScanner {
           subtitle: meta.subtitle,
           description: meta.description,
           publishYear: meta.publishYear,
+          preachedOn: meta.preachedOn,
           asin: meta.asin,
           isbn: meta.isbn,
           language: meta.language,

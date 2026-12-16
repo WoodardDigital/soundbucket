@@ -43,6 +43,7 @@ import { probeUrl } from "./scan/probe.js";
 import { LibraryScanner } from "./scan/scanner.js";
 import { ScanService } from "./scan/service.js";
 import { MusicScanner } from "./scan/strategy-music.js";
+import { createSermonsService } from "./sermons/service.js";
 import { s3LibraryPrefixes } from "./storage/write-scope.js";
 import { createUploads, type UploadsService } from "./uploads/index.js";
 import { prefixReserved, stagingOverlaps } from "./uploads/sessions.js";
@@ -292,6 +293,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
     // Phase 2: scanning, browse, progress. Media access is read-only by construction (GetObject,
     // ListObjectsV2 and local presigning only).
     const items = createItemsService({ db: opened.db });
+    const sermons = createSermonsService({ db: opened.db });
     // Per-user bandwidth for the Admin tab: flushed every 30 s and once more on shutdown, which
     // runs before the database closes (cleanups unwind in reverse).
     const usage = new UsageService({
@@ -628,6 +630,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       media: {
         db: opened.db,
         items,
+        sermons,
         progress,
         music,
         playlists,

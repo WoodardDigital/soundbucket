@@ -1,6 +1,8 @@
 package com.woodarddigital.soundbucket.core.download
 
 import com.woodarddigital.soundbucket.core.data.BooksRepository
+import com.woodarddigital.soundbucket.core.data.SermonsRepository
+import com.woodarddigital.soundbucket.core.data.refreshBookOrSermon
 import com.woodarddigital.soundbucket.core.data.LikedQuery
 import com.woodarddigital.soundbucket.core.data.MusicRepository
 import com.woodarddigital.soundbucket.core.data.PodcastsRepository
@@ -153,10 +155,12 @@ interface SourceRefresher {
 @Singleton
 class RepositorySourceRefresher @Inject constructor(
     private val books: BooksRepository,
+    private val sermons: SermonsRepository,
     private val music: MusicRepository,
     private val podcasts: PodcastsRepository,
 ) : SourceRefresher {
-    override suspend fun book(id: String) = books.refreshDetail(id, force = true)
+    /** A sermon downloads through the book machinery; its detail comes from the sermon route (see [refreshBookOrSermon]). */
+    override suspend fun book(id: String) = refreshBookOrSermon(books, sermons, id, force = true)
     override suspend fun album(id: String) = music.refreshAlbum(id, force = true)
     override suspend fun playlist(id: String) = music.refreshPlaylist(id, force = true)
     override suspend fun episode(id: String) = podcasts.refreshEpisode(id, force = true)

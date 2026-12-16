@@ -126,6 +126,7 @@ fun HomeScreen(
     onSearch: () -> Unit,
     onAccount: () -> Unit,
     onBook: (String) -> Unit,
+    onSermon: (String) -> Unit,
     onPodcast: (String) -> Unit,
     onAlbum: (String) -> Unit,
     onPlaylist: (String) -> Unit,
@@ -155,11 +156,13 @@ fun HomeScreen(
             if (it.isEpisode) player.playEpisode(it.key.removePrefix("episode:")) else player.playBook(it.targetId)
         },
         onPlayEpisode = { player.playEpisode(it.key) },
-        onContinue = { if (it.isEpisode) onPodcast(it.targetId) else onBook(it.targetId) },
+        onContinue = { if (it.isEpisode) onPodcast(it.targetId) else if (it.isSermon) onSermon(it.targetId) else onBook(it.targetId) },
         onRecent = { if (it.isBook) onBook(it.id) else onAlbum(it.id) },
         onTile = {
             when (it.kind) {
                 "book" -> onBook(it.id)
+                // Unknown kinds (a newer server) simply do nothing.
+                "sermon" -> onSermon(it.id)
                 "album" -> onAlbum(it.id)
                 "playlist" -> onPlaylist(it.id)
                 "liked" -> onLiked()

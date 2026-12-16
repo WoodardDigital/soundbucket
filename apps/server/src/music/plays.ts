@@ -150,10 +150,23 @@ export function createPlaysService(deps: {
             at: at.get(p.id) ?? 0,
           });
       }
-      for (const b of db.all<{ id: string; title: string; hash: string | null; at: number }>(
-        sql`SELECT items.id, items.title, a.hash AS hash, p.client_updated_at AS at FROM progress p JOIN items ON items.id = p.target_id LEFT JOIN art a ON a.id = items.cover_art_id WHERE p.user_id = ${userId} AND p.target_type = 'book' AND items.library_id IN (${list(allLibraryIds)}) AND ${VISIBLE} ORDER BY p.client_updated_at DESC LIMIT ${limit}`,
+      // Sermons are their own section: they get a `sermon` tile, never a book tile.
+      for (const b of db.all<{
+        id: string;
+        title: string;
+        hash: string | null;
+        at: number;
+        sermon: number;
+      }>(
+        sql`SELECT items.id, items.title, a.hash AS hash, p.client_updated_at AS at, (items.library_id IN (SELECT id FROM libraries WHERE book_layout = 'sermons')) AS sermon FROM progress p JOIN items ON items.id = p.target_id LEFT JOIN art a ON a.id = items.cover_art_id WHERE p.user_id = ${userId} AND p.target_type = 'book' AND items.library_id IN (${list(allLibraryIds)}) AND ${VISIBLE} ORDER BY p.client_updated_at DESC LIMIT ${limit}`,
       ))
-        tiles.push({ kind: "book", id: b.id, title: b.title, coverHash: b.hash, at: b.at });
+        tiles.push({
+          kind: b.sermon === 1 ? "sermon" : "book",
+          id: b.id,
+          title: b.title,
+          coverHash: b.hash,
+          at: b.at,
+        });
       return tiles
         .sort((x, y) => y.at - x.at)
         .slice(0, limit)

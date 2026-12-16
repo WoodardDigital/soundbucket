@@ -186,6 +186,8 @@ export function cardHref(c: HomeCard): string {
   switch (c.type) {
     case "book":
       return `/books/${id}`;
+    case "sermon":
+      return `/sermons/${id}`;
     case "podcast":
       return `/podcasts/${id}`;
     case "episode":
@@ -215,6 +217,7 @@ export type Domain = "books" | "music" | "podcasts" | "other";
 export function cardDomain(c: HomeCard): Domain {
   switch (c.type) {
     case "book":
+    case "sermon":
       return "books";
     case "podcast":
     case "episode":
@@ -253,6 +256,6 @@ export const FIXED_PINS: { pin: Pin; label: string }[] = [
 export function cardPin(c: HomeCard): Pin | null {
   if (c.type === "liked") return { type: "liked" };
   if (c.type === "view") return c.view ? { type: "view", view: c.view } : null;
-  if (c.type === "episode" || !c.id) return null;
+  if (c.type === "episode" || c.type === "sermon" || !c.id) return null;
   return { type: c.type, id: c.id };
 }

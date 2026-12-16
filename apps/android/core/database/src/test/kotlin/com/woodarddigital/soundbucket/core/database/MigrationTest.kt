@@ -164,6 +164,61 @@ class MigrationTest {
     }
 
     @Test
+    fun migratesFiveToSixAddsTheSermonTablesAndDropsCachedSermonBooks() {
+        helper.createDatabase(name, 5).use { sql ->
+            val lib = "INSERT INTO libraries (id, name, kind, role, canDownload, canUpload, owned, storageType, isPrivate, position, bookLayout) VALUES "
+            sql.execSQL(lib + "('l-sermons', 'Messages', 'book', 'member', 1, 0, 0, 's3', 0, 0, 'sermons')")
+            sql.execSQL(lib + "('l-books', 'Books', 'book', 'member', 1, 0, 0, 's3', 0, 1, 'folders')")
+            sql.execSQL(lib + "('l-old', 'Old', 'book', 'member', 1, 0, 0, 's3', 0, 2, NULL)")
+            for ((id, library) in listOf("sermon-1" to "l-sermons", "sermon-2" to "l-sermons", "book-1" to "l-books", "book-2" to "l-old", "orphan" to "l-gone")) {
+                sql.execSQL(
+                    "INSERT INTO books (id, libraryId, title, subtitle, authorsJson, narratorsJson, seriesJson, authorsText, durationMs, coverHash, addedAt) " +
+                        "VALUES ('$id', '$library', '$id', NULL, '[]', '[]', '[]', '', 1000, NULL, 1)",
+                )
+                sql.execSQL("INSERT INTO book_files (id, itemId, idx, offsetMs, durationMs, size, downloadPath) VALUES ('f-$id', '$id', 0, 0, 1000, 10, '')")
+                sql.execSQL("INSERT INTO book_chapters (itemId, idx, startMs, endMs, title) VALUES ('$id', 0, 0, 1000, 'c')")
+            }
+            sql.execSQL("INSERT INTO progress (targetType, targetId, positionMs, durationMs, isFinished, clientUpdatedAt) VALUES ('book', 'sermon-1', 5, 1000, 0, 9)")
+            sql.execSQL("INSERT INTO cache_meta (`key`, fetchedAt) VALUES ('books:list:all:added:desc:all:', 1)")
+            sql.execSQL("INSERT INTO cache_meta (`key`, fetchedAt) VALUES ('album:a1', 1)")
+        }
+        helper.runMigrationsAndValidate(name, 6, true, *DatabaseModule.MIGRATIONS).use { sql ->
+            fun ids(query: String) = sql.query(query).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList().sorted()
+            }
+            // Only the sermons library's cached books (with their files and chapters) are gone.
+            assertEquals(listOf("book-1", "book-2", "orphan"), ids("SELECT id FROM books"))
+            assertEquals(listOf("book-1", "book-2", "orphan"), ids("SELECT itemId FROM book_files"))
+            assertEquals(listOf("book-1", "book-2", "orphan"), ids("SELECT itemId FROM book_chapters"))
+            // Progress is kept (the player and the outbox own it), the book list cache is reset, other caches stay.
+            assertEquals(listOf("sermon-1"), ids("SELECT targetId FROM progress"))
+            assertEquals(listOf("album:a1"), ids("SELECT `key` FROM cache_meta"))
+            // The new tables exist and take rows.
+            sql.execSQL(
+                "INSERT INTO sermons (id, libraryId, title, preacherId, preacherName, seriesId, seriesName, seriesPosition, preachedOn, durationMs, coverHash, addedAt) " +
+                    "VALUES ('x', 'l-sermons', 'T', 'p', 'Pastor Example', NULL, NULL, NULL, '1985', 1000, NULL, 1)",
+            )
+            sql.execSQL("INSERT INTO sermon_list_members (listKey, sermonId, position) VALUES ('k', 'x', 0)")
+            assertEquals(listOf("x"), ids("SELECT id FROM sermons"))
+        }
+        // Through Room: the migrated database opens against the v6 schema, lists sermons, and Books stays sermon free.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.databaseBuilder(context, SoundBucketDatabase::class.java, name)
+            .addMigrations(*DatabaseModule.MIGRATIONS)
+            .build()
+        try {
+            runBlocking {
+                val rows = db.sermonDao().observeList().first()
+                assertEquals(listOf("x"), rows.map { it.sermon.id })
+                assertEquals("Pastor Example", rows.single().sermon.preacherName)
+                assertEquals(listOf("book-1", "book-2", "orphan"), db.bookDao().observeList().first().map { it.book.id }.sorted())
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun everyMigrationEndsAtTheCurrentVersion() {
         // A gap in the chain (a schema bump without a migration) fails here instead of on a user's phone.
         val context = ApplicationProvider.getApplicationContext<Context>()

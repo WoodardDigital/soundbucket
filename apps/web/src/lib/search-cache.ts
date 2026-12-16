@@ -3,6 +3,7 @@ import type {
   MusicSearchResponse,
   PodcastSearchResponse,
   RequestSearchResult,
+  SermonSummary,
 } from "@soundbucket/api";
 
 /**
@@ -39,5 +40,6 @@ export class TermCache<T> {
 
 export const requestSearches = new TermCache<RequestSearchResult[]>();
 export const bookSearches = new TermCache<{ items: ItemSummary[]; total: number }>();
+export const sermonSearches = new TermCache<SermonSummary[]>();
 export const musicSearches = new TermCache<MusicSearchResponse>();
 export const podcastSearches = new TermCache<PodcastSearchResponse>();

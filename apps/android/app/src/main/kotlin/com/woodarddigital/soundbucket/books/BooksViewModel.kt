@@ -73,8 +73,6 @@ abstract class BookListViewModel internal constructor(
     debounceMs: Long,
     /** The filter to open on (a Home "Books in progress" pin); All by default. */
     initialStatus: BookStatus = BookStatus.ALL,
-    /** True for the Sermons tab: only sermons libraries, always loaded whole (they are grouped by preacher). */
-    private val sermons: Boolean = false,
 ) : ViewModel() {
 
     private val queryText = MutableStateFlow("")
@@ -88,23 +86,20 @@ abstract class BookListViewModel internal constructor(
     private var manualJob: Job? = null
     private var moreJob: Job? = null
 
-    private val view: StateFlow<BooksView> =
-        if (sermons) MutableStateFlow(BooksView.SERIES)
-        else prefs.booksView.stateIn(viewModelScope, SharingStarted.Eagerly, BooksView.GRID)
+    private val view: StateFlow<BooksView> = prefs.booksView.stateIn(viewModelScope, SharingStarted.Eagerly, BooksView.GRID)
 
-    /** The libraries this list can show: Books leaves sermons libraries out, Sermons shows only those. */
-    private fun MeSnapshot.offered() = if (sermons) sermonLibraries else bookLibraries
+    /** The libraries this list can show: Books leaves sermons libraries out (they have their own Sermons section). */
+    private fun MeSnapshot.offered() = bookLibraries
 
     private val libraryId = combine(me.snapshot, choice) { snapshot, picked ->
         val offered = snapshot.offered()
         if (picked != null) picked.id?.takeIf { id -> offered.any { it.id == id } }
-        else if (sermons) null
         else snapshot.defaultLibrary(LibraryKind.BOOK)?.id
     }.distinctUntilChanged()
 
     /** What the cached rows are limited to (see [BookListQuery.libraryIds]); null when nothing needs filtering. */
     private val layoutLibraryIds: Flow<Set<String>?> = me.snapshot.map { snapshot ->
-        if (sermons || snapshot.sermonLibraries.isNotEmpty()) snapshot.offered().map { it.id }.toSet() else null
+        if (snapshot.sermonLibraries.isNotEmpty()) snapshot.offered().map { it.id }.toSet() else null
     }.distinctUntilChanged()
 
     /** Offline, "All" means what is on this phone: only downloaded books can play, so only they are listed. */
@@ -124,7 +119,7 @@ abstract class BookListViewModel internal constructor(
             )
         },
         layoutLibraryIds,
-    ) { q, ids -> q.copy(layout = if (sermons) "sermons" else null, libraryIds = ids) }.distinctUntilChanged()
+    ) { q, ids -> q.copy(libraryIds = ids) }.distinctUntilChanged()
 
     /** The latest [query], for the actions that run outside the flow (pull to refresh, next page). */
     private var current = BookListQuery()
@@ -237,7 +232,7 @@ abstract class BookListViewModel internal constructor(
     }
 
     fun setView(value: BooksView) {
-        if (!sermons) viewModelScope.launch { prefs.setBooksView(value) }
+        viewModelScope.launch { prefs.setBooksView(value) }
     }
 
     /** Pull to refresh and Try again: page one again, ignoring the TTL. */
@@ -285,20 +280,7 @@ class BooksViewModel internal constructor(
     network: NetworkMonitor,
     debounceMs: Long,
     initialStatus: BookStatus = BookStatus.ALL,
-) : BookListViewModel(me, books, prefs, network, debounceMs, initialStatus, sermons = false) {
+) : BookListViewModel(me, books, prefs, network, debounceMs, initialStatus) {
     @Inject constructor(me: MeRepository, books: BooksRepository, prefs: UiPrefs, network: NetworkMonitor, handle: SavedStateHandle) :
         this(me, books, prefs, network, BookListViewModel.SEARCH_DEBOUNCE_MS, booksStatusArg(handle["status"]))
-}
-
-/** The Sermons tab: the same list machinery over sermons libraries only. */
-@HiltViewModel
-class SermonsViewModel internal constructor(
-    me: MeRepository,
-    books: BooksRepository,
-    prefs: UiPrefs,
-    network: NetworkMonitor,
-    debounceMs: Long,
-) : BookListViewModel(me, books, prefs, network, debounceMs, BookStatus.ALL, sermons = true) {
-    @Inject constructor(me: MeRepository, books: BooksRepository, prefs: UiPrefs, network: NetworkMonitor) :
-        this(me, books, prefs, network, BookListViewModel.SEARCH_DEBOUNCE_MS)
 }

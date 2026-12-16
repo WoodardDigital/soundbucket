@@ -81,6 +81,9 @@ interface BaseRow {
   publish_year: number | null;
 }
 
+/** Sermons are their own section: book detail, Home rows and pins never include them. */
+const NOT_SERMON = sql`items.library_id NOT IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`;
+
 const list = (ids: string[]) =>
   sql.join(
     ids.map((i) => sql`${i}`),
@@ -208,7 +211,7 @@ export function createItemsService(deps: { db: Db }) {
           asin: string | null;
         }
       >(
-        sql`SELECT ${BASE}, b.description, b.language, b.isbn, b.asin FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.id = ${id} AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`,
+        sql`SELECT ${BASE}, b.description, b.language, b.isbn, b.asin FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.id = ${id} AND items.library_id IN (${list(libraryIds)}) AND ${NOT_SERMON} AND ${VISIBLE}`,
       );
       if (!row) return null;
       const [summary] = summaries(userId, [row]);
@@ -286,7 +289,7 @@ export function createItemsService(deps: { db: Db }) {
       limits: { continueListening?: number; recentlyAdded?: number } = {},
     ): { continueListening: ItemSummary[]; recentlyAdded: ItemSummary[] } {
       if (libraryIds.length === 0) return { continueListening: [], recentlyAdded: [] };
-      const inLibs = sql`items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`;
+      const inLibs = sql`items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND ${NOT_SERMON} AND ${VISIBLE}`;
       const cont = db.all<BaseRow>(
         sql`SELECT ${BASE} FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id JOIN progress p ON p.user_id = ${userId} AND p.target_type = 'book' AND p.target_id = items.id WHERE ${inLibs} AND p.position_ms > 0 AND p.is_finished = 0 ORDER BY p.client_updated_at DESC LIMIT ${limits.continueListening ?? 12}`,
       );
@@ -303,7 +306,7 @@ export function createItemsService(deps: { db: Db }) {
     summariesByIds(userId: string, libraryIds: string[], ids: string[]): ItemSummary[] {
       if (libraryIds.length === 0 || ids.length === 0) return [];
       const rows = db.all<BaseRow>(
-        sql`SELECT ${BASE} FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND items.id IN (${list(ids)}) AND ${VISIBLE}`,
+        sql`SELECT ${BASE} FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND items.id IN (${list(ids)}) AND ${NOT_SERMON} AND ${VISIBLE}`,
       );
       return summaries(userId, rows);
     },

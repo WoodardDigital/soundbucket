@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import com.woodarddigital.soundbucket.core.data.BooksRepository
 import com.woodarddigital.soundbucket.core.data.OutboxWriter
 import com.woodarddigital.soundbucket.core.data.RefreshResult
+import com.woodarddigital.soundbucket.core.data.SermonsRepository
 import com.woodarddigital.soundbucket.core.designsystem.SbBannerKind
 import com.woodarddigital.soundbucket.core.model.Bookmark
 import com.woodarddigital.soundbucket.core.model.TargetType
@@ -69,6 +70,8 @@ class BookDetailViewModel internal constructor(
     private val player: PlayerClient = NoopPlayerClient,
     /** How long a pause's own progress write gets to land before a reset (tests pass 0). */
     private val settleMs: Long = PAUSE_SETTLE_MS,
+    /** Lets a sermon's id that reaches this screen (a tile, a pin, a download row) go to Sermon detail instead. */
+    private val sermons: SermonsRepository? = null,
     private val nowMs: () -> Long,
 ) : ViewModel() {
     @Inject constructor(
@@ -77,7 +80,8 @@ class BookDetailViewModel internal constructor(
         outbox: OutboxWriter,
         network: NetworkMonitor,
         player: PlayerClient,
-    ) : this(savedStateHandle.toRoute<BookDetailRoute>().id, books, outbox, network, player, PAUSE_SETTLE_MS, System::currentTimeMillis)
+        sermons: SermonsRepository,
+    ) : this(savedStateHandle.toRoute<BookDetailRoute>().id, books, outbox, network, player, PAUSE_SETTLE_MS, sermons, System::currentTimeMillis)
 
     /** The book this screen shows (the player is started with it). */
     val bookId: String get() = id
@@ -89,6 +93,11 @@ class BookDetailViewModel internal constructor(
     private var job: Job? = null
 
     private val events = Channel<DetailMessage>(Channel.BUFFERED)
+
+    private val sermonRedirect = MutableStateFlow(false)
+
+    /** True once the id turned out to be a sermon: the screen replaces itself with Sermon detail. */
+    val isSermon: StateFlow<Boolean> = sermonRedirect
 
     /** Snackbar messages, each delivered once. */
     val messages: Flow<DetailMessage> = events.receiveAsFlow()
@@ -138,7 +147,20 @@ class BookDetailViewModel internal constructor(
             if (force) pulling.value = true
             refresh.value = DetailRefresh.Loading
             try {
-                refresh.value = when (val r = books.refreshDetail(id, force)) {
+                val result = books.refreshDetail(id, force)
+                // The books repository falls back to the sermon route on a 404 and then knows the sermon; a repository
+                // that does not (or a sermon the phone has not seen) is asked once more here.
+                if (sermons != null) {
+                    var known = sermons.isSermon(id)
+                    if (!known && result is RefreshResult.Error && result.status == 404) {
+                        known = sermons.refreshDetail(id, force = true).isSuccess && sermons.isSermon(id)
+                    }
+                    if (known) {
+                        sermonRedirect.value = true
+                        return@launch
+                    }
+                }
+                refresh.value = when (val r = result) {
                     is RefreshResult.Ok -> DetailRefresh.Idle
                     RefreshResult.Offline -> DetailRefresh.Offline
                     is RefreshResult.Error -> if (r.status == 404) DetailRefresh.NotFound else DetailRefresh.Failed(r.code)

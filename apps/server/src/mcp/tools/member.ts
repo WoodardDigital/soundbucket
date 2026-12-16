@@ -194,7 +194,7 @@ const whoami = defineTool({
 const search = defineTool({
   name: "search",
   title: "Search the library",
-  description: `Search music (tracks, albums, artists, genres), audiobooks, podcasts and playlists with one text query. Use kinds to narrow; with exactly one kind the result pages with a cursor. Ids from here feed the other tools.${UNTRUSTED}`,
+  description: `Search music (tracks, albums, artists, genres), audiobooks, sermons, podcasts and playlists with one text query. Use kinds to narrow; with exactly one kind the result pages with a cursor. Ids from here feed the other tools.${UNTRUSTED}`,
   scope: "library:read",
   kind: "read",
   idempotent: true,
@@ -210,6 +210,7 @@ const search = defineTool({
       "artists",
       "genres",
       "books",
+      "sermons",
       "podcasts",
       "playlists",
     ];
@@ -278,6 +279,7 @@ const search = defineTool({
       } else if (k === "books") {
         const r = m.items.list(ctx.user.id, {
           libraryIds: ctx.libraryIds("book"),
+          layout: "books",
           q: a.query,
           limit: a.limit,
           offset,
@@ -292,6 +294,27 @@ const search = defineTool({
             durationMs: b.durationMs,
             progress: b.progress,
             url: ctx.link(`/books/${encodeURIComponent(b.id)}`),
+          })),
+          r.total,
+        );
+      } else if (k === "sermons") {
+        const r = m.sermons.list(ctx.user.id, {
+          libraryIds: m.sermons.sermonLibraries(ctx.libraryIds("book")),
+          q: a.query,
+          limit: a.limit,
+          offset,
+        });
+        put(
+          "sermons",
+          r.items.map((s) => ({
+            id: s.id,
+            title: s.title,
+            preacher: s.preacher?.name ?? null,
+            series: s.series?.name ?? null,
+            preachedOn: s.preachedOn,
+            durationMs: s.durationMs,
+            progress: s.progress,
+            url: ctx.link(`/sermons/${encodeURIComponent(s.id)}`),
           })),
           r.total,
         );
@@ -668,6 +691,7 @@ const booksInProgress = defineTool({
     const offset = offsetOf(a.cursor);
     const r = m.items.list(ctx.user.id, {
       libraryIds: ctx.libraryIds("book"),
+      layout: "books",
       status: "inprogress",
       sort: "progress",
       order: "desc",
@@ -1088,7 +1112,7 @@ const markFinished = defineTool({
   name: "mark_finished",
   title: "Mark finished",
   description:
-    "Mark an audiobook or a podcast episode as finished (progress moves to the end). Ids come from books_in_progress, search or list_podcasts.",
+    "Mark an audiobook, a sermon or a podcast episode as finished (progress moves to the end). Ids come from books_in_progress, search or list_podcasts.",
   scope: "library:write",
   kind: "write",
   idempotent: true,
@@ -1099,9 +1123,10 @@ const markFinished = defineTool({
     const m = ctx.media();
     const libs = ctx.env.h.svc.libraries.accessibleLibraryIds(ctx.user.id);
     let durationMs: number;
-    if (a.kind === "book") {
+    if (a.kind === "book" || a.kind === "sermon") {
       const item = m.items.visibleItem(libs, a.id);
-      if (!item) throw notFound("book");
+      // Books and sermons are separate sections: a sermon id is not a book, and the other way round.
+      if (!item || m.sermons.isSermon(a.id) !== (a.kind === "sermon")) throw notFound(a.kind);
       durationMs = item.durationMs;
     } else {
       if (!m.podcasts?.queries.visibleEpisode(libs, a.id)) throw notFound("episode");
@@ -1110,7 +1135,8 @@ const markFinished = defineTool({
       durationMs = ep.durationMs ?? 0;
     }
     // Last write wins: stamp it after whatever the member's devices wrote last.
-    const last = m.progress.getProgress(ctx.user.id, a.id, a.kind)?.clientUpdatedAt ?? 0;
+    const target = a.kind === "episode" ? "episode" : "book";
+    const last = m.progress.getProgress(ctx.user.id, a.id, target)?.clientUpdatedAt ?? 0;
     const written = m.progress.writeProgress(
       ctx.user.id,
       a.id,

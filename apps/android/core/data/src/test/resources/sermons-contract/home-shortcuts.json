@@ -1,0 +1,41 @@
+{
+  "shortcuts": [
+    {
+      "kind": "sermon",
+      "id": "8f36dee3-4677-4372-a9a4-83fad7fc99bf",
+      "title": "Faith",
+      "coverHash": null
+    },
+    {
+      "kind": "book",
+      "id": "926ee870-f50f-4251-9813-d525bb1e6efc",
+      "title": "Emma",
+      "coverHash": null
+    }
+  ],
+  "row": {
+    "id": "shortcuts",
+    "kind": "shortcuts",
+    "title": "Jump back in",
+    "items": [
+      {
+        "type": "sermon",
+        "kind": "sermon",
+        "id": "8f36dee3-4677-4372-a9a4-83fad7fc99bf",
+        "title": "Faith",
+        "coverHash": null,
+        "coverAlbumId": null,
+        "coverId": null
+      },
+      {
+        "type": "book",
+        "kind": "book",
+        "id": "926ee870-f50f-4251-9813-d525bb1e6efc",
+        "title": "Emma",
+        "coverHash": null,
+        "coverAlbumId": null,
+        "coverId": null
+      }
+    ]
+  }
+}

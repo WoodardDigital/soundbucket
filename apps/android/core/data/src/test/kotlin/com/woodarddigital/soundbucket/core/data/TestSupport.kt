@@ -11,6 +11,7 @@ import com.woodarddigital.soundbucket.core.network.PodcastsApi
 import com.woodarddigital.soundbucket.core.network.ProgressApi
 import com.woodarddigital.soundbucket.core.network.RequestsApi
 import com.woodarddigital.soundbucket.core.network.ServerClock
+import com.woodarddigital.soundbucket.core.network.SermonsApi
 import com.woodarddigital.soundbucket.core.network.SkipApi
 import com.woodarddigital.soundbucket.core.network.SoundBucketApi
 import com.woodarddigital.soundbucket.core.network.YoutubeApi
@@ -76,6 +77,7 @@ abstract class DataTestBase {
 
     protected val progressApi: ProgressApi by lazy { retrofit.create(ProgressApi::class.java) }
     protected val itemsApi: ItemsApi by lazy { retrofit.create(ItemsApi::class.java) }
+    protected val sermonsApi: SermonsApi by lazy { retrofit.create(SermonsApi::class.java) }
     protected val musicApi: MusicApi by lazy { retrofit.create(MusicApi::class.java) }
     protected val podcastsApi: PodcastsApi by lazy { retrofit.create(PodcastsApi::class.java) }
     protected val requestsApi: RequestsApi by lazy { retrofit.create(RequestsApi::class.java) }

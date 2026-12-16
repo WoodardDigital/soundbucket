@@ -9,6 +9,7 @@ import com.woodarddigital.soundbucket.core.database.dao.HomeRowDao
 import com.woodarddigital.soundbucket.core.database.dao.SyncStateDao
 import com.woodarddigital.soundbucket.core.database.dao.OutboxDao
 import com.woodarddigital.soundbucket.core.database.dao.PodcastDao
+import com.woodarddigital.soundbucket.core.database.dao.SermonDao
 import com.woodarddigital.soundbucket.core.database.dao.ProgressDao
 import com.woodarddigital.soundbucket.core.database.entity.HomeRowEntity
 import com.woodarddigital.soundbucket.core.database.entity.ProgressEntity
@@ -24,8 +25,10 @@ import com.woodarddigital.soundbucket.core.model.ItemDetail
 import com.woodarddigital.soundbucket.core.model.ItemProgress
 import com.woodarddigital.soundbucket.core.model.ItemSummary
 import com.woodarddigital.soundbucket.core.model.RecentlyAddedEntry
+import com.woodarddigital.soundbucket.core.model.SermonSummary
 import com.woodarddigital.soundbucket.core.model.ShortcutTile
 import com.woodarddigital.soundbucket.core.model.SyncBookmarkOp
+import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.ItemsApi
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,6 +40,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -104,7 +109,12 @@ interface BooksRepository {
     // --- detail ---
 
     fun observeDetail(id: String): Flow<BookDetail?>
-    suspend fun refreshDetail(id: String, force: Boolean = false): RefreshResult
+    /**
+     * [sermonFallback]: when the server has no book with this id (404), a sermon of that id is fetched from the sermon
+     * route and cached for playback (a book route, a pin or a download row can still carry a sermon's id). Callers that
+     * handle sermons themselves pass false.
+     */
+    suspend fun refreshDetail(id: String, force: Boolean = false, sermonFallback: Boolean = true): RefreshResult
 
     /** The saved position of a book or an episode. */
     fun observeProgress(targetId: String, targetType: String = ProgressTargetType.BOOK): Flow<ItemProgress?>
@@ -137,6 +147,8 @@ class RoomBooksRepository @Inject internal constructor(
     private val gate: CacheGate,
     private val time: TimeProvider,
     private val syncState: SyncStateDao,
+    /** With the sermons table a sermon found through the fallback is also known as one (no default needed by Hilt). */
+    private val sermonDao: SermonDao? = null,
 ) : BooksRepository {
 
     // --- home ---
@@ -166,10 +178,12 @@ class RoomBooksRepository @Inject internal constructor(
         val items = mutableListOf<ItemSummary>()
         val episodes = mutableListOf<EpisodeSummary>()
         val albumList = mutableListOf<AlbumSummary>()
+        val sermonCards = mutableListOf<SermonSummary>()
         home.continueListening.forEach {
             when (it) {
                 is ItemSummary -> items += it
                 is EpisodeSummary -> episodes += it
+                is SermonSummary -> sermonCards += it
             }
         }
         home.recentlyAdded.forEach {
@@ -180,6 +194,8 @@ class RoomBooksRepository @Inject internal constructor(
         }
         episodes += home.newEpisodes
         storeBookSummaries(items)
+        // A sermon card keeps its progress (the player reads it as a book's) but never becomes a book row.
+        sermonCards.mapNotNull { s -> s.progress?.toEntity(s.id) }.takeIf { it.isNotEmpty() }?.let { progress.upsertAllIfNewer(it) }
         if (albumList.isNotEmpty()) albums.upsertSummaries(albumList.map { it.toRow() })
         if (episodes.isNotEmpty()) {
             podcasts.upsertEpisodeSummaries(episodes.map { it.toRow() }, episodes.preserveStates())
@@ -246,9 +262,17 @@ class RoomBooksRepository @Inject internal constructor(
         book?.let { BookDetail(it.toDetail(p, files, chapters, marks), hasDetail = it.detailFetchedAt != null) }
     }
 
-    override suspend fun refreshDetail(id: String, force: Boolean): RefreshResult =
+    override suspend fun refreshDetail(id: String, force: Boolean, sermonFallback: Boolean): RefreshResult =
         gate.refresh("book:$id", Ttl.DETAIL_MS, force) {
-            val d = api.item(id)
+            val d = try {
+                api.item(id)
+            } catch (e: ApiException) {
+                if (!sermonFallback || e.status != 404) throw e
+                // Not a book: it may be a sermon (`/api/items/:id` does not serve those). Keep the book's 404 when it is not.
+                val sermon = try { api.sermon(id) } catch (_: ApiException) { throw e }
+                storeSermonDetail(sermonDao, books, progress, sermon, time.now())
+                return@refresh null
+            }
             books.replaceDetail(d.toEntity(time.now()), d.files.map { it.toEntity(id) }, d.chapters.map { it.toEntity(id) })
             d.progress?.let { progress.upsertIfNewer(it.toEntity(ProgressTargetType.BOOK, id)) }
             reconcileBookmarks(id, d)
@@ -293,6 +317,8 @@ class RoomBooksRepository @Inject internal constructor(
         fun entry(e: Any): JsonElement = when (e) {
             is ItemSummary -> json.encodeToJsonElement(ItemSummary.serializer(), e)
             is EpisodeSummary -> json.encodeToJsonElement(EpisodeSummary.serializer(), e)
+            // The stored copy must decode again, so it carries the kind the server sent.
+            is SermonSummary -> JsonObject(json.encodeToJsonElement(SermonSummary.serializer(), e).jsonObject + ("kind" to JsonPrimitive("sermon")))
             is AlbumSummary -> json.encodeToJsonElement(AlbumSummary.serializer(), e)
             else -> error("unknown home entry ${e::class}")
         }
@@ -333,16 +359,19 @@ class RoomBooksRepository @Inject internal constructor(
         fun updatedAt(e: ContinueListeningEntry): Long = when (e) {
             is ItemSummary -> e.progress?.updatedAt ?: 0
             is EpisodeSummary -> e.progress?.updatedAt ?: 0
+            is SermonSummary -> e.progress?.updatedAt ?: 0
         }
         val rows = home.continueListening.mapNotNull { e ->
             when (e) {
                 is ItemSummary -> bookProgress[e.id]?.let { e.copy(progress = it.toItemProgress()) } ?: e
                 is EpisodeSummary -> episodeProgress[e.id]?.let { e.copy(progress = it.toEpisodeProgress()) } ?: e
+                is SermonSummary -> bookProgress[e.id]?.let { e.copy(progress = it.toSermonProgress()) } ?: e
             }
         }.filterNot { e ->
             when (e) {
                 is ItemSummary -> e.progress?.isFinished == true
                 is EpisodeSummary -> e.progress?.isFinished == true || e.id in hidden
+                is SermonSummary -> e.progress?.played == true
             }
         }.sortedByDescending(::updatedAt)
         // Played (here or elsewhere) and hidden episodes leave New episodes too, as the server does on the next fetch.
@@ -363,14 +392,14 @@ class RoomBooksRepository @Inject internal constructor(
         val cards = row.items.mapNotNull { card ->
             val id = card.id ?: return@mapNotNull card
             val saved = when (card.type) {
-                "book" -> bookProgress[id]
+                "book", "sermon" -> bookProgress[id]
                 "episode" -> episodeProgress[id]
                 else -> null
             }
             val live = saved?.let { HomeCardProgress(it.positionMs, it.durationMs, it.isFinished, it.clientUpdatedAt) } ?: card.progress
             when {
                 card.type == "episode" && id in hidden -> null
-                live?.isFinished == true -> null
+                live?.done == true -> null
                 else -> if (saved != null) card.copy(progress = live) else card
             }
         }

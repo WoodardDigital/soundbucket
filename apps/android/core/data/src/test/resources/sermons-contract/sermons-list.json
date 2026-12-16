@@ -1,0 +1,128 @@
+{
+  "items": [
+    {
+      "id": "db2e505e-07df-4ec8-bd0f-671989743474",
+      "libraryId": "d0d3f989-dd4c-4a9c-bdab-a3647730cceb",
+      "title": "Hope",
+      "preacher": {
+        "id": "c680e8f3-1163-431b-af51-81c411976d04",
+        "name": "Teacher Sample"
+      },
+      "series": null,
+      "preachedOn": "2001-05-06",
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396341301
+    },
+    {
+      "id": "b207d9b9-6068-4b62-a411-8df6bf85f901",
+      "libraryId": "d0d3f989-dd4c-4a9c-bdab-a3647730cceb",
+      "title": "Mercy for today",
+      "preacher": {
+        "id": "c680e8f3-1163-431b-af51-81c411976d04",
+        "name": "Teacher Sample"
+      },
+      "series": null,
+      "preachedOn": "1999",
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396341301
+    },
+    {
+      "id": "cbceda64-56f7-46d0-8c00-b4a3f8b725ed",
+      "libraryId": "d0d3f989-dd4c-4a9c-bdab-a3647730cceb",
+      "title": "Peace",
+      "preacher": {
+        "id": "9044602d-de70-44c6-affb-a3012c04ef84",
+        "name": "Pastor Example"
+      },
+      "series": {
+        "id": "ea8fc5cd-c073-477c-b6f4-da30fd44f3b7",
+        "name": "Romans",
+        "position": 2
+      },
+      "preachedOn": "1990",
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396341301
+    },
+    {
+      "id": "1cac73b9-8dcc-48cc-9001-cbbaeb5fda69",
+      "libraryId": "d0d3f989-dd4c-4a9c-bdab-a3647730cceb",
+      "title": "Faith",
+      "preacher": {
+        "id": "9044602d-de70-44c6-affb-a3012c04ef84",
+        "name": "Pastor Example"
+      },
+      "series": null,
+      "preachedOn": "1985-03-10",
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396341300
+    },
+    {
+      "id": "5bd8662a-ed1d-4b76-b3cd-052d9992b912",
+      "libraryId": "d0d3f989-dd4c-4a9c-bdab-a3647730cceb",
+      "title": "Grace",
+      "preacher": {
+        "id": "9044602d-de70-44c6-affb-a3012c04ef84",
+        "name": "Pastor Example"
+      },
+      "series": {
+        "id": "ea8fc5cd-c073-477c-b6f4-da30fd44f3b7",
+        "name": "Romans",
+        "position": 1
+      },
+      "preachedOn": null,
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396341301
+    },
+    {
+      "id": "4c38e5da-f016-4fee-8bec-01133504d85a",
+      "libraryId": "d0d3f989-dd4c-4a9c-bdab-a3647730cceb",
+      "title": "Loose message",
+      "preacher": null,
+      "series": null,
+      "preachedOn": null,
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396341300
+    }
+  ],
+  "total": 6,
+  "facets": {
+    "preachers": [
+      {
+        "id": "9044602d-de70-44c6-affb-a3012c04ef84",
+        "name": "Pastor Example",
+        "count": 3
+      },
+      {
+        "id": "c680e8f3-1163-431b-af51-81c411976d04",
+        "name": "Teacher Sample",
+        "count": 2
+      }
+    ],
+    "series": [
+      {
+        "id": "ea8fc5cd-c073-477c-b6f4-da30fd44f3b7",
+        "name": "Romans",
+        "preacherId": "9044602d-de70-44c6-affb-a3012c04ef84",
+        "count": 2
+      }
+    ]
+  }
+}

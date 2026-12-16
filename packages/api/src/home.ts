@@ -155,6 +155,7 @@ export const HomeCard = z
       "liked",
       "view",
       "episode",
+      "sermon",
     ]),
     id: z.string().nullable(),
     view: View.optional(),

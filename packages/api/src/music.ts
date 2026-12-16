@@ -300,7 +300,7 @@ export type PlaylistsQuery = z.infer<typeof PlaylistsQuery>;
 // --- home -------------------------------------------------------------------------------------
 
 export const ShortcutTile = z.object({
-  kind: z.enum(["book", "album", "playlist", "liked"]),
+  kind: z.enum(["book", "sermon", "album", "playlist", "liked"]),
   id: z.string(),
   title: z.string(),
   coverHash: z.string().nullable(),

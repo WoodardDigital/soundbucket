@@ -3,6 +3,7 @@ import { authorsLine, coverColors, formatClock, formatLeft, formatSpoken } from 
 import { downloads } from "$lib/offline/downloads.svelte";
 import { SKIP_BACK_MS, SKIP_FORWARD_MS, sleepLabel, speedLabel } from "$lib/player/controls";
 import { player } from "$lib/player/engine.svelte";
+import { isSermonLibrary } from "$lib/sermons";
 import ChapterList from "./ChapterList.svelte";
 import Cover from "./Cover.svelte";
 import Icon from "./Icon.svelte";
@@ -83,6 +84,9 @@ function pickChapter(startMs: number) {
 
       <div class="meta">
         <h1>{chapterTitle}</h1>
+        {#if isSermonLibrary(item.libraryId)}
+          <a class="viewlink" href={`/sermons/${item.id}`} onclick={() => player.closeFull()}>View sermon</a>
+        {/if}
         <p class="author">
           {authorsLine(item.authors)}
           {#if downloads.isDownloaded(item.id)}
@@ -251,6 +255,7 @@ function pickChapter(startMs: number) {
     font-weight: 700;
     letter-spacing: -0.01em;
   }
+  .viewlink { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--accent-text); }
   .author {
     margin: 4px 0 0;
     font-size: 14px;

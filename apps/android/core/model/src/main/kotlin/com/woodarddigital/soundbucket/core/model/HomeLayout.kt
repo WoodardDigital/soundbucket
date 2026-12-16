@@ -218,7 +218,11 @@ data class HomeCardProgress(
     val updatedAt: Long = 0,
     val positionMs: Long? = null,
     val durationMs: Long? = null,
+    /** A sermon card's progress says `played` where books say `isFinished`. */
+    val played: Boolean = false,
 ) {
+    /** Finished or played. */
+    val done: Boolean get() = isFinished || played
     val positionMsOrZero: Long get() = positionMs ?: position
     val durationMsOrZero: Long get() = durationMs ?: duration
 }

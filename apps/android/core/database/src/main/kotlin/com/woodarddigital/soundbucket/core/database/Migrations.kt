@@ -50,3 +50,39 @@ internal val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("ALTER TABLE `libraries` ADD COLUMN `bookLayout` TEXT DEFAULT NULL")
     }
 }
+
+/**
+ * v5 -> v6: the Sermons section gets its own cache (`sermons`, plus `sermon_list_members` which remembers what each list
+ * query loaded so a first-page refresh can prune). Book rows cached from a sermons library are dropped (with their files
+ * and chapters): sermons used to be listed through the books cache and must never show in Books. The Sermons list and
+ * detail repopulate what they need on the next refresh.
+ */
+internal val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val downloaded = "SELECT `targetId` FROM `downloads` WHERE `kind` = 'book'"
+        val sermonBooks = "SELECT b.`id` FROM `books` b JOIN `libraries` l ON l.`id` = b.`libraryId` WHERE l.`bookLayout` = 'sermons'"
+        listOf(
+            "CREATE TABLE IF NOT EXISTS `sermons` (`id` TEXT NOT NULL, `libraryId` TEXT NOT NULL, `title` TEXT NOT NULL, `preacherId` TEXT, `preacherName` TEXT, `seriesId` TEXT, `seriesName` TEXT, `seriesPosition` REAL, `preachedOn` TEXT, `durationMs` INTEGER, `coverHash` TEXT, `addedAt` INTEGER NOT NULL, `canDownload` INTEGER, `detailFetchedAt` INTEGER, PRIMARY KEY(`id`))",
+            "CREATE INDEX IF NOT EXISTS `index_sermons_libraryId` ON `sermons` (`libraryId`)",
+            "CREATE INDEX IF NOT EXISTS `index_sermons_preacherId` ON `sermons` (`preacherId`)",
+            "CREATE INDEX IF NOT EXISTS `index_sermons_seriesId` ON `sermons` (`seriesId`)",
+            "CREATE INDEX IF NOT EXISTS `index_sermons_preachedOn` ON `sermons` (`preachedOn`)",
+            "CREATE INDEX IF NOT EXISTS `index_sermons_addedAt` ON `sermons` (`addedAt`)",
+            "CREATE TABLE IF NOT EXISTS `sermon_list_members` (`listKey` TEXT NOT NULL, `sermonId` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`listKey`, `sermonId`))",
+            "CREATE INDEX IF NOT EXISTS `index_sermon_list_members_sermonId` ON `sermon_list_members` (`sermonId`)",
+            // A downloaded sermon stays playable offline: keep its playback rows (the player and the download planner
+            // read them) and seed its `sermons` row from them, so Downloads and the Downloaded filter still know it.
+            // The preacher id comes back with the next list refresh; the name is the book's author text.
+            "INSERT OR IGNORE INTO `sermons` (`id`, `libraryId`, `title`, `preacherId`, `preacherName`, `seriesId`, `seriesName`, `seriesPosition`, `preachedOn`, `durationMs`, `coverHash`, `addedAt`, `canDownload`, `detailFetchedAt`) " +
+                "SELECT b.`id`, b.`libraryId`, b.`title`, NULL, NULLIF(b.`authorsText`, ''), NULL, NULL, NULL, NULL, b.`durationMs`, b.`coverHash`, b.`addedAt`, b.`canDownload`, b.`detailFetchedAt` " +
+                "FROM `books` b JOIN `libraries` l ON l.`id` = b.`libraryId` WHERE l.`bookLayout` = 'sermons' AND b.`id` IN ($downloaded)",
+            // Children first: do not rely on the foreign-key cascade during a migration.
+            "DELETE FROM `book_files` WHERE `itemId` IN ($sermonBooks) AND `itemId` NOT IN ($downloaded)",
+            "DELETE FROM `book_chapters` WHERE `itemId` IN ($sermonBooks) AND `itemId` NOT IN ($downloaded)",
+            "DELETE FROM `books` WHERE `libraryId` IN (SELECT `id` FROM `libraries` WHERE `bookLayout` = 'sermons') AND `id` NOT IN ($downloaded)",
+            // The cached list pages of the book lists are stale now, so the next open refetches them.
+            "DELETE FROM `cache_meta` WHERE `key` LIKE 'books:list:%'",
+            "DELETE FROM `sync_state` WHERE `key` LIKE 'offset:books:list:%'",
+        ).forEach(db::execSQL)
+    }
+}

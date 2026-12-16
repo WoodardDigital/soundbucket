@@ -5,6 +5,10 @@ import com.woodarddigital.soundbucket.core.model.AlbumsResponse
 import com.woodarddigital.soundbucket.core.model.ArtistDetail
 import com.woodarddigital.soundbucket.core.model.ArtistsResponse
 import com.woodarddigital.soundbucket.core.model.BookmarksResponse
+import com.woodarddigital.soundbucket.core.model.SermonDetail
+import com.woodarddigital.soundbucket.core.model.SermonPlayedRequest
+import com.woodarddigital.soundbucket.core.model.SermonProgress
+import com.woodarddigital.soundbucket.core.model.SermonsResponse
 import com.woodarddigital.soundbucket.core.model.ClientErrorReport
 import com.woodarddigital.soundbucket.core.model.EpisodeStreamResponse
 import com.woodarddigital.soundbucket.core.model.ItemStreamResponse
@@ -121,8 +125,34 @@ interface ItemsApi {
     @GET("api/items/{id}")
     suspend fun item(@Path("id") id: String): ItemDetail
 
+    /** A sermon's detail, for the book routes' fallback when a book id turns out to be a sermon (404 from [item]). */
+    @GET("api/sermons/{id}")
+    suspend fun sermon(@Path("id") id: String): SermonDetail
+
     @GET("api/items/{id}/bookmarks")
     suspend fun itemBookmarks(@Path("id") id: String): ItemBookmarksResponse
+}
+
+/** `routes/sermons.ts`: the Sermons section (docs/SERMONS.md). Playback, downloads and progress writes use the book routes. */
+interface SermonsApi {
+    /** [preacher] and [series] are facet ids; [status]: all, unplayed, inprogress, played; [sort]: newest, oldest, title. */
+    @GET("api/sermons")
+    suspend fun sermons(
+        @Query("preacher") preacher: String? = null,
+        @Query("series") series: String? = null,
+        @Query("q") q: String? = null,
+        @Query("status") status: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("limit") limit: Int? = null,
+        @Query("offset") offset: Int? = null,
+    ): SermonsResponse
+
+    @GET("api/sermons/{id}")
+    suspend fun sermon(@Path("id") id: String): SermonDetail
+
+    /** Played keeps the position at the end; unplayed clears it to 0. Answers the new progress. */
+    @POST("api/sermons/{id}/played")
+    suspend fun setPlayed(@Path("id") id: String, @Body body: SermonPlayedRequest): SermonProgress
 }
 
 /** `routes/progress.ts` and `music-personal.ts`: everything the offline sync engine pulls and pushes. */

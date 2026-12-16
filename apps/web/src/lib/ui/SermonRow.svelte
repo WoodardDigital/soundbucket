@@ -1,35 +1,37 @@
 <script lang="ts">
-import type { ItemSummary } from "@soundbucket/api";
+import type { SermonSummary } from "@soundbucket/api";
 import { formatDuration } from "../format";
 import { downloads } from "../offline/downloads.svelte";
-import { progressStore } from "../progress.svelte";
+import { formatPreached, sermonByline, sermonPct, sermonPlayed } from "../sermons";
 import Cover from "./Cover.svelte";
 import DownloadBadge from "./DownloadBadge.svelte";
 import ProgressBar from "./ProgressBar.svelte";
 
-let { item }: { item: ItemSummary } = $props();
+let { item }: { item: SermonSummary } = $props();
 
-const pct = $derived(progressStore.percent(item.id, item.progress));
-const finished = $derived(
-  progressStore.get(item.id)?.isFinished ?? item.progress?.isFinished ?? false,
+const pct = $derived(sermonPct(item));
+const played = $derived(sermonPlayed(item));
+const byline = $derived(sermonByline(item));
+const meta = $derived(
+  [formatPreached(item.preachedOn), item.durationMs ? formatDuration(item.durationMs) : ""]
+    .filter(Boolean)
+    .join(" · "),
 );
-const status = $derived(finished ? "Finished" : pct > 0 ? `${pct}% listened` : "Not started");
-const series = $derived(item.series[0]?.name ?? null);
 </script>
 
-<a class="row" href={`/books/${item.id}`}>
+<a class="row" href={`/sermons/${item.id}`}>
   <span class="art">
-    <Cover id={item.id} title={item.title} coverHash={item.coverHash} radius={6} fontSize={11} />
-    {#if pct > 0 && !finished}
+    <Cover id={item.id} title={item.title} coverHash={item.coverHash ?? null} radius={6} fontSize={11} />
+    {#if pct > 0 && !played}
       <span class="bar"><ProgressBar {pct} /></span>
     {/if}
   </span>
   <span class="txt">
     <span class="t">{item.title}</span>
-    {#if series}<span class="s">{series}</span>{/if}
+    {#if byline}<span class="s">{byline}</span>{/if}
     <span class="s">
-      {#if downloads.isDownloaded(item.id)}<DownloadBadge />{/if}{formatDuration(item.durationMs)}
-      · {status}
+      {#if downloads.isDownloaded(item.id)}<DownloadBadge />{/if}{meta}
+      {#if played}<span class="badge">Played</span>{:else if pct > 0}<span>{meta ? "· " : ""}{pct}%</span>{/if}
     </span>
   </span>
 </a>
@@ -41,4 +43,5 @@ const series = $derived(item.series[0]?.name ?? null);
   .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .s { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; background: var(--chip); color: var(--text-2); }
 </style>

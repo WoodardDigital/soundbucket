@@ -1,0 +1,266 @@
+{
+  "continueListening": [
+    {
+      "id": "55e354a2-d2c1-4623-99f0-c81c15d7f70b",
+      "libraryId": "201e0b23-d9ca-419e-b303-3db9df262940",
+      "title": "Faith",
+      "preacher": {
+        "id": "c7fa4851-f3b3-4fd2-a44d-33206f7f376b",
+        "name": "Pastor Example"
+      },
+      "series": null,
+      "preachedOn": "1985-03-10",
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": {
+        "positionMs": 120000,
+        "durationMs": 600000,
+        "played": false,
+        "updatedAt": 1797396345902
+      },
+      "addedAt": 1797396345741,
+      "kind": "sermon"
+    },
+    {
+      "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+      "libraryId": "1ddd55f8-b7f8-4a63-9c8c-33d35a0e69c1",
+      "kind": "book",
+      "title": "Emma",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "e647e18a-a086-4d0e-b2d5-d74099efdcec",
+          "name": "Jane Austen"
+        }
+      ],
+      "narrators": [],
+      "series": [],
+      "durationMs": 1200000,
+      "coverHash": null,
+      "addedAt": 1797396345732,
+      "publishYear": null,
+      "progress": {
+        "positionMs": 5000,
+        "durationMs": 600000,
+        "isFinished": false,
+        "updatedAt": 1797396345900
+      }
+    }
+  ],
+  "recentlyAdded": [
+    {
+      "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+      "libraryId": "1ddd55f8-b7f8-4a63-9c8c-33d35a0e69c1",
+      "kind": "book",
+      "title": "Emma",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "e647e18a-a086-4d0e-b2d5-d74099efdcec",
+          "name": "Jane Austen"
+        }
+      ],
+      "narrators": [],
+      "series": [],
+      "durationMs": 1200000,
+      "coverHash": null,
+      "addedAt": 1797396345732,
+      "publishYear": null,
+      "progress": {
+        "positionMs": 5000,
+        "durationMs": 600000,
+        "isFinished": false,
+        "updatedAt": 1797396345900
+      }
+    }
+  ],
+  "shortcuts": [
+    {
+      "kind": "sermon",
+      "id": "55e354a2-d2c1-4623-99f0-c81c15d7f70b",
+      "title": "Faith",
+      "coverHash": null
+    },
+    {
+      "kind": "book",
+      "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+      "title": "Emma",
+      "coverHash": null
+    }
+  ],
+  "newEpisodes": [],
+  "rows": [
+    {
+      "id": "c",
+      "kind": "continue",
+      "title": "Continue listening",
+      "items": [
+        {
+          "id": "55e354a2-d2c1-4623-99f0-c81c15d7f70b",
+          "libraryId": "201e0b23-d9ca-419e-b303-3db9df262940",
+          "title": "Faith",
+          "preacher": {
+            "id": "c7fa4851-f3b3-4fd2-a44d-33206f7f376b",
+            "name": "Pastor Example"
+          },
+          "series": null,
+          "preachedOn": "1985-03-10",
+          "durationMs": 600000,
+          "coverUrl": null,
+          "coverHash": null,
+          "progress": {
+            "positionMs": 120000,
+            "durationMs": 600000,
+            "played": false,
+            "updatedAt": 1797396345902,
+            "position": 120000,
+            "duration": 600000
+          },
+          "addedAt": 1797396345741,
+          "kind": "sermon",
+          "type": "sermon",
+          "subtitle": "Pastor Example",
+          "coverId": null
+        },
+        {
+          "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+          "libraryId": "1ddd55f8-b7f8-4a63-9c8c-33d35a0e69c1",
+          "kind": "book",
+          "title": "Emma",
+          "subtitle": "Jane Austen",
+          "authors": [
+            {
+              "id": "e647e18a-a086-4d0e-b2d5-d74099efdcec",
+              "name": "Jane Austen"
+            }
+          ],
+          "narrators": [],
+          "series": [],
+          "durationMs": 1200000,
+          "coverHash": null,
+          "addedAt": 1797396345732,
+          "publishYear": null,
+          "progress": {
+            "positionMs": 5000,
+            "durationMs": 600000,
+            "isFinished": false,
+            "updatedAt": 1797396345900,
+            "position": 5000,
+            "duration": 600000
+          },
+          "type": "book",
+          "coverId": null
+        }
+      ]
+    },
+    {
+      "id": "cb",
+      "kind": "continue_books",
+      "title": "Continue books",
+      "items": [
+        {
+          "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+          "libraryId": "1ddd55f8-b7f8-4a63-9c8c-33d35a0e69c1",
+          "kind": "book",
+          "title": "Emma",
+          "subtitle": "Jane Austen",
+          "authors": [
+            {
+              "id": "e647e18a-a086-4d0e-b2d5-d74099efdcec",
+              "name": "Jane Austen"
+            }
+          ],
+          "narrators": [],
+          "series": [],
+          "durationMs": 1200000,
+          "coverHash": null,
+          "addedAt": 1797396345732,
+          "publishYear": null,
+          "progress": {
+            "positionMs": 5000,
+            "durationMs": 600000,
+            "isFinished": false,
+            "updatedAt": 1797396345900,
+            "position": 5000,
+            "duration": 600000
+          },
+          "type": "book",
+          "coverId": null
+        }
+      ]
+    },
+    {
+      "id": "ra",
+      "kind": "recently_added",
+      "title": "Recently added",
+      "items": [
+        {
+          "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+          "libraryId": "1ddd55f8-b7f8-4a63-9c8c-33d35a0e69c1",
+          "kind": "book",
+          "title": "Emma",
+          "subtitle": "Jane Austen",
+          "authors": [
+            {
+              "id": "e647e18a-a086-4d0e-b2d5-d74099efdcec",
+              "name": "Jane Austen"
+            }
+          ],
+          "narrators": [],
+          "series": [],
+          "durationMs": 1200000,
+          "coverHash": null,
+          "addedAt": 1797396345732,
+          "publishYear": null,
+          "progress": {
+            "positionMs": 5000,
+            "durationMs": 600000,
+            "isFinished": false,
+            "updatedAt": 1797396345900,
+            "position": 5000,
+            "duration": 600000
+          },
+          "type": "book",
+          "coverId": null
+        }
+      ]
+    },
+    {
+      "id": "p",
+      "kind": "pinned",
+      "title": "Pinned",
+      "items": [
+        {
+          "id": "44bf0331-1ada-4573-8856-b5f8840d3fb7",
+          "libraryId": "1ddd55f8-b7f8-4a63-9c8c-33d35a0e69c1",
+          "kind": "book",
+          "title": "Emma",
+          "subtitle": "Jane Austen",
+          "authors": [
+            {
+              "id": "e647e18a-a086-4d0e-b2d5-d74099efdcec",
+              "name": "Jane Austen"
+            }
+          ],
+          "narrators": [],
+          "series": [],
+          "durationMs": 1200000,
+          "coverHash": null,
+          "addedAt": 1797396345732,
+          "publishYear": null,
+          "progress": {
+            "positionMs": 5000,
+            "durationMs": 600000,
+            "isFinished": false,
+            "updatedAt": 1797396345900,
+            "position": 5000,
+            "duration": 600000
+          },
+          "type": "book",
+          "coverId": null
+        }
+      ]
+    }
+  ]
+}

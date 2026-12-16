@@ -58,6 +58,7 @@ describe("database", () => {
       "0028_youtube",
       "0029_youtube_worker",
       "0030_book_layout",
+      "0031_sermon_preached_on",
     ]);
     migrate(db);
     expect(pendingMigrations(sqlite)).toEqual([]);
@@ -78,7 +79,7 @@ describe("database", () => {
     const res = checkDatabaseFile(path);
     expect(res.ok).toBe(true);
     expect(res.problems).toEqual([]);
-    expect(res.migrationCount).toBe(31);
+    expect(res.migrationCount).toBe(32);
     expect(res.tableCounts.app_settings).toBe(1);
     expect(res.tableCounts.backup_runs).toBe(0);
   });

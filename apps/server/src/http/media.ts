@@ -16,6 +16,7 @@ import type { PodcastsApi } from "../podcasts/index.js";
 import type { PodcastScope } from "../podcasts/query.js";
 import type { ProgressService } from "../progress/service.js";
 import type { ScanService } from "../scan/service.js";
+import type { SermonsService } from "../sermons/service.js";
 import type { LibraryRef, StoreRegistry } from "../storage/registry.js";
 import type { MaybeCapable, PresignCapable, Storage } from "../storage/storage.js";
 import type { UsageService } from "../usage/service.js";
@@ -26,6 +27,8 @@ import type { HttpApp } from "./session.js";
 /** Phase 2 services the media routes need. */
 export interface MediaHttpDeps {
   items: ItemsService;
+  /** Sermons: their own list, detail and played toggle over the same item rows. */
+  sermons: SermonsService;
   progress: ProgressService;
   /** Phase 3: music browse, playlists and play history. */
   music: MusicService;

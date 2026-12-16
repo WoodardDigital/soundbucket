@@ -1,0 +1,1 @@
+ALTER TABLE `books` ADD `preached_on` text;

@@ -22,6 +22,7 @@ import { reportDownloadFailure } from "$lib/offline/report";
 import { player } from "$lib/player/engine.svelte";
 import { chapterIndexAt } from "$lib/player/position";
 import { progressStore } from "$lib/progress.svelte";
+import { isSermonLibrary } from "$lib/sermons";
 import { bookmarkStore, syncRuntime } from "$lib/sync-runtime.svelte";
 import ChapterList from "$lib/ui/ChapterList.svelte";
 import Cover from "$lib/ui/Cover.svelte";
@@ -41,14 +42,29 @@ let confirmRemove = $state(false);
 let confirmReset = $state(false);
 let token = 0;
 
+/** A light lookup: the sermon route answers for sermon ids only. */
+async function isSermon(itemId: string): Promise<boolean> {
+  try {
+    await api.sermon(itemId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function load(itemId: string): Promise<void> {
   const mine = ++token;
   loading = true;
   failure = null;
   const snapshot = () => downloads.recordOf(itemId)?.detail ?? null;
   let d: ItemDetail | null = null;
+  const toSermon = () => {
+    // A sermon lives under /sermons, downloaded or not.
+    if (mine === token) void goto(`/sermons/${encodeURIComponent(itemId)}`, { replaceState: true });
+  };
   if (session.offline) {
     d = snapshot();
+    if (d && isSermonLibrary(d.libraryId)) return toSermon();
     if (!d) failure = "offline";
   } else {
     try {
@@ -56,8 +72,11 @@ async function load(itemId: string): Promise<void> {
     } catch (err) {
       if (err instanceof ApiError && err.isNetwork) {
         d = snapshot();
+        if (d && isSermonLibrary(d.libraryId)) return toSermon();
         failure = d ? null : "offline";
       } else if (err instanceof ApiError && err.status === 404) {
+        // The book route answers 404 for a sermon id: ask the sermon route before trusting a stored copy.
+        if (await isSermon(itemId)) return toSermon();
         d = snapshot();
         if (d) void downloads.manager.markGone(itemId);
         else failure = "notfound";

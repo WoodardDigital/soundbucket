@@ -30,6 +30,7 @@ import com.woodarddigital.soundbucket.nav.Music as MusicRoute
 import com.woodarddigital.soundbucket.nav.Playlist
 import com.woodarddigital.soundbucket.nav.PodcastDetail
 import com.woodarddigital.soundbucket.nav.Podcasts as PodcastsRoute
+import com.woodarddigital.soundbucket.nav.SermonDetail
 import com.woodarddigital.soundbucket.nav.Sermons as SermonsRoute
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,7 +41,7 @@ import kotlin.reflect.KClass
 enum class MainTab(val label: String, val icon: SbIcon, val root: Any, private val owns: List<KClass<*>>) {
     Home("Home", SbIcon.Home, HomeRoute, listOf(HomeRoute::class, HomeCustomize::class)),
     Books("Books", SbIcon.Books, BooksRoute(), listOf(BooksRoute::class, BookDetail::class)),
-    Sermons("Sermons", SbIcon.Mic, SermonsRoute, listOf(SermonsRoute::class)),
+    Sermons("Sermons", SbIcon.Mic, SermonsRoute, listOf(SermonsRoute::class, SermonDetail::class)),
     Music(
         "Music", SbIcon.Music, MusicRoute(),
         listOf(MusicRoute::class, Album::class, Artist::class, Genre::class, Liked::class, Playlist::class),

@@ -135,7 +135,12 @@ const val MAX_HIDE_BATCH = 100
 
 internal object ContinueListeningSerializer : SkippingListSerializer<ContinueListeningEntry>(
     discriminator = "kind",
-    byValue = mapOf("book" to ItemSummary.serializer(), "episode" to EpisodeSummary.serializer()),
+    byValue = mapOf(
+        "book" to ItemSummary.serializer(),
+        // The server's SermonHomeCard is a SermonSummary plus the kind (series is an object, progress says `played`).
+        "sermon" to SermonSummary.serializer(),
+        "episode" to EpisodeSummary.serializer(),
+    ),
     whenMissing = "book",
 )
 

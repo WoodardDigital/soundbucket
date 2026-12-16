@@ -1,0 +1,67 @@
+{
+  "items": [
+    {
+      "id": "1bfd4cc6-0367-44f2-bcf5-093d988a1b96",
+      "libraryId": "e7362af9-0dac-42ab-bd9c-260e10e704c0",
+      "title": "Peace",
+      "preacher": {
+        "id": "8e5095e9-4290-45da-9f29-c2d1c954ae74",
+        "name": "Pastor Example"
+      },
+      "series": {
+        "id": "efe6abd7-c116-45cb-ad2d-b28aa0f6ba16",
+        "name": "Romans",
+        "position": 2
+      },
+      "preachedOn": "1990",
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396342002
+    },
+    {
+      "id": "798a441b-75f4-4d34-9447-71220eeb1c70",
+      "libraryId": "e7362af9-0dac-42ab-bd9c-260e10e704c0",
+      "title": "Grace",
+      "preacher": {
+        "id": "8e5095e9-4290-45da-9f29-c2d1c954ae74",
+        "name": "Pastor Example"
+      },
+      "series": {
+        "id": "efe6abd7-c116-45cb-ad2d-b28aa0f6ba16",
+        "name": "Romans",
+        "position": 1
+      },
+      "preachedOn": null,
+      "durationMs": 600000,
+      "coverUrl": null,
+      "coverHash": null,
+      "progress": null,
+      "addedAt": 1797396342002
+    }
+  ],
+  "total": 2,
+  "facets": {
+    "preachers": [
+      {
+        "id": "8e5095e9-4290-45da-9f29-c2d1c954ae74",
+        "name": "Pastor Example",
+        "count": 3
+      },
+      {
+        "id": "7a1ef127-5d57-4700-86b1-2c4027bf525b",
+        "name": "Teacher Sample",
+        "count": 2
+      }
+    ],
+    "series": [
+      {
+        "id": "efe6abd7-c116-45cb-ad2d-b28aa0f6ba16",
+        "name": "Romans",
+        "preacherId": "8e5095e9-4290-45da-9f29-c2d1c954ae74",
+        "count": 2
+      }
+    ]
+  }
+}

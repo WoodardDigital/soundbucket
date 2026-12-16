@@ -27,12 +27,13 @@ export const MCP_SEARCH_KINDS = [
   "artists",
   "genres",
   "books",
+  "sermons",
   "podcasts",
   "playlists",
 ] as const;
 export const McpSearchInput = z.object({
   query: z.string().min(1).max(200),
-  kinds: z.array(z.enum(MCP_SEARCH_KINDS)).min(1).max(7).optional(),
+  kinds: z.array(z.enum(MCP_SEARCH_KINDS)).min(1).max(8).optional(),
   limit: z
     .number()
     .int()
@@ -130,7 +131,7 @@ export const McpFollowPodcastInput = z
   });
 export const McpUnfollowPodcastInput = z.object({ podcastId: id });
 export const McpMarkFinishedInput = z.object({
-  kind: z.enum(["book", "episode"]),
+  kind: z.enum(["book", "sermon", "episode"]),
   id,
 });
 

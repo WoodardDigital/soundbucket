@@ -20,6 +20,7 @@ import type { PodcastsApi } from "../../src/podcasts/index.js";
 import { createProgressService } from "../../src/progress/service.js";
 import type { LibraryScanner } from "../../src/scan/scanner.js";
 import { ScanService } from "../../src/scan/service.js";
+import { createSermonsService } from "../../src/sermons/service.js";
 import { UsageEstimator } from "../../src/usage/estimate.js";
 import { UsageService } from "../../src/usage/service.js";
 import type { AuthEnv } from "./auth-env.js";
@@ -123,6 +124,8 @@ export interface SeedBook {
   addedAt?: number;
   chapters?: { startMs: number; endMs: number; title: string }[];
   subtitle?: string;
+  /** Sermons: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. */
+  preachedOn?: string;
 }
 
 /** Insert a finished book directly (what a scan would have written). */
@@ -138,7 +141,7 @@ export function seedBook(env: AuthEnv, b: SeedBook): { itemId: string; fileIds: 
     sql`INSERT INTO items (id, library_id, kind, source_key, title, sort_title, duration_ms, fingerprint, added_at, updated_at, missing_since) VALUES (${itemId}, ${b.libraryId}, 'book', ${b.sourceKey}, ${b.title}, ${b.title.toLowerCase()}, ${duration}, ${randomUUID()}, ${t}, ${t}, ${b.files.some((f) => f.missing) ? t : null})`,
   );
   run(
-    sql`INSERT INTO books (item_id, subtitle, metadata_source) VALUES (${itemId}, ${b.subtitle ?? null}, 'scan')`,
+    sql`INSERT INTO books (item_id, subtitle, preached_on, metadata_source) VALUES (${itemId}, ${b.subtitle ?? null}, ${b.preachedOn ?? null}, 'scan')`,
   );
   b.files.forEach((f, idx) => {
     const id = randomUUID();
@@ -226,6 +229,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
   let metrics!: Metrics;
   let scans!: ScanService;
   let items!: ReturnType<typeof createItemsService>;
+  let sermons!: ReturnType<typeof createSermonsService>;
   let progress!: ReturnType<typeof createProgressService>;
   let music!: MusicService;
   let playlists!: PlaylistService;
@@ -248,6 +252,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
     mediaDeps: (e) => {
       metrics = createMetrics({ version: "test", dbPath: join(tmpdir(), "unused.db") });
       items = createItemsService({ db: e.opened.db });
+      sermons = createSermonsService({ db: e.opened.db });
       metrics.setLibraryStats(() => items.libraryStats());
       usage = new UsageService({
         db: e.opened.db,
@@ -312,6 +317,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
       return {
         db: e.opened.db,
         items,
+        sermons,
         progress,
         music,
         playlists,

@@ -54,6 +54,8 @@ data class ContinueCard(
     val title: String,
     val subtitle: String,
     val percent: Int,
+    /** A sermon card (`kind: "sermon"`): it plays like a book but opens Sermon detail, and shows the preacher. */
+    val isSermon: Boolean = false,
 )
 
 /** The episode id of an episode card (its key is `episode:<id>`); null for a book. */
@@ -92,6 +94,7 @@ data class TileUi(
 /** Where a tap on a card of a customized row goes. */
 sealed interface HomeTarget {
     data class Book(val id: String) : HomeTarget
+    data class Sermon(val id: String) : HomeTarget
     data class Podcast(val id: String) : HomeTarget
     data class Album(val id: String) : HomeTarget
     data class Artist(val id: String) : HomeTarget
@@ -107,6 +110,7 @@ sealed interface HomeTarget {
 /** What a card opens; null for a card this app cannot open (a type from a newer server, a view it does not know). */
 fun HomeCard.target(): HomeTarget? = when (type) {
     "book" -> id?.let { HomeTarget.Book(it) }
+    "sermon" -> id?.let { HomeTarget.Sermon(it) }
     "podcast" -> id?.let { HomeTarget.Podcast(it) }
     "episode" -> (podcastId ?: id)?.let { HomeTarget.Podcast(it) }
     "album" -> id?.let { HomeTarget.Album(it) }
@@ -149,7 +153,7 @@ data class HomeRowUi(
 
 /** Which chip a pinned card belongs to (the web's `cardDomain`). */
 fun PinCardUi.homeFilter(): HomeFilter = when (val t = target) {
-    is HomeTarget.Book -> HomeFilter.BOOKS
+    is HomeTarget.Book, is HomeTarget.Sermon -> HomeFilter.BOOKS
     is HomeTarget.Podcast -> HomeFilter.PODCASTS
     is HomeTarget.Album, is HomeTarget.Artist, is HomeTarget.Playlist, is HomeTarget.Genre, HomeTarget.Liked -> HomeFilter.MUSIC
     is HomeTarget.Library -> when (t.kind) { "music" -> HomeFilter.MUSIC; "podcast" -> HomeFilter.PODCASTS; else -> HomeFilter.BOOKS }
@@ -214,7 +218,7 @@ data class HomeUiState(
         get() = when (filter) {
             HomeFilter.BOOKS, HomeFilter.PODCASTS -> emptyList()
             HomeFilter.ALL -> feed.tiles
-            HomeFilter.MUSIC -> feed.tiles.filter { it.kind != "book" }
+            HomeFilter.MUSIC -> feed.tiles.filter { it.kind != "book" && it.kind != "sermon" }
         }
 
     val showTiles: Boolean get() = tiles.isNotEmpty()
@@ -227,7 +231,7 @@ data class HomeUiState(
                     tiles = when (filter) {
                         HomeFilter.BOOKS, HomeFilter.PODCASTS -> emptyList()
                         HomeFilter.ALL -> row.tiles
-                        HomeFilter.MUSIC -> row.tiles.filter { it.kind != "book" }
+                        HomeFilter.MUSIC -> row.tiles.filter { it.kind != "book" && it.kind != "sermon" }
                     },
                 )
                 HomeKinds.CONTINUE, HomeKinds.CONTINUE_BOOKS, HomeKinds.CONTINUE_PODCASTS -> row.copy(

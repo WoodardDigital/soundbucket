@@ -37,6 +37,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import com.woodarddigital.soundbucket.admin.adminDestination
 import com.woodarddigital.soundbucket.books.booksDestination
+import com.woodarddigital.soundbucket.sermons.sermonsDestination
 import com.woodarddigital.soundbucket.core.designsystem.SbIconView
 import com.woodarddigital.soundbucket.core.designsystem.SbTheme
 import com.woodarddigital.soundbucket.core.designsystem.SbWidthClass
@@ -94,6 +95,7 @@ fun MainShell(
 fun NavGraphBuilder.mainGraph(nav: NavHostController, onSignOut: () -> Unit) {
     homeDestination(nav)
     booksDestination(nav)
+    sermonsDestination(nav)
     musicDestination(nav)
     podcastsDestination(nav)
     searchDestination(nav)

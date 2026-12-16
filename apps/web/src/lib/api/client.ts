@@ -137,6 +137,13 @@ import {
   type SegmentFlagPut,
   type SegmentFlagResponse,
   SegmentFlagResponse as SegmentFlagResponseSchema,
+  type SermonDetail,
+  SermonDetail as SermonDetailSchema,
+  type SermonProgress,
+  SermonProgress as SermonProgressSchema,
+  type SermonsQuery,
+  type SermonsResponse,
+  SermonsResponse as SermonsResponseSchema,
   type SessionResponse,
   SessionResponse as SessionResponseSchema,
   type SetupStatus,
@@ -835,6 +842,20 @@ export const api = {
       schema: ItemsResponseSchema,
     }),
   item: (id: string) => request<ItemDetail>(`/api/items/${enc(id)}`, { schema: ItemDetailSchema }),
+  sermons: (q: Partial<SermonsQuery> = {}, signal?: AbortSignal) =>
+    request<SermonsResponse>("/api/sermons", {
+      query: q as Record<string, string | number | undefined>,
+      signal,
+      schema: SermonsResponseSchema,
+    }),
+  sermon: (id: string) =>
+    request<SermonDetail>(`/api/sermons/${enc(id)}`, { schema: SermonDetailSchema }),
+  setSermonPlayed: (id: string, played: boolean) =>
+    request<SermonProgress>(`/api/sermons/${enc(id)}/played`, {
+      method: "POST",
+      body: { played },
+      schema: SermonProgressSchema,
+    }),
   stream: (id: string) =>
     request<StreamResponse>(`/api/items/${enc(id)}/stream`, { schema: StreamResponseSchema }),
   progressSince: async (updatedSince?: number) => {

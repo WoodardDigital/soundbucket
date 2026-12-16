@@ -10,6 +10,7 @@ import com.woodarddigital.soundbucket.nav.NewMusicRequest
 import com.woodarddigital.soundbucket.nav.PodcastDetail
 import com.woodarddigital.soundbucket.nav.Playlist
 import com.woodarddigital.soundbucket.nav.Search
+import com.woodarddigital.soundbucket.nav.SermonDetail
 
 /** Search is not a tab: Home and the Classic top bar open it (with `q` pre-filled). */
 fun NavGraphBuilder.searchDestination(nav: NavHostController) {
@@ -17,6 +18,7 @@ fun NavGraphBuilder.searchDestination(nav: NavHostController) {
         SearchScreen(
             onBack = { nav.popBackStack() },
             onBook = { nav.navigate(BookDetail(it)) },
+            onSermon = { nav.navigate(SermonDetail(it)) },
             onShow = { nav.navigate(PodcastDetail(it)) },
             onAlbum = { nav.navigate(Album(it)) },
             onArtist = { nav.navigate(Artist(it)) },

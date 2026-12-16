@@ -7,6 +7,7 @@ import { authorsLine } from "$lib/format";
 import { downloads } from "$lib/offline/downloads.svelte";
 import { progressStore } from "$lib/progress.svelte";
 import { groupBySeries } from "$lib/series";
+import { isSermonLibrary } from "$lib/sermons";
 import BookCard from "$lib/ui/BookCard.svelte";
 import BookRow from "$lib/ui/BookRow.svelte";
 import Chip from "$lib/ui/Chip.svelte";
@@ -138,7 +139,10 @@ function isFinished(b: ItemSummary): boolean {
 const localItems = $derived.by(() => {
   if (!local) return [];
   const needle = q.toLowerCase();
-  let list = downloads.completed.map((r) => r.detail as ItemSummary);
+  // Sermons have their own section: their downloads are not books.
+  let list = downloads.completed
+    .map((r) => r.detail as ItemSummary)
+    .filter((b) => !isSermonLibrary(b.libraryId));
   if (needle) {
     list = list.filter(
       (b) =>

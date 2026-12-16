@@ -137,6 +137,7 @@ describe("pins", () => {
     expect(cardPin(card({ type: "album", id: "x" }))).toEqual({ type: "album", id: "x" });
     expect(cardPin(card({ type: "liked", id: null }))).toEqual({ type: "liked" });
     expect(cardPin(card({ type: "episode", id: "e" }))).toBeNull();
+    expect(cardPin(card({ type: "sermon", id: "s" }))).toBeNull();
   });
 });
 
@@ -145,6 +146,7 @@ describe("cards", () => {
 
   it("links every kind of card", () => {
     expect(cardHref(c({ type: "book" }))).toBe("/books/i");
+    expect(cardHref(c({ type: "sermon" }))).toBe("/sermons/i");
     expect(cardHref(c({ type: "podcast" }))).toBe("/podcasts/i");
     expect(cardHref(c({ type: "episode", podcastId: "p" }))).toBe("/podcasts/p");
     expect(cardHref(c({ type: "album" }))).toBe("/music/albums/i");
@@ -162,6 +164,7 @@ describe("cards", () => {
 
   it("sorts cards into the Books, Music and Podcasts chips", () => {
     expect(cardDomain(c({ type: "book" }))).toBe("books");
+    expect(cardDomain(c({ type: "sermon" }))).toBe("books");
     expect(cardDomain(c({ type: "genre" }))).toBe("music");
     expect(cardDomain(c({ type: "episode" }))).toBe("podcasts");
     expect(cardDomain(c({ type: "library", kind: "podcast" }))).toBe("podcasts");

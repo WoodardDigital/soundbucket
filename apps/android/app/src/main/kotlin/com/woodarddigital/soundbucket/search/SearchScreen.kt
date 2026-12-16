@@ -68,6 +68,7 @@ import com.woodarddigital.soundbucket.core.designsystem.rememberSbWidthClass
 import com.woodarddigital.soundbucket.core.designsystem.songCount
 import com.woodarddigital.soundbucket.core.model.AlbumSummary
 import com.woodarddigital.soundbucket.core.model.ItemSummary
+import com.woodarddigital.soundbucket.sermons.SermonRow
 import com.woodarddigital.soundbucket.core.network.CoverSize
 import com.woodarddigital.soundbucket.podcasts.NoticeHost
 import com.woodarddigital.soundbucket.core.model.TrackSummary
@@ -97,6 +98,7 @@ fun SearchScreen(
     onArtist: (String) -> Unit,
     onPlaylist: (String) -> Unit,
     onRequestAlbum: (String) -> Unit,
+    onSermon: (String) -> Unit,
     vm: SearchViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -111,6 +113,7 @@ fun SearchScreen(
         onArtist = onArtist,
         onPlaylist = onPlaylist,
         onRequestAlbum = onRequestAlbum,
+        onSermon = onSermon,
         autofocus = vm.startedEmpty,
     )
 }
@@ -133,6 +136,7 @@ fun SearchContent(
     onRequestAlbum: (String) -> Unit,
     modifier: Modifier = Modifier,
     autofocus: Boolean = false,
+    onSermon: (String) -> Unit = {},
     now: Long = System.currentTimeMillis(),
 ) {
     val c = SbTheme.colors
@@ -152,7 +156,7 @@ fun SearchContent(
                     SearchBody.Searching -> item("searching") { Hint(SearchText.Searching) }
                     is SearchBody.None -> item("none") { Hint(SearchText.none(body.term)) }
                     is SearchBody.Error -> item("error") { SbErrorBanner(body.message, Modifier.padding(16.dp)) }
-                    is SearchBody.Results -> results(body, onBook, onShow, onAlbum, onArtist, onPlaylist, now, onEpisode = { player.playEpisode(it) }) { songs, id ->
+                    is SearchBody.Results -> results(body, onBook, onShow, onAlbum, onArtist, onPlaylist, now, onEpisode = { player.playEpisode(it) }, onSermon = onSermon) { songs, id ->
                         player.playTracks(songs, QueueContext("search", null, "Search"), startTrackId = id)
                     }
                 }
@@ -232,12 +236,17 @@ private fun LazyListScope.results(
     onPlaylist: (String) -> Unit,
     now: Long,
     onEpisode: (String) -> Unit,
+    onSermon: (String) -> Unit,
     onSong: (List<TrackSummary>, String) -> Unit,
 ) {
     if (body.books.isNotEmpty()) {
         if (body.showBooksHeader) item("h_books") { SbSectionHeader("Books", Modifier.padding(top = 8.dp)) }
         item("books_count") { Sub(SearchText.results(body.booksTotal), heading = false, topPad = 12) }
         items(body.books, key = { "book_${it.id}" }) { SearchBookRow(it, onClick = { onBook(it.id) }) }
+    }
+    if (body.sermons.isNotEmpty()) {
+        item("h_sermons") { SbSectionHeader("Sermons", Modifier.padding(top = 8.dp)) }
+        items(body.sermons, key = { "sermon_${it.id}" }) { SermonRow(it, onClick = { onSermon(it.id) }) }
     }
     if (body.podcastCount > 0) {
         item("h_podcasts") { SbSectionHeader("Podcasts", Modifier.padding(top = 8.dp)) }

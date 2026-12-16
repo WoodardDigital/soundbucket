@@ -761,7 +761,7 @@ item in a library the caller cannot see, or a hidden item (a missing or unreadab
 
 ### GET /api/items
 
-- Query: `kind` (only `book`), `library` (id), `q` (search text), `sort` (`added`, `title`, `author`,
+- Query: `kind` (only `book`), `library` (id), `layout` (`books` default: leaves out sermons libraries; `sermons` and `all` are kept for older clients, use `/api/sermons`), `q` (search text), `sort` (`added`, `title`, `author`,
   `progress`), `order` (`asc`, `desc`), `status` (`inprogress`, `notstarted`, `finished`), `limit` (1 to 200,
   default 50), `offset`.
 - Response: `{ "items": [ItemSummary], "total": number }`.
@@ -778,21 +778,22 @@ item in a library the caller cannot see, or a hidden item (a missing or unreadab
 
 ### GET /api/items/:id
 
-`ItemSummary` plus `description`, `publishYear`, `language`, `isbn`, `asin`, `files`
+`404 not_found` for a sermon (see Sermons below). `ItemSummary` plus `description`, `publishYear`, `language`, `isbn`, `asin`, `files`
 (`id, idx, offsetMs, durationMs, size, mime, codec, bitrate, downloadPath`), `chapters` (`idx, startMs, endMs, title`),
 `bookmarks` (the caller's, not deleted) and `canDownload`.
 
 ### GET /api/home
 
 ```json
-{ "continueListening": [ItemSummary | EpisodeSummary], "recentlyAdded": [ItemSummary | AlbumSummary],
+{ "continueListening": [ItemSummary | EpisodeSummary | SermonHomeCard], "recentlyAdded": [ItemSummary | AlbumSummary],
   "shortcuts": [ { "kind": "book" | "album" | "playlist", "id": "...", "title": "...", "coverHash": null } ],
   "newEpisodes": [EpisodeSummary] }
 ```
 
 - `continueListening` is the caller's unfinished books (`ItemSummary`) and unfinished episodes with progress
   (`EpisodeSummary`, `kind: "episode"`, see Podcasts below), newest progress first across both, at most 12. It never
-  contains an album: music has no progress. Branch on `kind`. A server with no podcast library sends only books, as before.
+  contains an album: music has no progress. A sermon in progress is a `SermonHomeCard` (`kind: "sermon"`: the
+  `SermonSummary` fields, see Sermons below), never an `ItemSummary`. Branch on `kind`. A server with no podcast library sends only books, as before.
 - `newEpisodes` (phase 4a) is up to 12 episodes of the shows the caller follows that are not finished and not
   started, newest first, published in the last 30 days. It is always present: an empty array when the caller has
   no podcast library or nothing is new. Older clients ignore it.
@@ -823,10 +824,13 @@ above is unchanged. Hidden rows are left out; rows come in layout order.
 ```
 
 `HomeCard` is the existing card of that thing (`ItemSummary`, `EpisodeSummary`, `AlbumSummary`, `PodcastSummary`, ...)
-plus `type` (`book`, `podcast`, `album`, `artist`, `playlist`, `library`, `genre`, `liked`, `view`, `episode`),
+plus `type` (`book`, `podcast`, `album`, `artist`, `playlist`, `library`, `genre`, `liked`, `view`, `episode`, `sermon`),
 `id` (`null` for `liked` and `view`), `view` (view cards only), `title`, `subtitle?` (authors, artist, show, "N tracks"),
-`coverHash`, `coverId` (id to put in `/api/items/<coverId>/cover`; `null` without a cover) and, for books and episodes,
+`coverHash`, `coverId` (id to put in `/api/items/<coverId>/cover`; `null` without a cover) and, for books, sermons and episodes,
 `progress` as before with `position` and `duration` (= `positionMs`, `durationMs`) added. Branch on `type`.
+
+A sermon card (`type: "sermon"`, in `continue` rows only; it links to `/sermons/<id>` and its subtitle is the preacher)
+is never in `continue_books`, `recently_added` or pins, which hold books only.
 
 Row kinds and default limits: `shortcuts` 8 (`shortcuts` cards use `kind` `book`/`album`/`playlist`/`liked`, as the
 legacy tiles), `continue` 12, `continue_books` 6, `continue_podcasts` 6, `new_episodes` 10, `recently_added` 20,
@@ -901,6 +905,55 @@ Undo. Answers `204`, also when the episode was not hidden (idempotent).
 `{ "bookmarks": [Bookmark] }`.
 
 ---
+
+## Sermons (`routes/sermons.ts`)
+
+Sermons are their own section, separate from Books. A sermon is still an item (one audio file) in a library whose
+`bookLayout` is `sermons`; its `preacher` is the book's author and its `series` the book's series. Every route needs a
+session and is scoped to the sermons libraries the caller can reach: a sermon in another library, a book id or an unknown
+id is `404 not_found`. Streaming, downloads, bookmarks and progress writes keep using the item routes with the sermon's
+id (`GET /api/items/:id/stream`, `.../files/:fileId/download`, `.../cover`, `PUT /api/progress/books/:itemId`,
+`POST /api/sync`). `GET /api/items/:id` and `GET /api/items` never return a sermon. Scans fill `preachedOn` for sermons only
+(file name `1985-03-10`, `1985.03.10` or `03-10-1985`; else a `date` / `recording_date` / `TDRC` tag; else a bare year from
+the file name (`(1985)`, `1985`), a year-only date tag or the `year` tag; unparseable values stay `null`).
+
+```json
+SermonSummary = { "id": "...", "libraryId": "...", "title": "...",
+  "preacher": { "id": "...", "name": "..." } | null,
+  "series": { "id": "...", "name": "...", "position": 2 | null } | null,
+  "preachedOn": "1985-03-10" | "1985-03" | "1985" | null,
+  "durationMs": 0 | null, "coverUrl": "/api/items/<id>/cover?v=<hash>" | null, "coverHash": "..." | null,
+  "progress": { "positionMs": 0, "durationMs": 0, "played": false, "updatedAt": 0 } | null,
+  "addedAt": 0 }
+SermonDetail = SermonSummary + { "canDownload": boolean, "files": [ItemFile] }   // files as in GET /api/items/:id
+```
+
+`progress` is the caller's own. `coverHash` is an addition to the contract (the web cover component keys on it).
+
+### GET /api/sermons
+
+- Query: `preacher` (a preacher id from `facets`), `series` (a series id from `facets`), `q` (search text: title, preacher,
+  series; no letters or digits is `400 invalid_request`), `status` (`all` default, `unplayed`, `inprogress`, `played`),
+  `sort` (`newest` default, `oldest`, `title`), `limit` (1 to 200, default 50), `offset`.
+- Response: `{ "items": [SermonSummary], "total": number, "facets": { "preachers": [{ "id", "name", "count" }],
+  "series": [{ "id", "name", "preacherId", "count" }] } }`.
+- `newest` orders by `preachedOn` descending (a full date beats a bare year of the same year), then `addedAt`;
+  sermons without a date come last. `oldest` is the mirror. `unplayed` is no progress or position 0 and not finished;
+  `inprogress` is position above 0 and not finished; `played` is finished.
+- Facets cover the caller's sermons libraries and ignore `q`, `status`, `preacher` and `series`, except that `preacher`
+  narrows the series list. Preachers are sorted by name, series by name. `preacherId` of a series is the preacher with
+  most of its sermons (`null` when none has a preacher).
+
+### GET /api/sermons/:id
+
+`SermonDetail`. `404 not_found` when the id is not a sermon the caller can reach.
+
+### POST /api/sermons/:id/played
+
+Body `{ "played": boolean }` (`400 invalid_request` otherwise). Writes the caller's book progress and answers the new
+`SermonProgress` (`{ positionMs, durationMs, played, updatedAt }`). Played: `positionMs = durationMs`, finished. Unplayed:
+position 0, not finished. Last write wins like any progress write (stamped after the newest existing write); no play
+history is recorded. Rate-limited like progress writes (`429`).
 
 ## Playback and downloads (`routes/playback.ts`)
 
@@ -2908,12 +2961,15 @@ existing users, recovery codes, any credential, Drive libraries and connections,
 kind), `get_album`, `get_artist`, `get_genre`, `browse_music` (`recent`, `years`, `genres`), `list_playlists`,
 `get_playlist` (id or `liked`), `listening_stats` (7d, 30d, 90d, 365d, all), `recently_played`, `list_liked`,
 `suggest_tracks` (radio engine, up to 100), `preview_smart_playlist`, `books_in_progress`, `list_podcasts`.
+`search` takes the kinds `tracks`, `albums`, `artists`, `genres`, `books`, `sermons`, `podcasts`, `playlists`; `sermons`
+returns `{ id, title, preacher, series, preachedOn, durationMs, progress, url }` (`url` is `<SB_PUBLIC_URL>/sermons/<id>`) from
+the sermons libraries the member can reach. `books` and `books_in_progress` never return sermons.
 
 `library:write` (14; the podcast three only when podcasts are enabled): `create_playlist`, `add_to_playlist`,
 `reorder_playlist` (must list exactly the current tracks), `rename_playlist`, `set_playlist_cover`,
 `create_smart_playlist`, `update_smart_playlist`, `freeze_smart_playlist`, `save_suggestions_as_playlist`,
 `like_tracks`, `unlike_tracks` (up to 200 ids), `follow_podcast` (a podcast id, or a new feed URL through the
-guarded fetcher), `unfollow_podcast`, `mark_finished` (book or episode).
+guarded fetcher), `unfollow_podcast`, `mark_finished` (`kind` `book`, `sermon` or `episode`; a sermon id is refused as a book and the other way round).
 
 `requests` (4; only for members who may request, same caps and approval rules as the Requests page):
 `search_album_to_request`, `request_album`, `list_my_requests`, `cancel_request`.
