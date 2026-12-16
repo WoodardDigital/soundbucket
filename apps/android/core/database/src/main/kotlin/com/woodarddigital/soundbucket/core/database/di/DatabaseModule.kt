@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import com.woodarddigital.soundbucket.core.database.MIGRATION_1_2
 import com.woodarddigital.soundbucket.core.database.MIGRATION_2_3
 import com.woodarddigital.soundbucket.core.database.MIGRATION_3_4
+import com.woodarddigital.soundbucket.core.database.MIGRATION_4_5
 import com.woodarddigital.soundbucket.core.database.SoundBucketDatabase
 import com.woodarddigital.soundbucket.core.database.dao.AlbumDao
 import com.woodarddigital.soundbucket.core.database.dao.ArtistDao
@@ -34,7 +35,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     /** Add each new `Migration` here (v1 is the first schema). No destructive fallback is configured on purpose. */
-    internal val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    internal val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
     @Provides
     @Singleton

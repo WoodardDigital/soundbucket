@@ -23,6 +23,8 @@ data class LibraryEntity(
     @ColumnInfo(name = "isPrivate") val isPrivate: Boolean = false,
     val sharedBy: String? = null,
     val position: Int = 0,
+    /** Book libraries: `folders` or `sermons`; null when the server did not say (treat as `folders`). */
+    val bookLayout: String? = null,
 )
 
 /**

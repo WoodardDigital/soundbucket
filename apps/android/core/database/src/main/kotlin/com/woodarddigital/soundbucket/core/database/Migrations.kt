@@ -40,3 +40,13 @@ internal val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE `artists` ADD COLUMN `coverHash` TEXT DEFAULT NULL")
     }
 }
+
+/**
+ * v4 -> v5: a library's book layout, so the Sermons tab and the Books filter know which libraries hold sermons.
+ * Old rows read null (folders) until the next `GET /api/me` replaces them.
+ */
+internal val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `libraries` ADD COLUMN `bookLayout` TEXT DEFAULT NULL")
+    }
+}

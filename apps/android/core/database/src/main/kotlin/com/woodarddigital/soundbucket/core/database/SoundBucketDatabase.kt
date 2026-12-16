@@ -82,7 +82,7 @@ import com.woodarddigital.soundbucket.core.database.entity.TrackGenreEntity
         AutoRuleEntity::class,
         PlaylistAliasEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class SoundBucketDatabase : RoomDatabase() {

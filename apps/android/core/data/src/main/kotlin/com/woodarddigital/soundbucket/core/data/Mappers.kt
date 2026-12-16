@@ -66,6 +66,7 @@ internal fun MeLibrary.toEntity(position: Int = 0) = LibraryEntity(
     isPrivate = isPrivate ?: false,
     sharedBy = sharedBy,
     position = position,
+    bookLayout = bookLayout,
 )
 
 internal fun LibraryEntity.toModel() = MeLibrary(
@@ -79,6 +80,7 @@ internal fun LibraryEntity.toModel() = MeLibrary(
     storageType = storageType,
     isPrivate = isPrivate,
     sharedBy = sharedBy,
+    bookLayout = bookLayout,
 )
 
 // --- people / refs ---

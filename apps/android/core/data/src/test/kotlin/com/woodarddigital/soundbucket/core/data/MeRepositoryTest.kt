@@ -139,6 +139,19 @@ class MeRepositoryTest : SyncTestBase() {
     }
 
     @Test
+    fun sermonsLayoutSurvivesTheLibraryTable() = runBlocking {
+        // The Sermons tab and the Books filter read the cached table, not the response: the layout must round-trip.
+        routes["/api/me"] = {
+            json(me(listOf(lib("b", "book", ""","bookLayout":"folders""""), lib("s", "book", ""","bookLayout":"sermons""""))))
+        }
+        val r = repo()
+        r.refresh()
+        val s = r.current()
+        assertEquals(listOf("s"), s.sermonLibraries.map { it.id })
+        assertEquals(listOf("b"), s.bookLibraries.map { it.id })
+    }
+
+    @Test
     fun librariesLandInTheTableInServerOrderAndRemovedOnesDisappear() = runBlocking {
         routes["/api/me"] = { json(me(listOf(lib("z", "book"), lib("a", "book")))) }
         val r = repo()

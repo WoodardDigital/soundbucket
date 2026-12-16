@@ -147,6 +147,23 @@ class MigrationTest {
     }
 
     @Test
+    fun migratesFourToFiveAndAddsTheLibraryBookLayout() {
+        helper.createDatabase(name, 4).use { sql ->
+            sql.execSQL(
+                "INSERT INTO libraries (id, name, kind, role, canDownload, canUpload, owned, storageType, isPrivate, position) " +
+                    "VALUES ('l1', 'Sermons', 'book', 'library_admin', 1, 1, 1, 'gdrive', 1, 0)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 5, true, *DatabaseModule.MIGRATIONS).use { sql ->
+            sql.query("SELECT name, bookLayout FROM libraries WHERE id = 'l1'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Sermons", it.getString(0))
+                assertTrue(it.isNull(1))
+            }
+        }
+    }
+
+    @Test
     fun everyMigrationEndsAtTheCurrentVersion() {
         // A gap in the chain (a schema bump without a migration) fails here instead of on a user's phone.
         val context = ApplicationProvider.getApplicationContext<Context>()
