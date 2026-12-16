@@ -242,7 +242,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
         scans.start(lib, { trigger: "manual" });
     },
     libraryLayoutChanged: (lib) => {
-      if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true });
+      if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true, fresh: true });
     },
     auth: { requireTotp: "none", ...opts.auth },
     mediaDeps: (e) => {

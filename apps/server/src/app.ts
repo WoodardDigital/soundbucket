@@ -617,7 +617,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
           driveRuntime?.watch(lib.id);
         },
         libraryLayoutChanged: (lib) => {
-          if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true });
+          if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true, fresh: true });
         },
         uploads,
         drive,

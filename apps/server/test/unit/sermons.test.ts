@@ -381,6 +381,42 @@ describe("sermons libraries over HTTP", () => {
     ).toBe(before);
   });
 
+  it("flipping the layout off and back on mid-scan ends grouped by the final layout", async () => {
+    const { id, alice } = await seeded("sermons");
+    expect(books(id)).toHaveLength(3);
+    // Hold the next scan in its Drive refresh so the second change arrives while it is running.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let entered: () => void = () => undefined;
+    const inside = new Promise<void>((r) => {
+      entered = r;
+    });
+    e.scans.setPrepare(async (lib, ctx) => {
+      entered();
+      await held;
+      return e.runtime.prepare(lib, ctx);
+    });
+    const off = await e.api.patch(
+      `/api/libraries/${id}`,
+      { bookLayout: "folders" },
+      { cookie: alice.cookie },
+    );
+    expect(off.statusCode).toBe(200);
+    await inside; // the folders run has started and read the folders row
+    const on = await e.api.patch(
+      `/api/libraries/${id}`,
+      { bookLayout: "sermons" },
+      { cookie: alice.cookie },
+    );
+    expect(on.statusCode).toBe(200);
+    release();
+    await e.scans.idle();
+    await e.scans.idle();
+    expect(books(id).map((b) => b.n)).toEqual([1, 1, 1]);
+  });
+
   it("admin PATCH accepts bookLayout and returns it", async () => {
     const { first } = await seeded();
     const admin = await e.user("root", { admin: true });

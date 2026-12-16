@@ -246,6 +246,11 @@ export class ScanService {
       full?: boolean;
       force?: boolean;
       confirmedGone?: Iterable<string>;
+      /**
+       * The library itself changed (its layout): a run that has already started read the old row,
+       * so joining it is not enough. Queue a whole-library run behind it instead.
+       */
+      fresh?: boolean;
     },
   ): { run: ScanRunView; alreadyRunning: boolean } {
     const id = library.id;
@@ -260,18 +265,24 @@ export class ScanService {
       this.enqueue(id, slot);
       return { run: this.view(slot.runId), alreadyRunning: false };
     }
-    if (cur.scope === null) {
-      if (!cur.started) for (const k of opts.confirmedGone ?? []) cur.confirmedGone.add(k);
+    if (cur.scope === null && !(opts.fresh && cur.started)) {
+      if (!cur.started) {
+        for (const k of opts.confirmedGone ?? []) cur.confirmedGone.add(k);
+        if (opts.full && !cur.full) {
+          cur.full = true;
+          this.d.db.update(scanRuns).set({ full: true }).where(eq(scanRuns.id, cur.runId)).run();
+        }
+      }
       return { run: this.view(cur.runId), alreadyRunning: true };
     }
-    if (!cur.started) {
+    if (!cur.started && cur.scope !== null) {
       // Queued scoped run that has not listed yet: the whole-library run replaces it.
       this.absorb(cur, opts.trigger, opts);
       for (const k of opts.confirmedGone ?? []) cur.confirmedGone.add(k);
       cur.force = opts.force ?? false;
       return { run: this.view(cur.runId), alreadyRunning: false };
     }
-    // A scoped run is executing: the whole-library run waits behind it.
+    // A scoped run (or, for `fresh`, any run) is executing: the whole-library run waits behind it.
     const nxt = this.next.get(id);
     if (!nxt) {
       const slot = this.create(id, opts.trigger, {
@@ -285,6 +296,10 @@ export class ScanService {
     }
     if (nxt.scope === null) {
       for (const k of opts.confirmedGone ?? []) nxt.confirmedGone.add(k);
+      if (opts.full && !nxt.full) {
+        nxt.full = true;
+        this.d.db.update(scanRuns).set({ full: true }).where(eq(scanRuns.id, nxt.runId)).run();
+      }
       return { run: this.view(nxt.runId), alreadyRunning: true };
     }
     this.absorb(nxt, opts.trigger, opts);
