@@ -3,7 +3,8 @@
  *
  * Subprocess safety (hard rule 4 exception): `spawn(path, args[])`, never a shell; URLs are rebuilt
  * from validated ids (`input.ts`), a member-supplied URL is never an argument; the environment is
- * rebuilt from scratch (no `SB_*`, so `SB_SECRET_KEY` never reaches the child); a private job dir,
+ * rebuilt from scratch (no `SB_*` is passed on, which only limits accidental leakage: the child runs as the
+ * same OS user, so it could still read `/proc/$PPID/environ`; this is hygiene, not a security boundary); a private job dir,
  * a wall-clock timeout and an output cap; stderr is truncated and classified, then discarded.
  *
  * Every invocation goes through an injectable `YtdlpRunner`, so tests never start a process.
@@ -64,7 +65,7 @@ export interface YtdlpResult {
 
 export type YtdlpRunner = (req: YtdlpRequest) => Promise<YtdlpResult>;
 
-/** The real runner. The environment is rebuilt: only `PATH`, `HOME`, `TZ` and locale. */
+/** The real runner. The environment is rebuilt (only `PATH`, `HOME`, `TZ`, locale) to avoid accidental leakage; it is not a security boundary (same user, so `/proc/$PPID/environ` stays readable). */
 export const spawnRunner: YtdlpRunner = (req) =>
   new Promise((resolve) => {
     const child = spawn(req.bin, req.args, {
@@ -126,7 +127,8 @@ export function commonArgs(cfg: YoutubeSettings): string[] {
     "--no-exec",
     "--no-cache-dir",
     "--use-extractors",
-    "youtube",
+    "youtube,youtube:tab",
+    "--no-plugin-dirs",
     "--js-runtimes",
     cfg.jsRuntime,
     "--sleep-requests",
@@ -584,7 +586,7 @@ export function createYtdlpTool(deps: YtdlpToolDeps) {
       };
     },
 
-    /** Download the latest release, verify its SHA-256 and a `--version` self-test, then swap atomically. */
+    /** Download the latest release, check its SHA-256 against the SHA2-256SUMS of the same release (an integrity check, not a signature), run a `--version` self-test, then swap atomically. */
     async update(): Promise<UpdateOutcome> {
       if (deps.cfg.ytdlpPath || !deps.fetchRelease) return "failed";
       const asset = arch() === "arm64" ? "yt-dlp_linux_aarch64" : "yt-dlp_linux";

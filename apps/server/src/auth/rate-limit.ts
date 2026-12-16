@@ -118,6 +118,8 @@ export interface AuthRateLimiters {
   radio: RateLimiter;
   /** Podcast management writes per session: 20 per minute. */
   feedWrite: RateLimiter;
+  /** `POST /api/youtube/resolve` per user (not per session, so extra sessions don't multiply it): 20 per minute. */
+  youtubeResolve: RateLimiter;
   /** Podcast discovery searches per session: 20 per minute. */
   discoverSearch: RateLimiter;
   /** Audio-cache builds started per session (`POST /api/episodes/:id/audio`): 10 per minute. */
@@ -169,6 +171,7 @@ export function createAuthRateLimiters(now?: () => number): AuthRateLimiters {
     progressWrite: new RateLimiter({ limit: 120, windowMs: 60_000, now }),
     radio: new RateLimiter({ limit: 30, windowMs: 60_000, now }),
     feedWrite: new RateLimiter({ limit: 20, windowMs: 60_000, now }),
+    youtubeResolve: new RateLimiter({ limit: 20, windowMs: 60_000, now }),
     discoverSearch: new RateLimiter({ limit: 20, windowMs: 60_000, now }),
     audioBuild: new RateLimiter({ limit: 10, windowMs: 60_000, now }),
     uploadStart: new RateLimiter({ limit: 20, windowMs: FIFTEEN_MIN, now }),

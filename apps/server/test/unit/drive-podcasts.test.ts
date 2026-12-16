@@ -62,7 +62,7 @@ async function mk(o: { config?: Partial<DriveSettings> } = {}): Promise<Env> {
     SB_S3_ACCESS_KEY_ID: "k",
     SB_S3_SECRET_ACCESS_KEY: "s",
     SB_DATA_DIR: dataDir,
-    SB_PODCAST_ALLOW_HOSTS: "127.0.0.1",
+    SB_PODCAST_ALLOW_HOSTS: "127.0.0.1:*",
     SB_PODCAST_PRESERVE_CONCURRENCY: "1",
     SB_PODCAST_RETENTION_GRACE_HOURS: "0",
     SB_LOG_LEVEL: "silent",

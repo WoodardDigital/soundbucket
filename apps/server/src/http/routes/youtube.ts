@@ -63,7 +63,8 @@ export function youtubeRoutes(
     if (addable.length === 0) throw notFound("library");
     p.service.requireEnabled();
     yt.requireEnabled();
-    limit(req);
+    const lim = h.svc.rateLimiters.youtubeResolve.hit(user.id);
+    if (!lim.allowed) h.refuse(req, "youtube_resolve", lim.retryAfterSec);
     const r = await yt.resolve(body.input);
     let existing: string | undefined;
     for (const libId of addable) {

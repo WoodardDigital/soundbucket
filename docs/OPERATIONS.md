@@ -205,7 +205,9 @@ the bucket, and makes outbound requests to publishers. See [Podcast libraries](#
 | `SB_PODCAST_BACKFILL_MAX` | `200` | Largest "also keep the newest N existing episodes" a request may ask for. |
 | `SB_PODCAST_PROXY_ALL` | `false` | Play every episode through the server instead of from the publisher. |
 | `SB_PODCAST_PROXY_MAX_PER_USER` | `2` | Concurrent proxy playback streams per user, 1 to 16. More gives `429 too_many_downloads`. Downloads use the phase 2 caps. |
-| `SB_PODCAST_ALLOW_HOSTS` | empty | Host names, IPs, `host:port` entries or CIDRs, comma separated, exempt from the address and port rules. For a feed on your own network. Environment only, never settable through the API. See [The outbound address policy](#the-outbound-address-policy). |
+| `SB_PODCAST_ALLOW_HOSTS` | empty | Host names, IPs, `host:port` entries or CIDRs, comma separated, exempt from the address and port rules. An IP or CIDR entry without a port allows ports 80 and 443 only; write `ip:*` for every port. For a feed on your own network. Environment only, never settable through the API. See [The outbound address policy](#the-outbound-address-policy). |
+| `SB_YT_AUTO_UPDATE` | `false` | `true` makes the server update its own yt-dlp daily. Off by default so the yt-dlp pinned in the image is the one that runs. The admin "Update now" button still works; either way the download is checked only against the SHA2-256SUMS file published with the same release (an integrity check, not a signature). |
+| `SB_WORKER_ALLOW_IPS` | empty | IPs or CIDRs, comma separated, that may call `/api/worker/*` (the remote fetch worker). Empty means any address. Other clients get `403` before any token is checked. The client address is the one the server already trusts (`SB_TRUSTED_PROXIES`, `SB_CLIENT_IP_HEADER`). An entry that does not parse stops the server at startup. |
 | `SB_PODCAST_SEARCH_ENABLED` | `true` | `false` turns off discovery (the directory search when adding a show). |
 | `SB_PODCAST_SEARCH_URL` | `https://itunes.apple.com/search` | The directory search endpoint. Must be `https` unless its host is on the allow-list. |
 | `SB_PODCAST_SEARCH_COUNTRY` | `US` | Two-letter country code sent with each search. |
@@ -1049,7 +1051,10 @@ cannot be used to map your network.
 **`SB_PODCAST_ALLOW_HOSTS`** is the only way to reach a host on your own network (a self-hosted feed, a podcast tool on
 the LAN). Entries are host names, IPs, `host:port` or CIDRs, comma separated, for example
 `feeds.lan,10.0.0.0/24,192.168.1.5:8080`. A matching host is exempt from the address and port rules, nothing else is
-widened. It can be set only in the environment, never through the API, so a library admin cannot use it. Treat it as a
+widened. An entry matches only a URL whose host is that name, or is itself an IP literal inside that IP or CIDR; a
+different host name that merely resolves into a listed address stays blocked. An IP or CIDR entry with no port allows
+ports 80 and 443 only; give `10.0.0.5:8080` for one port or `10.0.0.5:*` to allow every port of that single address
+(a CIDR cannot carry a port). It can be set only in the environment, never through the API, so a library admin cannot use it. Treat it as a
 security decision: anything a manager can add as a feed can then reach the listed hosts, and the server prints a startup
 warning whenever it is set.
 

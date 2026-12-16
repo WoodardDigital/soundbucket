@@ -111,6 +111,12 @@ export interface WorkerDeps {
   sleep?: (ms: number) => Promise<void>;
   /** An upload that sends nothing for this long is dropped. */
   uploadIdleMs?: number;
+  /** Minimum average chunk throughput once `uploadSlowGraceMs` has passed (default 16 KiB/s). */
+  uploadMinBytesPerSec?: number;
+  /** Grace before the average-throughput rule applies (default 30 s). */
+  uploadSlowGraceMs?: number;
+  /** How often the throughput rule is checked (default 5 s). */
+  uploadSlowCheckMs?: number;
 }
 
 export type Worker = typeof fetchWorkers.$inferSelect;
@@ -127,6 +133,9 @@ export function createWorkers(deps: WorkerDeps) {
   const { db, cfg, now, hooks } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const idleMs = deps.uploadIdleMs ?? 30_000;
+  const minBps = deps.uploadMinBytesPerSec ?? 16 * 1024;
+  const slowGraceMs = deps.uploadSlowGraceMs ?? 30_000;
+  const slowCheckMs = deps.uploadSlowCheckMs ?? 5_000;
   const limiter = new RateLimiter({ limit: cfg.workerRpm, windowMs: MIN, now });
   const hardCapMs = cfg.jobTimeoutMinutes * MIN;
   const leaseMs = cfg.leaseSeconds * 1000;
@@ -686,6 +695,16 @@ export function createWorkers(deps: WorkerDeps) {
         timer = setTimeout(() => ac.abort(new Error("idle")), idleMs);
       };
       bump();
+      // A trickling upload (a byte now and then keeps the idle timer alive) must not hold the slot:
+      // after the grace period the average rate must stay above the minimum, as in the slow-body rule of the podcast fetcher.
+      const startedMs = Date.now();
+      const slowTimer = setInterval(() => {
+        const elapsed = Date.now() - startedMs;
+        if (elapsed >= slowGraceMs && n < (minBps * elapsed) / 1000) {
+          ac.abort(new Error("too slow"));
+        }
+      }, slowCheckMs);
+      slowTimer.unref();
       a.signal?.addEventListener("abort", () => ac.abort(new Error("aborted")), { once: true });
       const count = new Transform({
         transform(chunk: Buffer, _enc, cb) {
@@ -703,6 +722,7 @@ export function createWorkers(deps: WorkerDeps) {
         throw err(400, "bad_chunk", "The chunk did not arrive intact.");
       } finally {
         clearTimeout(timer);
+        clearInterval(slowTimer);
       }
       if (n !== a.contentLength) {
         await truncate(path, j.receivedBytes).catch(() => undefined);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PodcastsApi } from "../../podcasts/index.js";
 import type { Worker } from "../../youtube/workers.js";
 import { WORKER_PROTOCOL } from "../../youtube/workers.js";
+import { trustedPeerMatcher } from "../client-ip.js";
 import type { HttpContext } from "../context.js";
 import { HttpError, parse, unauthorized } from "../errors.js";
 import type { MediaHttpDeps } from "../media.js";
@@ -71,9 +72,26 @@ export function workerRoutes(
       done(null, payload);
     });
 
+    // Every route registered in this plugin is marked as a worker route: the session hook only skips
+    // `/api/worker/*` routes carrying this marker (and answers 401 to any other route under the prefix).
+    inst.addHook("onRoute", (route) => {
+      route.config = { ...(route.config as object | undefined), worker: true };
+    });
+
+    // Optional network allow-list, checked before any token work: a client outside it gets 403.
+    const allowIps = yt.workerAllowIps();
+    const ipAllowed = allowIps.length > 0 ? trustedPeerMatcher(allowIps) : null;
+
     inst.addHook("onRequest", async (req) => {
       const fails = h.svc.rateLimiters.workerAuthFail;
       const ip = h.clientIp(req);
+      if (ipAllowed && !ipAllowed(ip)) {
+        throw new HttpError(
+          403,
+          "worker_ip_not_allowed",
+          "This address may not use the worker API.",
+        );
+      }
       const gate = fails.check(ip);
       if (!gate.allowed) h.refuse(req, "worker_auth", gate.retryAfterSec);
       const r = ws.authenticate(req.headers.authorization);

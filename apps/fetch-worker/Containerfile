@@ -40,7 +40,7 @@ COPY --from=ytdlp /opt/yt-dlp/yt-dlp /opt/yt-dlp/yt-dlp
 COPY --from=build /app/package.json /app/package.json
 COPY --from=build /app/dist /app/dist
 # The updatable copy of yt-dlp lives in the /state volume (the root filesystem is read-only); it is
-# seeded from the pinned one above and updates itself (SBF_YTDLP_UPDATE=daily|startup|off).
+# seeded from the pinned one above; it only updates itself if SBF_YTDLP_UPDATE=startup|daily (default off).
 ENV NODE_ENV=production \
     SBF_STATE_DIR=/state \
     SBF_YTDLP_PATH=/state/yt-dlp \

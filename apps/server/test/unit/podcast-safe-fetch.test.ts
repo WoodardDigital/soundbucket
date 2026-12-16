@@ -154,6 +154,25 @@ describe("safeFetch: address pinning and policy", () => {
   });
 });
 
+describe("safeFetch: address entries do not exempt other hostnames", () => {
+  it("an unlisted name resolving into an allow-listed CIDR is still blocked", async () => {
+    const r = rig({
+      routes: () => reply(200, {}, "hi"),
+      dns: () => [{ address: "10.1.2.3", family: 4 }],
+      allow: "10.1.0.0/16",
+    });
+    await expect(
+      r.fetch({ url: "https://evil.example.com/f", purpose: "poll" }),
+    ).rejects.toMatchObject({ code: "blocked_address" });
+    expect(r.calls).toHaveLength(0);
+  });
+  it("the IP literal itself, on a web port, is allowed", async () => {
+    const r = rig({ routes: () => reply(200, {}, "hi"), allow: "10.1.0.0/16" });
+    await readAll(await r.fetch({ url: "http://10.1.2.3/f", purpose: "poll" }));
+    expect(r.calls[0]).toMatchObject({ address: "10.1.2.3", port: 80 });
+  });
+});
+
 describe("safeFetch: redirects", () => {
   const to = (location: string) => reply(302, { location });
 

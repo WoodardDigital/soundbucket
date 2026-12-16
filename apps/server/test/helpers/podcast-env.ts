@@ -341,6 +341,8 @@ export interface PodcastEnvOptions {
   youtubeSleep?: PodcastsDeps["youtubeSleep"];
   youtubeListWaitMs?: PodcastsDeps["youtubeListWaitMs"];
   youtubeBackends?: PodcastsDeps["youtubeBackends"];
+  youtubeLocalGate?: PodcastsDeps["youtubeLocalGate"];
+  youtubeWorkerUpload?: PodcastsDeps["youtubeWorkerUpload"];
   downloads?: { maxPerUser: number; maxBgPerUser: number };
   /** Phase 9b: mount the OAuth and MCP endpoints. */
   mcp?: { admin?: boolean };
@@ -409,7 +411,7 @@ export function makePodcastEnv(o: PodcastEnvOptions = {}) {
     SB_S3_SECRET_ACCESS_KEY: "s",
     SB_DATA_DIR: dataDir,
     SB_S3_READ_ONLY: o.readOnly ? "true" : "false",
-    SB_PODCAST_ALLOW_HOSTS: o.allow ?? "127.0.0.1",
+    SB_PODCAST_ALLOW_HOSTS: o.allow ?? "127.0.0.1:*",
     SB_PODCAST_PRESERVE_CONCURRENCY: "1",
     SB_LOG_LEVEL: "silent",
     ...o.settings,
@@ -441,6 +443,8 @@ export function makePodcastEnv(o: PodcastEnvOptions = {}) {
         youtubeSleep: o.youtubeSleep,
         youtubeListWaitMs: o.youtubeListWaitMs,
         youtubeBackends: o.youtubeBackends,
+        youtubeLocalGate: o.youtubeLocalGate,
+        youtubeWorkerUpload: o.youtubeWorkerUpload,
       }),
   });
   const pods = env.podcasts;

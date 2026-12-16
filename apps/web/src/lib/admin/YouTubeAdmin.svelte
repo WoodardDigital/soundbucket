@@ -365,10 +365,10 @@ const needsAttention = $derived(
         {#if status.ytdlp.lastUpdateAt}
           · last update {dateOf(status.ytdlp.lastUpdateAt)}{status.ytdlp.lastUpdateOk === false ? " (failed)" : ""}
         {/if}
-        {#if status.ytdlp.autoUpdate} · updates itself{/if}
+        {#if status.ytdlp.autoUpdate} · updates itself daily{:else} · pinned to the bundled build unless you update it{/if}
       </p>
       <div class="btns">
-        <button class="pill" disabled={ytBusy} onclick={() => void ytdlp("update")}>Update now</button>
+        <button class="pill" disabled={ytBusy} title="Downloads the latest release and checks it against the checksum list published with that same release (an integrity check, not a signature)." onclick={() => void ytdlp("update")}>Update now</button>
         {#if status.ytdlp.canRollback}
           <button class="pill" disabled={ytBusy} onclick={() => void ytdlp("rollback")}>Roll back</button>
         {/if}

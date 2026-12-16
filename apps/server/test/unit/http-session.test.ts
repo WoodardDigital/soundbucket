@@ -432,3 +432,23 @@ describe("misc HTTP behaviour", () => {
     expect(JSON.stringify(me)).not.toMatch(/prefix|passwordHash|totpSecret/i);
   });
 });
+
+describe("worker route marker", () => {
+  it("a route under /api/worker/ that is not marked as a worker route is refused with 401", async () => {
+    e = makeHttpEnv({
+      auth: none,
+      configure: (app) => {
+        app.get("/api/worker/v1/unmarked", async () => ({ leaked: true }));
+        app.get("/api/worker/v1/marked", { config: { worker: true } }, async () => ({ ok: true }));
+      },
+    });
+    const a = await e.addUser("alice");
+    const { cookie } = await e.login(a);
+    const unmarked = await e.api.get("/api/worker/v1/unmarked");
+    expect(unmarked.statusCode).toBe(401);
+    expect(unmarked.body).not.toContain("leaked");
+    // A session does not rescue it either; the marked route is left to its own authentication.
+    expect((await e.api.get("/api/worker/v1/unmarked", { cookie })).statusCode).toBe(401);
+    expect((await e.api.get("/api/worker/v1/marked")).statusCode).toBe(200);
+  });
+});

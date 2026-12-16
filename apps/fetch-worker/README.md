@@ -49,17 +49,18 @@ SBF_SERVER_URL=https://soundbucket.example.com SBF_TOKEN_FILE=./token.txt SBF_ST
 
 ## Configuration
 
-| Variable               | Default                  | Meaning                                                                                                                                   |
-| ---------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `SBF_SERVER_URL`       | none, required           | `https://soundbucket.example.com`. `https` only; `http` is accepted for a loopback address (testing).                                     |
-| `SBF_TOKEN_FILE`       | `/run/secrets/sbf_token` | File holding the worker token (a Podman secret).                                                                                          |
-| `SBF_COOKIES_FILE`     | none                     | Optional Netscape cookies file. Copied into each job's private directory for the run and deleted with it; the server never sends cookies. |
-| `SBF_STATE_DIR`        | `/state`                 | Scratch space for jobs and the updatable yt-dlp.                                                                                          |
-| `SBF_YTDLP_PATH`       | `yt-dlp`                 | The binary that runs.                                                                                                                     |
-| `SBF_YTDLP_BAKED_PATH` | none                     | If set and `SBF_YTDLP_PATH` is missing, the pinned binary is copied there first.                                                          |
-| `SBF_YTDLP_UPDATE`     | `daily`                  | `daily`, `startup` or `off`: runs `yt-dlp -U`, which verifies its own download.                                                           |
-| `SBF_LIMIT_RATE_KBPS`  | `0`                      | yt-dlp download rate cap (0 = off).                                                                                                       |
-| `SBF_JS_RUNTIME`       | `node`                   | The JavaScript runtime handed to yt-dlp.                                                                                                  |
+| Variable                            | Default                  | Meaning                                                                                                                                                                                                                |
+| ----------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SBF_SERVER_URL`                    | none, required           | `https://soundbucket.example.com`. `https` only; `http` is accepted for a loopback address (testing).                                                                                                                  |
+| `SBF_TOKEN_FILE`                    | `/run/secrets/sbf_token` | File holding the worker token (a Podman secret).                                                                                                                                                                       |
+| `SBF_COOKIES_FILE`                  | none                     | Optional Netscape cookies file. Copied into each job's private directory for the run and deleted with it; the server never sends cookies.                                                                              |
+| `SBF_STATE_DIR`                     | `/state`                 | Scratch space for jobs and the updatable yt-dlp.                                                                                                                                                                       |
+| `SBF_YTDLP_PATH`                    | `yt-dlp`                 | The binary that runs.                                                                                                                                                                                                  |
+| `SBF_YTDLP_BAKED_PATH`              | none                     | If set and `SBF_YTDLP_PATH` is missing, the pinned binary is copied there first.                                                                                                                                       |
+| `SBF_YTDLP_UPDATE`                  | `off`                    | `off`, `startup` or `daily`: opt in to running `yt-dlp -U`. Off by default so the image-pinned binary is used. `-U` trusts the release host and checks only a checksum published with the same release (no signature). |
+| (server side) `SB_WORKER_ALLOW_IPS` | empty                    | Set on the SoundBucket server, not here: restrict `/api/worker/*` to these IPs or CIDRs (the address this worker's traffic arrives from). A worker outside the list gets `403`.                                        |
+| `SBF_LIMIT_RATE_KBPS`               | `0`                      | yt-dlp download rate cap (0 = off).                                                                                                                                                                                    |
+| `SBF_JS_RUNTIME`                    | `node`                   | The JavaScript runtime handed to yt-dlp.                                                                                                                                                                               |
 
 The token and the cookies are never logged: log lines carry only short codes and counts, and anything
 shaped like a worker token is scrubbed from them. yt-dlp is started without a shell and with a rebuilt

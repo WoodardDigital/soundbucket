@@ -473,7 +473,7 @@ describe("finding 4: ffmpeg and ffprobe only see content of the expected class",
       maxEpisodeBytes: 50_000_000,
       headroomBytes: 0,
       tools: { ffprobePath: "ffprobe", ffmpegPath: "ffmpeg", timeoutMs: 60_000 },
-      fetch: createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1").list }),
+      fetch: createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1:*").list }),
       now: Date.now,
     });
     try {
@@ -500,7 +500,7 @@ describe("finding 5: enclosure downloads have a total and a throughput limit", (
       r.on("close", () => clearInterval(t));
     });
   const fetcher = () =>
-    createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1").list });
+    createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1:*").list });
 
   it("aborts a body that moves fewer bytes per second than the minimum", async () => {
     trickle("/r4-trickle.mp3");
@@ -563,7 +563,7 @@ describe("finding 6: audio-cache builds are bounded", () => {
       maxBytes: 100_000_000,
       maxEpisodeBytes: 50_000_000,
       tools: { ffprobePath: "ffprobe", ffmpegPath: "ffmpeg", timeoutMs: 60_000 },
-      fetch: createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1").list }),
+      fetch: createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1:*").list }),
       now: Date.now,
       headroomBytes: 0,
       ...o,

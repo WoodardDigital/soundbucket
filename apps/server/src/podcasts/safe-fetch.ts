@@ -408,13 +408,7 @@ export function createSafeFetch(deps: SafeFetchDeps): SafeFetch {
             throw new FetchError("dns_failed", checked.host);
           }
           if (rows.length === 0) throw new FetchError("dns_failed", checked.host);
-          if (
-            !checked.allowListed &&
-            anyBlocked(
-              rows.map((r) => r.address),
-              allow.addressAllowed,
-            )
-          ) {
+          if (!checked.allowListed && anyBlocked(rows.map((r) => r.address))) {
             obs?.blocked(hop > 0 ? "redirect" : "dns");
             throw new FetchError("blocked_address", checked.host);
           }

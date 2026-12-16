@@ -17,6 +17,7 @@ import {
   COVER_REDIRECT_SUFFIXES,
   createYoutube,
   type Youtube,
+  type YoutubeDeps,
   type YtdlpRunner,
 } from "../youtube/index.js";
 import { RELEASE_ALLOW_HOSTS, RELEASE_REDIRECT_SUFFIXES } from "../youtube/ytdlp.js";
@@ -64,6 +65,9 @@ export interface PodcastsDeps {
   /** Test seams: how long a remote resolve/listing waits for a worker, and the sleep of worker polls. */
   youtubeListWaitMs?: number;
   youtubeSleep?: (ms: number) => Promise<void>;
+  /** Test seams: the local yt-dlp concurrency gate and the worker upload throughput rule. */
+  youtubeLocalGate?: YoutubeDeps["localGate"];
+  youtubeWorkerUpload?: YoutubeDeps["workerUpload"];
   /** Test seam: YouTube backends by id. */
   youtubeBackends?: Partial<Record<YoutubeBackendId, YoutubeBackend>>;
 }
@@ -200,6 +204,8 @@ export function createPodcasts(deps: PodcastsDeps): PodcastsApi {
       }),
     listWaitMs: deps.youtubeListWaitMs,
     sleep: deps.youtubeSleep,
+    localGate: deps.youtubeLocalGate,
+    workerUpload: deps.youtubeWorkerUpload,
   });
   sponsorblock.setSource(youtube.skipSource);
   const poller = createPoller(env, {

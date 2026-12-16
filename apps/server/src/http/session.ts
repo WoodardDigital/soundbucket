@@ -59,6 +59,8 @@ declare module "fastify" {
   interface FastifyContextConfig {
     /** Reachable without a session (login, setup, invites, ...). */
     public?: boolean;
+    /** A fetch-worker route that authenticates itself (`routes/worker.ts`). */
+    worker?: boolean;
   }
 }
 
@@ -127,7 +129,12 @@ export function registerSession(app: HttpApp, deps: AuthHttpDeps, authorizer: Au
     // Fetch workers authenticate with their own token on their own routes (`routes/worker.ts`): no
     // cookie, no session, no CSRF. A session or MCP token means nothing there, and a worker token
     // means nothing anywhere else (it is not a session, so every other route answers 401).
-    if (pattern.startsWith("/api/worker/")) return;
+    // Only routes marked `config.worker` skip the session; any other route under the prefix is
+    // refused, so a route added there later cannot end up unauthenticated.
+    if (pattern.startsWith("/api/worker/")) {
+      if (req.routeOptions.config?.worker === true) return;
+      throw unauthorized();
+    }
     const isPublic = req.routeOptions.config?.public === true;
 
     const bearer = BEARER.exec(req.headers.authorization ?? "")?.[1];

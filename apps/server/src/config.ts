@@ -177,8 +177,10 @@ export interface YoutubeSettings {
   ytdlpPath?: string;
   /** `SB_YT_DLP_BAKED_PATH`: the pinned fallback shipped in the image. */
   bakedPath: string;
-  /** `SB_YT_AUTO_UPDATE`. */
+  /** `SB_YT_AUTO_UPDATE`: daily self-update of yt-dlp; off by default (the image-pinned binary is used). */
   autoUpdate: boolean;
+  /** `SB_WORKER_ALLOW_IPS`: IPs/CIDRs allowed to call `/api/worker/*`; empty or absent = any. */
+  workerAllowIps?: string[];
   /** `SB_YT_DLP_CHANNEL`: stable or nightly. */
   channel: "stable" | "nightly";
   /** `SB_YT_COOKIES_FILE`: a mounted cookies file; wins over a stored one. */
@@ -604,7 +606,8 @@ const envSchema = z.object({
   SB_YOUTUBE_DISABLE: bool(false),
   SB_YT_DLP_PATH: optionalStr,
   SB_YT_DLP_BAKED_PATH: withDefault("/opt/yt-dlp/yt-dlp"),
-  SB_YT_AUTO_UPDATE: bool(true),
+  SB_YT_AUTO_UPDATE: bool(false),
+  SB_WORKER_ALLOW_IPS: optionalStr,
   SB_YT_DLP_CHANNEL: withDefault("stable").pipe(z.enum(["stable", "nightly"])),
   SB_YT_COOKIES_FILE: optionalStr,
   SB_YT_MAX_SOURCES: int(25, 1, 1000),
@@ -892,6 +895,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       "SB_SESSION_MAX_DAYS is shorter than SB_SESSION_IDLE_DAYS: sessions end at the absolute limit.",
     );
   }
+  const badWorkerIps = (e.SB_WORKER_ALLOW_IPS ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => x.length > 0)
+    .filter((x) => {
+      const [addr = "", bits, ...rest] = x.split("/");
+      const fam = isIP(addr);
+      if (fam === 0 || rest.length > 0) return true;
+      if (bits === undefined) return false;
+      return !/^\d{1,3}$/.test(bits) || Number(bits) > (fam === 6 ? 128 : 32);
+    });
+  if (badWorkerIps.length > 0) {
+    throw new ConfigError([
+      `SB_WORKER_ALLOW_IPS: cannot parse ${badWorkerIps.map((x) => `"${x}"`).join(", ")} (use IPs or CIDRs, comma separated)`,
+    ]);
+  }
   const allow = parseAllowList(e.SB_PODCAST_ALLOW_HOSTS);
   if (allow.invalid.length > 0) {
     throw new ConfigError([
@@ -1114,6 +1133,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ytdlpPath: e.SB_YT_DLP_PATH,
       bakedPath: e.SB_YT_DLP_BAKED_PATH,
       autoUpdate: e.SB_YT_AUTO_UPDATE,
+      workerAllowIps: (e.SB_WORKER_ALLOW_IPS ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter((x) => x.length > 0),
       channel: e.SB_YT_DLP_CHANNEL,
       cookiesFile: e.SB_YT_COOKIES_FILE,
       maxSources: e.SB_YT_MAX_SOURCES,

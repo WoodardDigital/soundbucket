@@ -93,7 +93,12 @@ export function parseYoutubeInput(raw: string): ParsedYoutubeInput {
     return { kind: "channel", id: parts[1] };
   }
   if (parts[0]?.startsWith("@")) {
-    const handle = decodeURIComponent(parts[0]);
+    let handle: string;
+    try {
+      handle = decodeURIComponent(parts[0]);
+    } catch {
+      throw invalid();
+    }
     if (!HANDLE.test(handle)) throw invalid();
     return { kind: "handle", handle };
   }

@@ -119,6 +119,9 @@ export interface YoutubeDeps {
   invidiousFetch?: (origin: string) => import("../podcasts/safe-fetch.js").SafeFetch;
   /** Test seam: how long a resolve or listing waits for a remote worker (ms). */
   listWaitMs?: number;
+  /** Test seam: cap on concurrent local yt-dlp resolve/list processes (default 2) and the resolve queue wait in ms (default 10 000). */
+  workerUpload?: { minBytesPerSec?: number; slowGraceMs?: number; slowCheckMs?: number };
+  localGate?: { max?: number; resolveWaitMs?: number; listWaitMs?: number };
   /** Test seam: sleep of the worker long-poll and of the list wait. */
   sleep?: (ms: number) => Promise<void>;
   /** The `safeFetch` for yt-dlp updates (release host allow-list). Absent: updates are refused. */
@@ -432,6 +435,7 @@ export function createYoutube(deps: YoutubeDeps) {
   const resolveCache = new Map<string, { at: number; src: ResolvedSource }>();
 
   function mapBackendError(e: unknown): HttpError {
+    if (e instanceof HttpError) return e;
     if (e instanceof YoutubeBackendError) {
       if (e.code === "bot_check" || e.code === "rate_limited") {
         return new HttpError(
@@ -472,11 +476,57 @@ export function createYoutube(deps: YoutubeDeps) {
     return new HttpError(502, "youtube_failed", "YouTube couldn't be reached.");
   }
 
+  // A global cap on local yt-dlp resolve/list processes, so a burst of requests cannot fork without
+  // bound. Others queue for a bounded time, then get 503 with `Retry-After`.
+  const gateMax = deps.localGate?.max ?? 2;
+  const gateResolveWaitMs = deps.localGate?.resolveWaitMs ?? 10_000;
+  const gateListWaitMs = deps.localGate?.listWaitMs ?? 120_000;
+  let gateActive = 0;
+  const gateQueue: Array<() => void> = [];
+
+  async function acquireGate(waitMs: number): Promise<() => void> {
+    const release = () => {
+      const next = gateQueue.shift();
+      if (next) next();
+      else gateActive--;
+    };
+    if (gateActive < gateMax) {
+      gateActive++;
+      return release;
+    }
+    return new Promise<() => void>((resolve, reject) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve(release);
+      };
+      const timer = setTimeout(() => {
+        const i = gateQueue.indexOf(waiter);
+        if (i >= 0) gateQueue.splice(i, 1);
+        reject(
+          new HttpError(
+            503,
+            "youtube_busy",
+            "Too many YouTube lookups are running. Try again in a few seconds.",
+            { "retry-after": "10" },
+          ),
+        );
+      }, waitMs);
+      gateQueue.push(waiter);
+    });
+  }
+
   /** Run a backend call, feeding the circuit breaker. */
-  async function guarded<T>(fn: (b: YoutubeBackend) => Promise<T>): Promise<T> {
+  async function guarded<T>(
+    fn: (b: YoutubeBackend) => Promise<T>,
+    kind: "resolve" | "list" = "resolve",
+  ): Promise<T> {
     const b = backend();
     const until = blockedUntil(b.id);
     if (until !== null) throw new YoutubeBackendError("bot_check", "backend blocked");
+    const release =
+      b.id === "ytdlp_local"
+        ? await acquireGate(kind === "list" ? gateListWaitMs : gateResolveWaitMs)
+        : null;
     try {
       const r = await fn(b);
       noteSuccess(b.id);
@@ -484,6 +534,8 @@ export function createYoutube(deps: YoutubeDeps) {
     } catch (e) {
       if (e instanceof YoutubeBackendError) noteFailure(b.id, e.code, e.retryAfterSec);
       throw e;
+    } finally {
+      release?.();
     }
   }
 
@@ -812,13 +864,15 @@ export function createYoutube(deps: YoutubeDeps) {
     }
     let metas: VideoMeta[];
     try {
-      metas = await guarded((b) =>
-        b.listVideos(
-          { kind: src.kind, id: src.sourceId },
-          {
-            limit: Math.max(cfg.listLimit, src.backfillCount),
-          },
-        ),
+      metas = await guarded(
+        (b) =>
+          b.listVideos(
+            { kind: src.kind, id: src.sourceId },
+            {
+              limit: Math.max(cfg.listLimit, src.backfillCount),
+            },
+          ),
+        "list",
       );
     } catch (e) {
       return fail(listErrorCode(e));
@@ -1275,6 +1329,9 @@ export function createYoutube(deps: YoutubeDeps) {
     metrics: deps.metrics,
     uploadDir: join(tmpDir, "uploads"),
     sleep: deps.sleep,
+    uploadMinBytesPerSec: deps.workerUpload?.minBytesPerSec,
+    uploadSlowGraceMs: deps.workerUpload?.slowGraceMs,
+    uploadSlowCheckMs: deps.workerUpload?.slowCheckMs,
     hooks: {
       active: () => isEnabled() && settings().backend === "ytdlp_remote",
       blockedUntil: () => blockedUntil("ytdlp_remote"),
@@ -1619,6 +1676,8 @@ export function createYoutube(deps: YoutubeDeps) {
   return {
     isEnabled,
     requireEnabled,
+    /** `SB_WORKER_ALLOW_IPS`; empty means any client address may reach the worker routes. */
+    workerAllowIps: (): string[] => cfg.workerAllowIps ?? [],
     settings,
     putSettings,
     setCookies,

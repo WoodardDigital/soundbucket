@@ -123,10 +123,9 @@ describe("anyBlocked", () => {
     expect(anyBlocked(["93.184.216.34", "10.0.0.5"])).toBe(true);
     expect(anyBlocked(["93.184.216.34", "2606:4700::1111"])).toBe(false);
   });
-  it("lets an allow-listed address through, only that one", () => {
-    const { list } = parseAllowList("10.0.0.0/8");
-    expect(anyBlocked(["10.1.1.1"], list.addressAllowed)).toBe(false);
-    expect(anyBlocked(["10.1.1.1", "192.168.0.1"], list.addressAllowed)).toBe(true);
+  it("takes no allow-list: an address entry never exempts a resolved name", () => {
+    expect(anyBlocked(["10.1.1.1"])).toBe(true);
+    expect(anyBlocked(["10.1.1.1"], (a) => a === "10.1.1.1")).toBe(false);
   });
 });
 
@@ -264,15 +263,27 @@ describe("allow-list", () => {
   });
   it("an IP or CIDR entry exempts IP-literal URLs inside it, nothing else", () => {
     const { list } = parseAllowList("10.1.0.0/16, 127.0.0.1");
-    expect(checkUrl("http://10.1.2.3:3000/", { allow: list }).ok).toBe(true);
-    expect(checkUrl("http://127.0.0.1:9/", { allow: list }).ok).toBe(true);
+    expect(checkUrl("http://10.1.2.3/", { allow: list }).ok).toBe(true);
+    expect(checkUrl("https://10.1.2.3/", { allow: list }).ok).toBe(true);
+    expect(checkUrl("http://127.0.0.1/", { allow: list }).ok).toBe(true);
     expect(checkUrl("http://10.2.0.1/", { allow: list }).ok).toBe(false);
     expect(checkUrl("http://192.168.1.1/", { allow: list }).ok).toBe(false);
     expect(checkUrl("http://169.254.169.254/", { allow: list }).ok).toBe(false);
     // a name that is not listed keeps its port rule even if it might resolve into the CIDR
     expect(checkUrl("http://other.example:3000/", { allow: list }).ok).toBe(false);
-    expect(list.addressAllowed("10.1.9.9")).toBe(true);
-    expect(list.addressAllowed("10.2.9.9")).toBe(false);
+  });
+  it("an IP or CIDR entry without a port allows only ports 80 and 443", () => {
+    const { list } = parseAllowList("10.1.0.0/16, 127.0.0.1, 10.9.9.9:3000");
+    expect(checkUrl("http://10.1.2.3:3000/", { allow: list }).ok).toBe(false);
+    expect(checkUrl("http://127.0.0.1:9/", { allow: list }).ok).toBe(false);
+    expect(list.hostAllowed("10.1.2.3", 8080)).toBe(false);
+    // an explicit port still works, and only that port
+    expect(checkUrl("http://10.9.9.9:3000/", { allow: list }).ok).toBe(true);
+    expect(checkUrl("http://10.9.9.9:3001/", { allow: list }).ok).toBe(false);
+    // `:*` is the explicit way to say every port
+    const any = parseAllowList("127.0.0.1:*, [::1]:*").list;
+    expect(checkUrl("http://127.0.0.1:9/", { allow: any }).ok).toBe(true);
+    expect(checkUrl("http://[::1]:9/", { allow: any }).ok).toBe(true);
   });
 });
 

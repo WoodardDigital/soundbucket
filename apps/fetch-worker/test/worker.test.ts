@@ -16,6 +16,7 @@ import { createWorker } from "../src/worker.js";
 import {
   audioJobArgs,
   classify,
+  commonArgs,
   JobRefused,
   listJobArgs,
   parseUploadedAt,
@@ -76,6 +77,19 @@ describe("configuration", () => {
         SBF_COOKIES_FILE: join(dir, "missing"),
       }),
     ).toThrow(/cookies/);
+  });
+
+  it("does not self-update yt-dlp unless asked to, and the common flags load the tab extractor", () => {
+    const base = {
+      SBF_TOKEN_FILE: writeToken(),
+      SBF_STATE_DIR: dir,
+      SBF_SERVER_URL: "https://soundbucket.example.com",
+    };
+    expect(loadConfig(base).ytdlpUpdate).toBe("off");
+    expect(loadConfig({ ...base, SBF_YTDLP_UPDATE: "daily" }).ytdlpUpdate).toBe("daily");
+    const a = commonArgs({ jsRuntime: "node", limitRateKbps: 0 });
+    expect(a[a.indexOf("--use-extractors") + 1]).toBe("youtube,youtube:tab");
+    expect(a).toContain("--no-plugin-dirs");
   });
 
   it("scrubs anything shaped like a token from every log line", () => {

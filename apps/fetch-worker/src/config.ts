@@ -63,7 +63,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       throw new ConfigError(`cannot read the cookies file ${cookiesFile} (SBF_COOKIES_FILE)`);
     }
   }
-  const update = (env.SBF_YTDLP_UPDATE?.trim() || "daily") as Config["ytdlpUpdate"];
+  const update = (env.SBF_YTDLP_UPDATE?.trim() || "off") as Config["ytdlpUpdate"];
   if (!["daily", "startup", "off"].includes(update)) {
     throw new ConfigError("SBF_YTDLP_UPDATE must be daily, startup or off");
   }

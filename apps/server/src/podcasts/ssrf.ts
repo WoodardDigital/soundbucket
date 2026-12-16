@@ -170,27 +170,30 @@ export function anyBlocked(
 // ---------------------------------------------------------------------------------------------
 
 type AllowEntry =
-  | { kind: "name"; host: string; port?: number; raw: string }
-  | { kind: "ip"; bytes: number[]; port?: number; raw: string }
-  | { kind: "cidr"; bytes: number[]; bits: number; port?: number; raw: string };
+  | { kind: "name"; host: string; port?: number | "any"; raw: string }
+  | { kind: "ip"; bytes: number[]; port?: number | "any"; raw: string }
+  | { kind: "cidr"; bytes: number[]; bits: number; port?: number | "any"; raw: string };
 
 export interface AllowList {
   readonly empty: boolean;
   readonly entries: readonly string[];
-  /** The URL host (and port) is named by an entry: it is exempt from name, port and address rules. */
+  /**
+   * The URL host (and port) is named by an entry: it is exempt from name, port and address rules.
+   * A name entry matches only that name. An IP or CIDR entry matches only a URL whose host is itself
+   * an IP literal inside it, and, without an explicit `:port`, only on ports 80 and 443.
+   */
   hostAllowed(host: string, port: number): boolean;
-  /** A resolved address inside an `ip` or `cidr` entry (for names not themselves allow-listed). */
-  addressAllowed(addr: string): boolean;
 }
 
 export const EMPTY_ALLOW_LIST: AllowList = {
   empty: true,
   entries: [],
   hostAllowed: () => false,
-  addressAllowed: () => false,
 };
 
-function parsePort(s: string): number | null {
+/** A port number, or `*` for an explicit "any port". */
+function parsePort(s: string): number | "any" | null {
+  if (s === "*") return "any";
   if (!/^\d{1,5}$/.test(s)) return null;
   const n = Number(s);
   return n >= 1 && n <= 65535 ? n : null;
@@ -230,7 +233,7 @@ function parseEntry(raw: string): AllowEntry | null {
     return ip ? { kind: "ip", bytes: ip, raw: e } : null;
   }
   let host = e;
-  let port: number | undefined;
+  let port: number | "any" | undefined;
   const colon = e.indexOf(":");
   if (colon !== -1) {
     host = e.slice(0, colon);
@@ -274,17 +277,14 @@ export function parseAllowList(raw: string | undefined): AllowListParse {
     hostAllowed(host, port) {
       const ip = parseIp(host);
       for (const e of entries) {
-        if (e.port !== undefined && e.port !== port) continue;
+        if (e.port !== undefined && e.port !== "any" && e.port !== port) continue;
+        // An address entry without a port is not "every port": only the web ports.
+        if (e.kind !== "name" && e.port === undefined && !ALLOWED_PORTS.has(port)) continue;
         if (e.kind === "name") {
           if (!ip && e.host === host) return true;
         } else if (ip && matchesIp(e, ip.bytes)) return true;
       }
       return false;
-    },
-    addressAllowed(addr) {
-      const ip = parseIp(addr);
-      if (!ip) return false;
-      return entries.some((e) => (e.kind === "ip" || e.kind === "cidr") && matchesIp(e, ip.bytes));
     },
   };
   return { list, invalid };
@@ -378,7 +378,7 @@ export function checkUrl(raw: string, opts: { allow?: AllowList; base?: string }
   if (allowListed) return { ...base, allowListed: true };
   if (!ALLOWED_PORTS.has(port)) return { ok: false, kind: "blocked", stage: "port" };
   if (!ip && isBlockedHostName(host)) return { ok: false, kind: "blocked", stage: "url" };
-  if (ip && isBlockedAddress(host) && !allow.addressAllowed(host)) {
+  if (ip && isBlockedAddress(host)) {
     return { ok: false, kind: "blocked", stage: "url" };
   }
   return { ...base, allowListed: false };

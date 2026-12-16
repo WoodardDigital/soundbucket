@@ -935,7 +935,7 @@ describe("video", () => {
     const dir = mkdtempSync(join(tmpdir(), "sb-cache-"));
     const tmp = mkdtempSync(join(tmpdir(), "sb-cachetmp-"));
     let t = Date.now();
-    const f = createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1").list });
+    const f = createSafeFetch({ userAgent: "t", allow: parseAllowList("127.0.0.1:*").list });
     const mkCache = (maxBytes: number) =>
       new AudioCache({
         dir,

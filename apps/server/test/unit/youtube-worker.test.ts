@@ -53,7 +53,10 @@ const runner = async (req: { args: string[] }) => {
   return { code: 0, stdout: "2026.12.06\n", stderr: "", timedOut: false };
 };
 
-async function setup(settings: Record<string, string> = {}) {
+async function setup(
+  settings: Record<string, string> = {},
+  extra: Partial<Parameters<typeof makePodcastEnv>[0]> = {},
+) {
   ran.length = 0;
   const e = makePodcastEnv({
     settings: {
@@ -66,6 +69,7 @@ async function setup(settings: Record<string, string> = {}) {
     ytdlpRunner: runner as never,
     youtubeSleep: () => new Promise((r) => setTimeout(r, 5)),
     youtubeListWaitMs: 5000,
+    ...extra,
   });
   envs.push(e);
   const w = await e.world();
@@ -779,6 +783,84 @@ describe("review fixes: the job's file is settled by one request at a time", () 
       j.jobId,
     );
     expect(row).toEqual({ state: "queued", received_bytes: 0, worker_id: null });
+  });
+});
+
+describe("hardening: throughput, network allow-list", () => {
+  it("aborts a trickling chunk after the grace period and frees the slot", async () => {
+    const c = await setup(
+      {},
+      { youtubeWorkerUpload: { minBytesPerSec: 100_000, slowGraceMs: 150, slowCheckMs: 20 } },
+    );
+    const { token } = await c.mkWorker();
+    await addShow(c, token);
+    const j = await claimAudio(c, token);
+    const trickle = Readable.from(
+      (async function* () {
+        // A byte now and then: the idle timer never fires, the average rate is far below the minimum.
+        for (let i = 0; i < 100; i++) {
+          yield Buffer.from([1]);
+          await new Promise((r) => setTimeout(r, 30));
+        }
+      })(),
+    );
+    const started = Date.now();
+    const res = await c.e.app
+      .inject({
+        method: "PUT",
+        url: `/api/worker/v1/jobs/${j.jobId}/upload?offset=0`,
+        headers: hdr(token, {
+          "x-lease-id": j.leaseId,
+          "content-type": "application/octet-stream",
+          "content-length": "100",
+        }),
+        payload: trickle,
+      })
+      .catch((e: unknown) => e); // the in-memory transport may surface the destroyed request instead
+    if (res instanceof Error) expect(res.name).toBe("AbortError");
+    else {
+      const r = res as { statusCode: number; body: string; json(): { error: { code: string } } };
+      expect(r.statusCode, r.body).toBe(400);
+      expect(r.json().error.code).toBe("bad_chunk");
+    }
+    expect(Date.now() - started).toBeLessThan(2500);
+    for (let i = 0; i < 400 && c.e.pods.youtube.workers.uploadsPending() > 0; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(c.e.pods.youtube.workers.uploadsPending()).toBe(0);
+    // The slot is free: the same chunk can be sent again at speed.
+    const ok = await call(c, token).chunk(j.jobId, j.leaseId, 0, Buffer.alloc(100, 1));
+    expect(ok.statusCode, ok.body).toBe(200);
+  });
+
+  it("SB_WORKER_ALLOW_IPS: a client outside the list gets 403 before the token is looked at", async () => {
+    const c = await setup({ SB_WORKER_ALLOW_IPS: "192.0.2.0/24, 198.51.100.7" });
+    const { token } = await c.mkWorker();
+    const hello = (ip: string, bearer = token) =>
+      c.e.api.post(
+        "/api/worker/v1/hello",
+        { version: "1.0.0", ytdlpVersion: "2026.12.06", platform: "linux" },
+        { headers: hdr(bearer), ip },
+      );
+    expect((await hello("192.0.2.9")).statusCode).toBe(200);
+    expect((await hello("198.51.100.7")).statusCode).toBe(200);
+    const out = await hello("203.0.113.5");
+    expect(out.statusCode).toBe(403);
+    expect(out.json().error.code).toBe("worker_ip_not_allowed");
+    // Outside the list even a bad token is a 403, never a 401 (nothing about the token is learned).
+    expect((await hello("203.0.113.5", "sbw_bad")).statusCode).toBe(403);
+    expect((await hello("192.0.2.9", "sbw_bad")).statusCode).toBe(401);
+  });
+
+  it("with no SB_WORKER_ALLOW_IPS any address may reach the worker routes", async () => {
+    const c = await setup();
+    const { token } = await c.mkWorker();
+    const r = await c.e.api.post(
+      "/api/worker/v1/hello",
+      { version: "1.0.0", ytdlpVersion: "2026.12.06", platform: "linux" },
+      { headers: hdr(token), ip: "203.0.113.5" },
+    );
+    expect(r.statusCode).toBe(200);
   });
 });
 
