@@ -1,5 +1,6 @@
 import { ScanRequest } from "@soundbucket/api";
 import { z } from "zod";
+import { isScannable } from "../../db/schema.js";
 import type { HttpContext } from "../context.js";
 import { HttpError, notFound, parse } from "../errors.js";
 import type { MediaHttpDeps } from "../media.js";
@@ -18,11 +19,11 @@ export function scanRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): void
     const body = parse(ScanRequest, req.body ?? {});
     const library = svc.libraries.get(id);
     if (!library) throw notFound("library", "library_not_found");
-    if (library.kind !== "book" && library.kind !== "music") {
+    if (!isScannable(library.kind)) {
       throw new HttpError(
         400,
         "unsupported_library_kind",
-        "only audiobook and music libraries can be scanned",
+        "only audiobook, sermon and music libraries can be scanned",
       );
     }
     if (library.storageType === "gdrive") {

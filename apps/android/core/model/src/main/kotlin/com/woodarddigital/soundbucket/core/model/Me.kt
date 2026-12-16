@@ -25,11 +25,14 @@ data class MeLibrary(
     @SerialName("private") val isPrivate: Boolean? = null,
     val sharedBy: String? = null,
     val uploads: LibraryUploads? = null,
-    /** `folders` or `sermons`; absent on older servers (treat as `folders`). */
+    /** `folders` or `sermons` (legacy: sermon libraries are `kind = "sermon"` now); absent on older servers. */
     val bookLayout: String? = null,
 ) {
-    /** A book library laid out as sermons (one message per file). An older server omits `bookLayout`: never one. */
-    val isSermons: Boolean get() = kind == "book" && bookLayout == "sermons"
+    /**
+     * A sermons library: `kind == "sermon"`. A server that is not upgraded yet still sends the legacy pair
+     * (`book` + `bookLayout "sermons"`), which counts too; an older server omitting `bookLayout` never has one.
+     */
+    val isSermons: Boolean get() = kind == "sermon" || (kind == "book" && bookLayout == "sermons")
 }
 
 /** Per-account default views and theme. Every key is optional (absent = the default). */

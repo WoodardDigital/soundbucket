@@ -56,7 +56,7 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
             KitSection(lib.name) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KitPill(lib.kind)
-                    if (lib.bookLayout == "sermons") KitPill("Sermons")
+                    if (lib.kind == "sermon" || lib.bookLayout == "sermons") KitPill("Sermons")
                     lib.owner?.let { KitPill("Owned by ${it.username}") }
                 }
                 Text(lib.prefix, color = c.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
@@ -76,8 +76,8 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
                         color = c.dangerText, fontSize = 12.sp,
                     )
                 }
-                if (lib.kind == "book") {
-                    KitSwitchRow("Sermons", SERMONS_HELP, lib.bookLayout == "sermons", { vm.setBookLayout(lib.id, it) }, enabled = !state.busy)
+                if (lib.kind == "book" || lib.kind == "sermon") {
+                    KitSwitchRow("Sermons", SERMONS_HELP, lib.kind == "sermon" || lib.bookLayout == "sermons", { vm.setBookLayout(lib.id, it) }, enabled = !state.busy)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     KitTextAction("Rename", { renaming = lib })
@@ -124,14 +124,13 @@ private fun NewLibraryDialog(state: AdminUiState, vm: AdminCommands, onClose: ()
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("book") }
     var prefix by remember { mutableStateOf("") }
-    var sermons by remember { mutableStateOf(false) }
     KitConfirmDialog(
         "New library", "Points SoundBucket at a folder in the media bucket. Nothing is written to it.", "Create",
-        { vm.createLibrary(name, kind, prefix, sermons && kind == "book", onClose) }, onClose, confirmEnabled = name.isNotBlank() && prefix.isNotBlank() && !state.busy,
+        { vm.createLibrary(name, kind, prefix, false, onClose) }, onClose, confirmEnabled = name.isNotBlank() && prefix.isNotBlank() && !state.busy,
     ) {
         SbTextField("Name", name, { name = it.take(100) })
-        KitChoiceRow("Type", listOf("book" to "Audiobooks", "music" to "Music", "podcast" to "Podcasts"), kind, { kind = it ?: kind })
-        if (kind == "book") KitSwitchRow("Sermons", SERMONS_HELP, sermons, { sermons = it })
+        KitChoiceRow("Type", listOf("book" to "Audiobooks", "sermon" to "Sermons", "music" to "Music", "podcast" to "Podcasts"), kind, { kind = it ?: kind })
+        if (kind == "sermon") Text(SERMONS_HELP, color = SbTheme.colors.muted, fontSize = 12.sp)
         SbTextField("Bucket folder", prefix, { prefix = it }, mono = true, placeholder = "books/classics/")
         state.dialogError?.let { SbErrorBanner(it) }
     }

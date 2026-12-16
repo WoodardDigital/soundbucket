@@ -446,9 +446,8 @@ export const api = {
     }),
   createLibrary: (body: {
     name: string;
-    kind: "book" | "music" | "podcast";
+    kind: "book" | "sermon" | "music" | "podcast";
     prefix: string;
-    bookLayout?: "folders" | "sermons";
   }) =>
     request<{ library: { id: string }; warnings: string[] }>("/api/admin/libraries", {
       method: "POST",
@@ -579,7 +578,7 @@ export const api = {
   adminRevokeInvite: (id: string) =>
     request<{ ok: true }>(`/api/admin/invites/${enc(id)}`, { method: "DELETE" }),
   adminLibraries: () => request<{ libraries: AdminLibrary[] }>("/api/admin/libraries"),
-  adminUpdateLibrary: (id: string, body: { name?: string; bookLayout?: "folders" | "sermons" }) =>
+  adminUpdateLibrary: (id: string, body: { name?: string; kind?: "book" | "sermon" }) =>
     request<{ library: AdminLibrary; warnings: string[] }>(`/api/admin/libraries/${enc(id)}`, {
       method: "PATCH",
       body,
@@ -666,8 +665,8 @@ export const api = {
       method: "DELETE",
       schema: UploadedDeleteResponseSchema,
     }),
-  /** Owner edit of a library the caller owns: name and/or (book libraries) the layout. */
-  updateUserLibrary: (id: string, body: { name?: string; bookLayout?: "folders" | "sermons" }) =>
+  /** Owner edit of a library the caller owns: name and/or flip between audiobooks and sermons. */
+  updateUserLibrary: (id: string, body: { name?: string; kind?: "book" | "sermon" }) =>
     request<{ library: UserLibrary }>(`/api/libraries/${enc(id)}`, { method: "PATCH", body }),
   createUserLibrary: (body: CreateLibraryRequest) =>
     request<CreateLibraryResponse>("/api/libraries", {
@@ -1238,9 +1237,7 @@ export type AdminInvite = {
 export type AdminLibrary = {
   id: string;
   name: string;
-  kind: "book" | "music" | "podcast";
-  /** Absent on older servers (treat as `folders`). */
-  bookLayout?: "folders" | "sermons";
+  kind: "book" | "sermon" | "music" | "podcast";
   prefix: string;
   owner?: { id: string; username: string } | null;
   /** Set while a purge runs, or after one failed and can be retried. */

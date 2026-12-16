@@ -133,8 +133,14 @@ export function nameProblems(rows: AddRow[], takenNames: ReadonlySet<string>): M
 export function createRequest(row: AddRow, connectionId: string): CreateLibraryRequest {
   return {
     name: row.name.trim(),
-    kind: row.kind === "music" ? "music" : row.kind === "podcast" ? "podcast" : "book",
-    ...(row.kind === "sermons" ? { bookLayout: "sermons" as const } : {}),
+    kind:
+      row.kind === "music"
+        ? "music"
+        : row.kind === "podcast"
+          ? "podcast"
+          : row.kind === "sermons"
+            ? "sermon"
+            : "book",
     source: { type: "gdrive", connectionId, folder: row.id },
   };
 }

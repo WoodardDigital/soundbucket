@@ -1,9 +1,9 @@
 {
-  "id": "4674aba0-f2b7-4949-be4e-b9e9ed587bae",
-  "libraryId": "effd810c-41ad-4c3b-b790-25d24776ffca",
+  "id": "809fa4b7-949d-43f0-a183-1ec89603a041",
+  "libraryId": "d0082212-2be4-4664-8d19-d52975cfa0c3",
   "title": "Faith",
   "preacher": {
-    "id": "31bc8c27-9924-4b64-8fee-d2b7fe5c6053",
+    "id": "e42f7e62-a2fd-42b0-a727-fd7b8049eef2",
     "name": "Pastor Example"
   },
   "series": null,
@@ -15,13 +15,13 @@
     "positionMs": 123000,
     "durationMs": 600000,
     "played": false,
-    "updatedAt": 1797396344658
+    "updatedAt": 1797426640840
   },
-  "addedAt": 1797396344498,
+  "addedAt": 1797426640681,
   "canDownload": true,
   "files": [
     {
-      "id": "d0a55996-9b59-412b-9dfb-146a6ccaff9f",
+      "id": "f5142e05-5ddb-4f15-8823-3b88692f491e",
       "idx": 0,
       "offsetMs": 0,
       "durationMs": 600000,
@@ -29,7 +29,7 @@
       "mime": "audio/mpeg",
       "codec": "mp3",
       "bitrate": 32000,
-      "downloadPath": "/api/items/4674aba0-f2b7-4949-be4e-b9e9ed587bae/files/d0a55996-9b59-412b-9dfb-146a6ccaff9f/download"
+      "downloadPath": "/api/items/809fa4b7-949d-43f0-a183-1ec89603a041/files/f5142e05-5ddb-4f15-8823-3b88692f491e/download"
     }
   ]
 }

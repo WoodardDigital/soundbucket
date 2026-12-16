@@ -132,8 +132,7 @@ describe("Add folders", () => {
     });
     expect(h.createUserLibrary).toHaveBeenCalledWith({
       name: "Sermons",
-      kind: "book",
-      bookLayout: "sermons",
+      kind: "sermon",
       source: { type: "gdrive", connectionId: "c1", folder: "folderSermon1" },
     });
     await waitFor(() => expect(h.scanLibrary).toHaveBeenCalledTimes(2));

@@ -28,7 +28,7 @@ import { z } from "zod";
 import { AUDIT_ACTIONS, type AuditAction } from "../../auth/audit.js";
 import { randomToken } from "../../auth/crypto.js";
 import { hashPassword } from "../../auth/password.js";
-import type { Library, User } from "../../db/schema.js";
+import { isScannable, type Library, type User } from "../../db/schema.js";
 import { prefixWarnings } from "../../http/prefix-warnings.js";
 import type { RequestsView } from "../../lidarr/service.js";
 import {
@@ -287,7 +287,8 @@ const adminListLibraries = defineTool({
     const pods = m?.podcasts?.queries.podcastCounts(ids);
     const page = withinBudget(
       slice.map((l) => {
-        const counts = l.kind === "book" ? books : l.kind === "music" ? albums : pods;
+        const counts =
+          l.kind === "book" || l.kind === "sermon" ? books : l.kind === "music" ? albums : pods;
         const last = m?.scans.lastRun(l.id);
         const owner = l.ownerUserId ? svc.users.getById(l.ownerUserId) : undefined;
         return {
@@ -365,7 +366,7 @@ const adminScanStatus = defineTool({
     if (!m) throw notFound("scans");
     const libs = (
       a.libraryId ? [mustLibrary(ctx, a.libraryId)] : ctx.env.h.svc.libraries.list()
-    ).filter((l) => l.kind === "book" || l.kind === "music");
+    ).filter((l) => isScannable(l.kind));
     const out = withinBudget(
       libs.map((l) => ({
         id: l.id,
@@ -573,7 +574,7 @@ const adminCreateLibrary = defineTool({
   name: "admin_create_library",
   title: "Create a bucket library",
   description:
-    "Create a library over a folder (prefix) of the existing media bucket: kind music, book or podcast, no credentials. Same validation as the admin page (name, prefix, overlap with other libraries and reserved areas); the bucket is only listed, never written. Queues the first scan and answers any warnings (for example an empty prefix). Optional grantTo gives those users access. Deleting a library stays in the app; undo access with admin_revoke_grant.",
+    "Create a library over a folder (prefix) of the existing media bucket: kind music, book, sermon or podcast, no credentials. Same validation as the admin page (name, prefix, overlap with other libraries and reserved areas); the bucket is only listed, never written. Queues the first scan and answers any warnings (for example an empty prefix). Optional grantTo gives those users access. Deleting a library stays in the app; undo access with admin_revoke_grant.",
   scope: "admin:write",
   kind: "write",
   input: McpAdminCreateLibraryInput,
@@ -907,8 +908,11 @@ const adminScanLibrary = defineTool({
   available: hasMedia,
   run(a, ctx) {
     const lib = notDrive(mustLibrary(ctx, a.libraryId));
-    if (lib.kind !== "book" && lib.kind !== "music") {
-      throw refuse("unsupported_library_kind", "only audiobook and music libraries can be scanned");
+    if (!isScannable(lib.kind)) {
+      throw refuse(
+        "unsupported_library_kind",
+        "only audiobook, sermon and music libraries can be scanned",
+      );
     }
     const res = ctx.media().scans.start(lib, { trigger: "manual", full: a.full });
     ctx.audit("library.scan", {

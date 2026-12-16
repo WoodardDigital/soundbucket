@@ -33,7 +33,9 @@ export function itemRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): void
     }
     return m.items.list(user.id, {
       libraryIds,
-      layout: q.layout === "all" ? undefined : q.layout,
+      // `layout` is the wire name (older clients); it selects item kinds.
+      kinds:
+        q.layout === "all" ? ["book", "sermon"] : q.layout === "sermons" ? ["sermon"] : ["book"],
       q: q.q,
       sort: q.sort,
       order: q.order,

@@ -75,7 +75,7 @@ data class UploadUiState(
     val message: String? = null,
 ) {
     val selected: MeLibrary? get() = libraries.firstOrNull { it.id == selectedLibraryId }
-    val kind: String get() = if (selected?.kind == "book") "book" else "music"
+    val kind: String get() = if (selected?.kind == "book" || selected?.isSermons == true) "book" else "music"
     val canStart: Boolean get() = selected != null && picked.isNotEmpty() && generalError == null && perFileErrors.all { it == null } && !busy && !offline
     /** A Drive library whose uploads are off (reconnect or Shared Drive needed): the reason code. */
     val driveBlockedReason: String? get() = selected?.takeIf { it.storageType == "gdrive" && it.uploads?.available == false }?.uploads?.reason
@@ -136,7 +136,7 @@ class UploadViewModel @Inject constructor(
         val allowance = if (lib.storageType == "gdrive" || quota == null || quota.unlimited || snap.user?.isAdmin == true || quota.maxStorageBytes == null) null
         else maxOf(0L, quota.maxStorageBytes!! - quota.usedBytes)
         return UploadRules.validate(
-            if (lib.kind == "book") "book" else "music", files,
+            if (lib.kind == "book" || lib.isSermons) "book" else "music", files,
             UploadRules.Limits(maxFileBytes = u?.maxFileBytes?.takeIf { it > 0 } ?: Long.MAX_VALUE, maxFiles = u?.maxFiles?.takeIf { it > 0 } ?: Int.MAX_VALUE, allowanceBytes = allowance),
         )
     }

@@ -153,7 +153,7 @@ export async function startUploadApp(o: UploadEnvOptions) {
     return { id: user.id, cookie };
   };
 
-  const library = (name: string, kind: "book" | "music", prefix: string) =>
+  const library = (name: string, kind: "book" | "music" | "sermon", prefix: string) =>
     app.auth.libraries.create({ name, kind, prefix });
 
   /** Metrics: sb_s3_requests_total for one client as { op: { outcome: n } }. */

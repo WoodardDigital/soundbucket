@@ -137,7 +137,7 @@ data class AdminLibraryResponse(val library: AdminLibrary, val warnings: List<St
 data class CreateAdminLibraryRequest(val name: String, val kind: String, val prefix: String, val bookLayout: String? = null)
 
 @Serializable
-data class RenameLibraryBody(val name: String? = null, val bookLayout: String? = null)
+data class RenameLibraryBody(val name: String? = null, val bookLayout: String? = null, val kind: String? = null)
 
 @Serializable
 data class DeleteLibraryResponse(val ok: Boolean = true, val warnings: List<String> = emptyList())

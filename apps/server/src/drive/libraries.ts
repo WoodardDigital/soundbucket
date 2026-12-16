@@ -17,7 +17,7 @@ import { driveHttpError } from "./service.js";
 
 export const CreateDriveLibrary = z.object({
   name: z.string(),
-  kind: z.enum(["book", "music", "podcast"]),
+  kind: z.enum(["book", "music", "podcast", "sermon"]),
   bookLayout: z.enum(["folders", "sermons"]).optional(),
   source: z.object({
     type: z.literal("gdrive"),
@@ -33,7 +33,7 @@ export interface DriveLibrariesDeps {
   runtime: () => DriveRuntime;
   createRow: (input: {
     name: string;
-    kind: "book" | "music" | "podcast";
+    kind: "book" | "music" | "podcast" | "sermon";
     bookLayout?: BookLayout;
     ownerUserId: string;
     credentialId: string;

@@ -279,7 +279,6 @@ const search = defineTool({
       } else if (k === "books") {
         const r = m.items.list(ctx.user.id, {
           libraryIds: ctx.libraryIds("book"),
-          layout: "books",
           q: a.query,
           limit: a.limit,
           offset,
@@ -299,7 +298,7 @@ const search = defineTool({
         );
       } else if (k === "sermons") {
         const r = m.sermons.list(ctx.user.id, {
-          libraryIds: m.sermons.sermonLibraries(ctx.libraryIds("book")),
+          libraryIds: m.sermons.sermonLibraries(ctx.libraryIds("sermon")),
           q: a.query,
           limit: a.limit,
           offset,
@@ -691,7 +690,6 @@ const booksInProgress = defineTool({
     const offset = offsetOf(a.cursor);
     const r = m.items.list(ctx.user.id, {
       libraryIds: ctx.libraryIds("book"),
-      layout: "books",
       status: "inprogress",
       sort: "progress",
       order: "desc",

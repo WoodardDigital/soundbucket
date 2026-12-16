@@ -26,6 +26,7 @@ object LibraryKind {
     const val BOOK = "book"
     const val MUSIC = "music"
     const val PODCAST = "podcast"
+    const val SERMON = "sermon"
 }
 
 /** The signed-in account as last seen on the server. */

@@ -71,17 +71,13 @@ class SessionStore {
     const libs = kind === "book" ? this.bookLibraries : this.musicLibraries;
     return id && libs.some((l) => l.id === id) ? id : null;
   }
-  /** Book libraries for the Books section: sermons-layout libraries have their own section. */
+  /** Book libraries for the Books section: sermons libraries (kind `sermon`) have their own section. */
   get bookLibraries() {
-    return (this.me?.libraries ?? []).filter(
-      (l) => l.kind === "book" && l.bookLayout !== "sermons",
-    );
+    return (this.me?.libraries ?? []).filter((l) => l.kind === "book");
   }
-  /** Sermons libraries the user can see (owned or granted). An older server omits `bookLayout`. */
+  /** Sermons libraries the user can see (owned or granted). */
   get sermonLibraries() {
-    return (this.me?.libraries ?? []).filter(
-      (l) => l.kind === "book" && l.bookLayout === "sermons",
-    );
+    return (this.me?.libraries ?? []).filter((l) => l.kind === "sermon");
   }
   /** Whether the Sermons section is shown: only with access to at least one sermons library. */
   get hasSermons(): boolean {

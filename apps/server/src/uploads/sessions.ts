@@ -455,7 +455,7 @@ export function createSessions(rt: UploadsRuntime, enqueueCommit: (id: string) =
       ) {
         throw err(409, "library_purging", "This library is being deleted.");
       }
-      const kind = lib.kind as UploadKind;
+      const kind = (lib.kind === "sermon" ? "book" : lib.kind) as UploadKind;
       if (body.files.length > cfg.maxFiles) {
         throw err(400, "too_many_files", `A session can hold at most ${cfg.maxFiles} files.`);
       }
@@ -890,7 +890,7 @@ export async function discardFiles(
 export function itemIdFor(rt: UploadsRuntime, lib: Library, folderRel: string): string | null {
   const key = `${lib.prefix}${folderRel}`;
   const row = rt.db.get<{ id: string }>(
-    sql`SELECT id FROM items WHERE library_id = ${lib.id} AND kind IN ('book','album')
+    sql`SELECT id FROM items WHERE library_id = ${lib.id} AND kind IN ('book','album','sermon')
         AND missing_since IS NULL
         AND (source_key = ${key}
              OR (source_key >= ${`${key}#`} AND source_key < ${`${key}$`}))

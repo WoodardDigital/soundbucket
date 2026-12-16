@@ -189,8 +189,8 @@ export type UploadedDeleteResponse = z.infer<typeof UploadedDeleteResponse>;
 export const CreateLibraryRequest = z.object({
   name: z.string(),
   /** `podcast` only with a Google Drive source (the server refuses it otherwise). */
-  kind: z.enum(["book", "music", "podcast"]),
-  /** Book libraries only (`sermons` on another kind is a 400). Absent = `folders`. */
+  kind: z.enum(["book", "music", "podcast", "sermon"]),
+  /** Legacy: with `kind: "book"`, `sermons` means kind `sermon` (any other kind is a 400). */
   bookLayout: z.enum(["folders", "sermons"]).optional(),
   /** Phase 6: attach a Google Drive folder instead of making an S3 library. */
   source: z
@@ -204,10 +204,18 @@ export const CreateLibraryRequest = z.object({
 export type CreateLibraryRequest = z.infer<typeof CreateLibraryRequest>;
 export const RenameLibraryRequest = z.object({ name: z.string() });
 export type RenameLibraryRequest = z.infer<typeof RenameLibraryRequest>;
-/** Owner `PATCH /api/libraries/:id`: rename and/or change the book layout. */
+/**
+ * Owner `PATCH /api/libraries/:id`: rename, and/or flip a library between `book` and `sermon`.
+ * `bookLayout` is the legacy way to ask for the flip (`sermons` = kind `sermon`, `folders` on a
+ * sermons library = kind `book`).
+ */
 export const UpdateLibraryRequest = z
-  .object({ name: z.string().optional(), bookLayout: z.enum(["folders", "sermons"]).optional() })
-  .refine((b) => b.name !== undefined || b.bookLayout !== undefined, {
+  .object({
+    name: z.string().optional(),
+    kind: z.enum(["book", "sermon"]).optional(),
+    bookLayout: z.enum(["folders", "sermons"]).optional(),
+  })
+  .refine((b) => b.name !== undefined || b.kind !== undefined || b.bookLayout !== undefined, {
     message: "nothing to change",
   });
 export type UpdateLibraryRequest = z.infer<typeof UpdateLibraryRequest>;
@@ -215,7 +223,7 @@ export type UpdateLibraryRequest = z.infer<typeof UpdateLibraryRequest>;
 export const UserLibrary = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["book", "music", "podcast"]),
+  kind: z.enum(["book", "music", "podcast", "sermon"]),
   bookLayout: z.enum(["folders", "sermons"]).optional(),
   role: z.enum(["listener", "library_admin"]),
   canDownload: z.boolean(),

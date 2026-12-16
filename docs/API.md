@@ -201,7 +201,7 @@ Other codes that routes raise directly:
 | 403 | `download_forbidden` | The library grant does not allow downloads. |
 | 429 | `too_many_downloads` | Too many concurrent downloads for this user. See `Retry-After`. |
 | 416 | `range_not_satisfiable` | The `Range` is outside the file. |
-| 400 | `unsupported_library_kind` | Podcast libraries cannot be scanned. Book and music libraries can. |
+| 400 | `unsupported_library_kind` | Podcast libraries cannot be scanned. Book, sermon and music libraries can. |
 | 404 | `scan_not_found` | No such scan run in this library. |
 | 400 | `timestamp_too_old` / `invalid_duration` | Progress or bookmark write refused. |
 
@@ -535,7 +535,9 @@ They last 24 hours and work once. This route does not sign the user in.
   the user chooses something. A saved library that is gone, of the wrong kind or no longer accessible
   comes back as `null` (All libraries).
 - `libraries` is empty while `mfaSetupRequired` is true.
-- `kind` is `book`, `music` or `podcast`. `role` is `listener` or `library_admin`. An admin sees every
+- `kind` is `book`, `sermon`, `music` or `podcast`. A sermons library is `kind: "sermon"` (it was a `book` library with
+  `bookLayout: "sermons"` in earlier releases). `bookLayout` is still sent, and is `folders` for every library, so older
+  clients that read it keep working. `role` is `listener` or `library_admin`. An admin sees every
   library with role `library_admin`.
 - Errors: `401 unauthorized`.
 
@@ -761,7 +763,7 @@ item in a library the caller cannot see, or a hidden item (a missing or unreadab
 
 ### GET /api/items
 
-- Query: `kind` (only `book`), `library` (id), `layout` (`books` default: leaves out sermons libraries; `sermons` and `all` are kept for older clients, use `/api/sermons`), `q` (search text), `sort` (`added`, `title`, `author`,
+- Query: `kind` (only `book`), `library` (id), `layout` (`books` default: item kind `book` only, so never a sermon; `sermons` and `all` are kept for older clients and select item kind `sermon` (or both), use `/api/sermons`), `q` (search text), `sort` (`added`, `title`, `author`,
   `progress`), `order` (`asc`, `desc`), `status` (`inprogress`, `notstarted`, `finished`), `limit` (1 to 200,
   default 50), `offset`.
 - Response: `{ "items": [ItemSummary], "total": number }`.
@@ -908,8 +910,8 @@ Undo. Answers `204`, also when the episode was not hidden (idempotent).
 
 ## Sermons (`routes/sermons.ts`)
 
-Sermons are their own section, separate from Books. A sermon is still an item (one audio file) in a library whose
-`bookLayout` is `sermons`; its `preacher` is the book's author and its `series` the book's series. Every route needs a
+Sermons are their own section, separate from Books. A sermon is an item of kind `sermon` (one audio file) in a library of
+kind `sermon`; its `preacher` is the stored author and its `series` the book's series. Every route needs a
 session and is scoped to the sermons libraries the caller can reach: a sermon in another library, a book id or an unknown
 id is `404 not_found`. Streaming, downloads, bookmarks and progress writes keep using the item routes with the sermon's
 id (`GET /api/items/:id/stream`, `.../files/:fileId/download`, `.../cover`, `PUT /api/progress/books/:itemId`,
@@ -2005,7 +2007,10 @@ A library is a named set of objects in the media bucket, under one prefix. Creat
 - Access: admin.
 - Body:
   - `name` (string, required, 1 to 100 characters after trimming).
-  - `kind` (`"book"`, `"music"` or `"podcast"`, required).
+  - `kind` (`"book"`, `"sermon"`, `"music"` or `"podcast"`, required).
+  - `bookLayout` (optional, legacy). `{ "kind": "book", "bookLayout": "sermons" }` (sent by older clients) is stored as
+    kind `sermon`; `sermons` on `music` or `podcast` is `400 invalid_book_layout`. Responses carry `bookLayout`,
+    always `folders`.
   - `prefix` (string, required). A key prefix in the media bucket. It must not start with `/`, must not be
     empty, and must not contain `.` or `..` parts. It is stored with a trailing `/`.
 - Response: `201 {"library": {...}, "warnings": []}`. The warnings come from a read-only check of the
@@ -2016,7 +2021,11 @@ A library is a named set of objects in the media bucket, under one prefix. Creat
 
 - Access: admin.
 - Path: `id`.
-- Body (at least one field): `name`, `kind`, `prefix`. Same rules as POST.
+- Body (at least one field): `name`, `kind`, `prefix`. Same rules as POST. Legacy: `bookLayout: "sermons"` on a book
+  library means kind `sermon`, and `bookLayout: "folders"` on a sermons library means kind `book`.
+- Changing between `book` and `sermon` regroups the files into different items, so a fresh full scan is queued and the
+  items of the old kind are removed by it. Listening progress on those items does not carry over (new ids). The one-off
+  upgrade of existing sermons libraries (migration 0032) converts in place and keeps ids; see docs/SERMONS.md.
 - Response: `200 {"library": {...}, "warnings": [...]}`. `warnings` is filled only when `prefix` changed.
 - A podcast library that has shows or preserved episode files keeps its `kind` and `prefix`: changing
   either returns `409 library_in_use`. Rename it, or remove the shows first.
@@ -2276,8 +2285,9 @@ freed at once and a targeted scan follows. Only objects SoundBucket itself publi
 
 ## POST /api/libraries, PATCH /api/libraries/:id
 
-`POST {name, kind: "book"|"music"}` creates a user library (needs `max_libraries > owned` and
-`SB_USER_LIBRARY_PREFIX`): `201 {library}`. The owner becomes its library admin. `PATCH {name}` renames
+`POST {name, kind: "book"|"sermon"|"music"}` creates a user library (needs `max_libraries > owned` and
+`SB_USER_LIBRARY_PREFIX`): `201 {library}`. The owner becomes its library admin. `PATCH {name?, kind?: "book"|"sermon"}` renames and/or flips a book library to sermons and back (a legacy
+`bookLayout` has the same meaning; see the admin PATCH; the flip queues a fresh full scan)
 (owner or server admin; others `404`). Owners cannot delete their library, and sharing stays admin-only.
 
 ## GET /api/admin/uploads
@@ -2982,7 +2992,7 @@ guarded fetcher), `unfollow_podcast`, `mark_finished` (`kind` `book`, `sermon` o
 `admin:write` (14, all reversible, each audited): `admin_create_user` (never an admin; an `isAdmin` field is refused;
 the account has no usable password and the answer carries a single-use set-password link valid 7 days),
 `admin_create_library` (bucket libraries only, same validation and read-only bucket probe as `POST
-/api/admin/libraries`, warnings returned, first scan queued, optional `grantTo`), `admin_rename_library`,
+/api/admin/libraries`, kind `music`, `book`, `sermon` or `podcast` (legacy `bookLayout: "sermons"` on `book` means `sermon`), warnings returned, first scan queued, optional `grantTo`), `admin_rename_library`,
 `admin_create_invite` (invite link), `admin_revoke_invite`, `admin_set_user_disabled` (refuses admins and
 yourself; ends sessions and connections), `admin_set_quota`, `admin_end_sessions` (refuses yourself),
 `admin_set_grant` (listener grants only), `admin_revoke_grant` (library-admin grants stay in the app),

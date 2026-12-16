@@ -242,7 +242,7 @@ export async function makeDriveMediaEnv(o: DriveMediaOptions = {}) {
     u: { cookie: string },
     folder: { id: string },
     name = "Drive Books",
-    kind: "book" | "music" | "podcast" = "book",
+    kind: "book" | "music" | "podcast" | "sermon" = "book",
     scopeLevel: "read" | "write" = "read",
   ) {
     const created = await env.api.post(

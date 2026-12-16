@@ -81,8 +81,8 @@ async function world() {
     "/api/libraries",
     {
       name: "Messages",
-      kind: "book",
-      bookLayout: "sermons",
+      kind: "sermon",
+
       source: { type: "gdrive", connectionId: books.connectionId, folder: sRoot.id },
     },
     { cookie: owner.cookie },
@@ -551,7 +551,11 @@ describe("sermons review: sermons never appear as books", () => {
     });
     expect(row("cb").map((x) => [x.type, x.id])).toEqual([["book", emma]]);
     expect(row("ra").map((x) => x.id)).toEqual([emma]);
-    expect(row("p").map((x) => [x.type, x.id])).toEqual([["book", emma]]);
+    // A sermon pinned as a book tile (how pins were stored before the sermon kind) shows as a sermon.
+    expect(row("p").map((x) => [x.type, x.id])).toEqual([
+      ["sermon", faith],
+      ["book", emma],
+    ]);
 
     // Played sermons leave Continue Listening.
     await e.api.post(`/api/sermons/${faith}/played`, { played: true }, { cookie: c });
@@ -575,6 +579,28 @@ describe("sermons review: sermons never appear as books", () => {
       (r) => r.kind === "shortcuts",
     );
     expect(asBook(row?.items ?? []), "shortcuts row").toEqual([]);
+  });
+});
+
+describe("sermons review: /api/me", () => {
+  it("lists a sermon library as kind sermon next to a book and a music library", async () => {
+    const w = await world();
+    const music = e.svc.libraries.create({ name: "Music", kind: "music", prefix: "music/" });
+    e.svc.libraries.setGrant({
+      libraryId: music.id,
+      userId: w.member.account.id,
+      role: "listener",
+    });
+    const res = await get("/api/me", w.member.cookie);
+    expect(res.statusCode).toBe(200);
+    const me = res.json() as { libraries: { id: string; kind: string; bookLayout?: string }[] };
+    const kinds = Object.fromEntries(me.libraries.map((l) => [l.id, l.kind]));
+    expect(kinds[w.sermonsLib]).toBe("sermon");
+    expect(kinds[w.booksLib]).toBe("book");
+    expect(kinds[music.id]).toBe("music");
+    // Old clients still find the field; it is `folders` for every non-legacy library.
+    expect(me.libraries.map((l) => l.bookLayout)).toEqual(me.libraries.map(() => "folders"));
+    capture("me", me);
   });
 });
 
@@ -722,9 +748,8 @@ describe("sermons review: MCP", () => {
     try {
       const lib = t.e.svc.libraries.create({
         name: "Messages",
-        kind: "book",
+        kind: "sermon",
         prefix: "sermons/",
-        bookLayout: "sermons",
       });
       t.e.svc.libraries.setGrant({ libraryId: lib.id, userId: t.mem.id, role: "listener" });
       const sermon = t.e.seed({

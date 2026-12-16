@@ -232,19 +232,17 @@ describe("connect wizard", () => {
       });
     });
 
-    it("offers Sermons for audiobooks only and sends bookLayout sermons", async () => {
+    it("offers Sermons as a library type and creates kind sermon", async () => {
       h.driveStatus.mockResolvedValue(serverStatus("write"));
       h.driveConnection.mockResolvedValue(connection());
       render(Connect);
       await fireEvent.click(await screen.findByRole("button", { name: /Audiobooks/ }));
       await fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
       await screen.findByText(/in My Drive/);
-      expect(screen.queryByLabelText("Sermons")).toBeNull();
-      await fireEvent.click(screen.getByLabelText("Audiobooks"));
-      expect(
-        screen.getByText("Each file is its own book. Top folders are preachers."),
-      ).toBeInTheDocument();
       await fireEvent.click(screen.getByLabelText("Sermons"));
+      expect(
+        screen.getByText("Each file is its own sermon. Top folders are preachers."),
+      ).toBeInTheDocument();
       await fireEvent.input(screen.getByLabelText("Library name"), {
         target: { value: "Messages" },
       });
@@ -252,8 +250,7 @@ describe("connect wizard", () => {
       await vi.waitFor(() =>
         expect(h.createUserLibrary).toHaveBeenCalledWith({
           name: "Messages",
-          kind: "book",
-          bookLayout: "sermons",
+          kind: "sermon",
           source: { type: "gdrive", connectionId: "c1", folder: "folderAAAAAA1" },
         }),
       );

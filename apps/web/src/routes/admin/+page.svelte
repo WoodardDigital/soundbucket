@@ -41,7 +41,7 @@ const MODES: { id: MusicRequestMode; label: string }[] = [
   { id: "approval", label: "Needs approval" },
   { id: "auto", label: "Automatic" },
 ];
-const KIND_LABEL = { book: "Audiobooks", music: "Music", podcast: "Podcasts" };
+const KIND_LABEL = { book: "Audiobooks", sermon: "Sermons", music: "Music", podcast: "Podcasts" };
 const LEVELS: { id: "none" | GrantRole; label: string }[] = [
   { id: "none", label: "None" },
   { id: "listener", label: "Listener" },

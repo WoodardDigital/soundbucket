@@ -277,7 +277,7 @@ class SermonsReviewTest : SyncTestBase() {
         assertEquals(detail.files.single().downloadPath, file.downloadPath)
         assertEquals(100L, file.size)
         // The row the downloads read is not a book to the Books list, once the app knows the library is a sermons one.
-        db.libraryDao().upsertAll(listOf(LibraryEntity(detail.libraryId, "Messages", "book", "member", canDownload = true, bookLayout = "sermons")))
+        db.libraryDao().upsertAll(listOf(LibraryEntity(detail.libraryId, "Messages", "sermon", "member", canDownload = true)))
         assertTrue(books().observeList(BookListQuery()).first().isEmpty())
     }
 
@@ -358,7 +358,7 @@ class SermonsReviewTest : SyncTestBase() {
     fun noBookQueryReturnsASermonsPlaybackRow() = runBlocking {
         val detail = SoundBucketJson.decodeFromString(SermonDetail.serializer(), fixture("sermon-detail"))
         routes["/api/sermons/${detail.id}"] = { json(fixture("sermon-detail")) }
-        db.libraryDao().upsertAll(listOf(LibraryEntity(detail.libraryId, "Messages", "book", "member", canDownload = true, bookLayout = "sermons")))
+        db.libraryDao().upsertAll(listOf(LibraryEntity(detail.libraryId, "Messages", "sermon", "member", canDownload = true)))
         sermons().refreshDetail(detail.id)
         assertNotNull(db.bookDao().getById(detail.id))
         assertTrue(db.bookDao().observeList().first().isEmpty())
@@ -372,7 +372,7 @@ class SermonsReviewTest : SyncTestBase() {
 
     /**
      * The same copy when the phone does not know the library is a sermons one: the only thing that keeps it out of
-     * Books is the `libraries.bookLayout` row. A sermon reached before `/api/me` was stored with the layout (or from a
+     * Books is the `libraries.kind = sermon` row. A sermon reached before `/api/me` was stored with the layout (or from a
      * library the cached `/api/me` does not list yet) is then a book in the Books list.
      */
     @Test

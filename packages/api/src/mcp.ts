@@ -212,13 +212,13 @@ export const McpAdminCreateUserInput = z.strictObject({
 });
 export const McpAdminCreateLibraryInput = z.strictObject({
   name: z.string().trim().min(1).max(200),
-  kind: z.enum(["music", "book", "podcast"]),
+  kind: z.enum(["music", "book", "podcast", "sermon"]),
   prefix: z.string().trim().min(1).max(1024).describe("Folder in the existing media bucket"),
   bookLayout: z
     .enum(["folders", "sermons"])
     .optional()
     .describe(
-      "Book libraries only. folders (default): a folder is a book. sermons: every audio file is its own book and top folders are preachers",
+      "Legacy and optional: pass kind sermon for a sermons library (every audio file is its own sermon and top folders are preachers). bookLayout sermons on a book library is accepted and means kind sermon.",
     ),
   grantTo: z.array(id).max(50).optional().describe("User ids to give access (as listeners)"),
 });

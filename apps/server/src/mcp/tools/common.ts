@@ -99,7 +99,7 @@ export interface ToolCtx {
   musicScope(): MusicScope;
   podcastScope(): PodcastScope;
   /** Libraries of `kind` the member can reach. */
-  libraryIds(kind: "music" | "book" | "podcast"): string[];
+  libraryIds(kind: "music" | "book" | "podcast" | "sermon"): string[];
   /** The Lidarr service (requests tools only). */
   lidarr(): LidarrService;
   /** Append an audit event for this call (via, connection and client are added). */

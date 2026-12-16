@@ -219,6 +219,76 @@ class MigrationTest {
     }
 
     @Test
+    fun migratesSixToSevenConvertsLegacySermonLibrariesAndKeepsTheirData() {
+        helper.createDatabase(name, 6).use { sql ->
+            val lib = "INSERT INTO libraries (id, name, kind, role, canDownload, canUpload, owned, storageType, isPrivate, position, bookLayout) VALUES "
+            sql.execSQL(lib + "('l-sermons', 'Messages', 'book', 'member', 1, 0, 0, 's3', 0, 0, 'sermons')")
+            sql.execSQL(lib + "('l-books', 'Books', 'book', 'member', 1, 0, 0, 's3', 0, 1, 'folders')")
+            sql.execSQL(lib + "('l-old', 'Old', 'book', 'member', 1, 0, 0, 's3', 0, 2, NULL)")
+            sql.execSQL(lib + "('l-music', 'Music', 'music', 'member', 1, 0, 0, 's3', 0, 3, 'sermons')")
+            sql.execSQL(
+                "INSERT INTO sermons (id, libraryId, title, preacherId, preacherName, seriesId, seriesName, seriesPosition, preachedOn, durationMs, coverHash, addedAt) " +
+                    "VALUES ('s1', 'l-sermons', 'Faith', 'p', 'Pastor Example', NULL, NULL, NULL, '1985', 1000, NULL, 1)",
+            )
+            sql.execSQL("INSERT INTO sermon_list_members (listKey, sermonId, position) VALUES ('k', 's1', 0)")
+            sql.execSQL("INSERT INTO progress (targetType, targetId, positionMs, durationMs, isFinished, clientUpdatedAt) VALUES ('book', 's1', 5, 1000, 0, 9)")
+        }
+        helper.runMigrationsAndValidate(name, 7, true, *DatabaseModule.MIGRATIONS).use { sql ->
+            fun kinds() = sql.query("SELECT id, kind FROM libraries").use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(0) to c.getString(1) else null }.toMap()
+            }
+            assertEquals(mapOf("l-sermons" to "sermon", "l-books" to "book", "l-old" to "book", "l-music" to "music"), kinds())
+            fun count(table: String) = sql.query("SELECT COUNT(*) FROM $table").use { it.moveToFirst(); it.getInt(0) }
+            assertEquals(1, count("sermons"))
+            assertEquals(1, count("sermon_list_members"))
+            assertEquals(1, count("progress"))
+        }
+    }
+
+    @Test
+    fun migratesFourToSevenKeepingADownloadedSermon() {
+        helper.createDatabase(name, 4).use { sql ->
+            sql.execSQL(
+                "INSERT INTO libraries (id, name, kind, role, canDownload, canUpload, owned, storageType, isPrivate, position) " +
+                    "VALUES ('l-sermons', 'Messages', 'book', 'member', 1, 0, 0, 's3', 0, 0)",
+            )
+        }
+        // v4 has no layout column: the library is set as a sermons one on the v5 database, as /api/me would have.
+        helper.runMigrationsAndValidate(name, 5, true, *DatabaseModule.MIGRATIONS).use { sql ->
+            sql.execSQL("UPDATE libraries SET bookLayout = 'sermons' WHERE id = 'l-sermons'")
+            sql.execSQL(
+                "INSERT INTO books (id, libraryId, title, subtitle, authorsJson, narratorsJson, seriesJson, authorsText, durationMs, coverHash, addedAt) " +
+                    "VALUES ('s-down', 'l-sermons', 'Faith', NULL, '[]', '[]', '[]', 'Pastor Example', 1000, NULL, 1)",
+            )
+            sql.execSQL("INSERT INTO progress (targetType, targetId, positionMs, durationMs, isFinished, clientUpdatedAt) VALUES ('book', 's-down', 5, 1000, 0, 9)")
+            sql.execSQL(
+                "INSERT INTO downloads (id, kind, targetId, title, subtitle, coverHash, state, totalBytes, doneBytes, fileCount, doneFiles, skipped, error, errorCode, note, stale, gone, auto, podcastId, contentHash, addedAt, finishedAt) " +
+                    "VALUES ('book:s-down', 'book', 's-down', 'Faith', NULL, NULL, 'complete', 10, 10, 1, 1, 0, NULL, NULL, NULL, 0, 0, 0, NULL, NULL, 1, 2)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 7, true, *DatabaseModule.MIGRATIONS).use { sql ->
+            sql.query("SELECT kind FROM libraries WHERE id = 'l-sermons'").use { assertTrue(it.moveToFirst()); assertEquals("sermon", it.getString(0)) }
+            sql.query("SELECT title, preacherName FROM sermons WHERE id = 's-down'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Faith", it.getString(0))
+                assertEquals("Pastor Example", it.getString(1))
+            }
+            sql.query("SELECT state FROM downloads WHERE targetId = 's-down'").use { assertTrue(it.moveToFirst()); assertEquals("complete", it.getString(0)) }
+            sql.query("SELECT positionMs FROM progress WHERE targetId = 's-down'").use { assertTrue(it.moveToFirst()); assertEquals(5, it.getInt(0)) }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.databaseBuilder(context, SoundBucketDatabase::class.java, name).addMigrations(*DatabaseModule.MIGRATIONS).build()
+        try {
+            runBlocking {
+                assertEquals(listOf("s-down"), db.sermonDao().observeList().first().map { it.sermon.id })
+                assertTrue(db.bookDao().observeList().first().isEmpty())
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun everyMigrationEndsAtTheCurrentVersion() {
         // A gap in the chain (a schema bump without a migration) fails here instead of on a user's phone.
         val context = ApplicationProvider.getApplicationContext<Context>()

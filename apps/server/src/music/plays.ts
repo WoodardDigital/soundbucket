@@ -158,7 +158,7 @@ export function createPlaysService(deps: {
         at: number;
         sermon: number;
       }>(
-        sql`SELECT items.id, items.title, a.hash AS hash, p.client_updated_at AS at, (items.library_id IN (SELECT id FROM libraries WHERE book_layout = 'sermons')) AS sermon FROM progress p JOIN items ON items.id = p.target_id LEFT JOIN art a ON a.id = items.cover_art_id WHERE p.user_id = ${userId} AND p.target_type = 'book' AND items.library_id IN (${list(allLibraryIds)}) AND ${VISIBLE} ORDER BY p.client_updated_at DESC LIMIT ${limit}`,
+        sql`SELECT items.id, items.title, a.hash AS hash, p.client_updated_at AS at, (items.kind = 'sermon') AS sermon FROM progress p JOIN items ON items.id = p.target_id LEFT JOIN art a ON a.id = items.cover_art_id WHERE p.user_id = ${userId} AND p.target_type = 'book' AND items.library_id IN (${list(allLibraryIds)}) AND ${VISIBLE} ORDER BY p.client_updated_at DESC LIMIT ${limit}`,
       ))
         tiles.push({
           kind: b.sermon === 1 ? "sermon" : "book",

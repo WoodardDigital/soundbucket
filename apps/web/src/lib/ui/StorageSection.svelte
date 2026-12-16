@@ -31,7 +31,12 @@ const allowance = $derived(
 );
 const over = $derived(allowance !== null && allowance.usedBytes > allowance.maxBytes);
 /** Unknown kinds (a future library type) fall back to the raw name rather than breaking the label. */
-const KIND: Record<string, string> = { book: "Books", music: "Music", podcast: "Podcasts" };
+const KIND: Record<string, string> = {
+  book: "Books",
+  sermon: "Sermons",
+  music: "Music",
+  podcast: "Podcasts",
+};
 const kindLabel = (k: string) => KIND[k] ?? k;
 
 const STORAGE_LABEL = { s3: "S3 storage", gdrive: "Google Drive" } as const;

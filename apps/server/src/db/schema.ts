@@ -43,8 +43,11 @@ export type MusicRequestMode = (typeof MUSIC_REQUEST_MODES)[number];
 
 export const SESSION_KINDS = ["web", "device"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
-export const LIBRARY_KINDS = ["book", "music", "podcast"] as const;
+export const LIBRARY_KINDS = ["book", "music", "podcast", "sermon"] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
+/** Library kinds a scanner (and uploads) can work on; podcasts are fed by RSS instead. */
+export const isScannable = (kind: LibraryKind): boolean =>
+  kind === "book" || kind === "music" || kind === "sermon";
 export const LIBRARY_ROLES = ["listener", "library_admin"] as const;
 export type LibraryRole = (typeof LIBRARY_ROLES)[number];
 
@@ -310,7 +313,10 @@ export const libraries = sqliteTable(
     }),
     /** Phase 6: no secrets. */
     storageConfigJson: text("storage_config_json"),
-    /** Book libraries only: `folders` = a folder is a book; `sermons` = each audio file is a book. */
+    /**
+     * Book libraries only: `folders` = a folder is a book. `sermons` is a legacy value: sermon
+     * libraries are `kind = 'sermon'` now (migration 0032), the column holds `folders` for them.
+     */
     bookLayout: text("book_layout", { enum: BOOK_LAYOUTS }).notNull().default("folders"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
@@ -442,7 +448,7 @@ export const PEOPLE_ROLES = ["author", "narrator"] as const;
 export type PersonRole = (typeof PEOPLE_ROLES)[number];
 export const PROGRESS_TARGETS = ["book", "episode"] as const;
 export const PLAY_TARGETS = ["book", "episode", "track"] as const;
-export const ITEM_KINDS = ["book", "album", "podcast"] as const;
+export const ITEM_KINDS = ["book", "album", "podcast", "sermon"] as const;
 
 export const art = sqliteTable("art", {
   id: text("id").primaryKey(),

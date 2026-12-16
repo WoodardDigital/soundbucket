@@ -110,16 +110,16 @@ async function reconnect() {
   }
 }
 
-const sermons = $derived(lib?.bookLayout === "sermons");
+const sermons = $derived(lib?.kind === "sermon");
 
-/** Switching regroups the files into different books; the server queues a full rescan. */
-async function setLayout(on: boolean) {
+/** Switching regroups the files into different items; the server queues a full rescan. */
+async function setSermons(on: boolean) {
   error = null;
   busy = true;
   try {
-    await api.updateUserLibrary(libId, { bookLayout: on ? "sermons" : "folders" });
+    await api.updateUserLibrary(libId, { kind: on ? "sermon" : "book" });
     await session.refreshMe();
-    notice = "Layout changed. Rescanning your folder.";
+    notice = "Type changed. Rescanning your folder.";
   } catch (err) {
     error = driveOrApiMessage(err);
   } finally {
@@ -283,14 +283,14 @@ const otherLibs = $derived((conn?.libraries.length ?? 1) - 1);
       {#if isOwner}<ScanGuardNotice libraryId={libId} drive onfinished={refreshStatus} />{/if}
     </section>
 
-    {#if isOwner && lib?.kind === "book"}
+    {#if isOwner && (lib?.kind === "book" || lib?.kind === "sermon")}
       <section class="card" aria-labelledby="lay-h">
-        <h2 id="lay-h" class="h2">Layout</h2>
+        <h2 id="lay-h" class="h2">Type</h2>
         <label class="switch">
-          <input type="checkbox" checked={sermons} disabled={busy} onchange={(e) => setLayout(e.currentTarget.checked)} />
+          <input type="checkbox" checked={sermons} disabled={busy} onchange={(e) => setSermons(e.currentTarget.checked)} />
           <span>Sermons</span>
         </label>
-        <p class="sub">Each file is its own book. Top folders are preachers.</p>
+        <p class="sub">Each file is its own sermon. Top folders are preachers.</p>
       </section>
     {/if}
 

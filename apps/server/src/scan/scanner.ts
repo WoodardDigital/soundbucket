@@ -84,12 +84,7 @@ export interface ScannerSettings {
 
 /** The library fields a scan needs (`bucket` absent = the media bucket). */
 export type ScanLibrary = Pick<Library, "id" | "name" | "kind" | "prefix"> &
-  Partial<
-    Pick<
-      Library,
-      "bucket" | "ownerUserId" | "createdAt" | "updatedAt" | "storageType" | "bookLayout"
-    >
-  >;
+  Partial<Pick<Library, "bucket" | "ownerUserId" | "createdAt" | "updatedAt" | "storageType">>;
 
 /** What a scan reads from a library's store; ffprobe input comes from `probeInput` (or a presign). */
 export type ScannerStore = Pick<Storage, "list" | "getBytes"> &
@@ -314,7 +309,7 @@ export class LibraryScanner {
       const groups = await this.resolveSplits(
         store,
         lib.prefix,
-        (lib.bookLayout === "sermons" ? groupSermons : groupBooks)(
+        (lib.kind === "sermon" ? groupSermons : groupBooks)(
           lib.prefix,
           [...audio.keys()].map((k) => k.slice(lib.prefix.length)),
           coverRel,
@@ -443,7 +438,14 @@ export class LibraryScanner {
             .join("\n"),
         );
         // A book with a missing file stays as it is (hidden) until the file returns or is purged.
-        if (item && (state.filesByItem.get(item.id) ?? []).some((r) => !audio.has(r.key))) continue;
+        // Its kind still follows the library, so a book/sermon flip cannot strand it as the old kind.
+        if (item && (state.filesByItem.get(item.id) ?? []).some((r) => !audio.has(r.key))) {
+          const kind = lib.kind === "sermon" ? "sermon" : "book";
+          if (item.kind !== kind) {
+            this.d.db.update(items).set({ kind }).where(eq(items.id, item.id)).run();
+          }
+          continue;
+        }
 
         const anyPending = rows.some((r) => r?.probeStatus === "pending");
         const retryFailed = rows.some(
@@ -904,7 +906,7 @@ export class LibraryScanner {
           .values({
             id: itemId,
             libraryId: lib.id,
-            kind: "book",
+            kind: group.layout === "sermon" ? "sermon" : "book",
             sourceKey: group.sourceKey,
             title: meta.title,
             sortTitle: meta.sortTitle,
@@ -918,6 +920,7 @@ export class LibraryScanner {
           .onConflictDoUpdate({
             target: [items.libraryId, items.sourceKey],
             set: {
+              kind: group.layout === "sermon" ? "sermon" : "book",
               title: meta.title,
               sortTitle: meta.sortTitle,
               coverArtId,

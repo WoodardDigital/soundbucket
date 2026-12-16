@@ -24,15 +24,13 @@ async function setup() {
   const w = await e.world();
   const lib = e.svc.libraries.create({
     name: "Messages",
-    kind: "book",
+    kind: "sermon",
     prefix: "sermons/",
-    bookLayout: "sermons",
   });
   const hiddenLib = e.svc.libraries.create({
     name: "Private messages",
-    kind: "book",
+    kind: "sermon",
     prefix: "hidden/",
-    bookLayout: "sermons",
   });
   e.svc.libraries.setGrant({ libraryId: lib.id, userId: w.listener.id, role: "listener" });
   const sermon = (
@@ -417,7 +415,7 @@ describe("sermons stay out of the books surfaces", () => {
     expect(after.continueListening.map((c) => c.kind)).not.toContain("sermon");
   });
 
-  it("does not return sermons for a pinned book tile", async () => {
+  it("shows a sermon pinned as a book tile as a sermon card, never a book", async () => {
     const s = await setup();
     const pin = await s.e.api.post(
       "/api/home/pins",
@@ -429,6 +427,7 @@ describe("sermons stay out of the books surfaces", () => {
     const pinned = (home.rows as { kind: string; items: unknown[] }[]).find(
       (r) => r.kind === "pinned",
     );
-    expect(pinned?.items ?? []).toEqual([]);
+    const items = (pinned?.items ?? []) as { type: string; id: string }[];
+    expect(items.map((c) => [c.type, c.id])).toEqual([["sermon", s.ids.faith]]);
   });
 });

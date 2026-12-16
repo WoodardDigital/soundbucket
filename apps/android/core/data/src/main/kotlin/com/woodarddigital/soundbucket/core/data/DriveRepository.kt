@@ -244,8 +244,7 @@ class DriveRepository @Inject constructor(
     /** Creates the library, then asks for a first scan (best effort: a refused scan never fails the create). */
     suspend fun createLibrary(name: String, kind: String, connectionId: String, folder: String?, sermons: Boolean = false): UserLibrary {
         val request = CreateLibraryRequest(
-            name.trim(), kind, DriveSource(connectionId = connectionId, folder = folder),
-            if (kind == "book" && sermons) "sermons" else null,
+            name.trim(), if (kind == "book" && sermons) "sermon" else kind, DriveSource(connectionId = connectionId, folder = folder),
         )
         val lib = uploads.createLibrary(request).library
         try {

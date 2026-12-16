@@ -124,7 +124,7 @@ fun UploadContent(state: UploadUiState, actions: UploadActions, modifier: Modifi
                     } else {
                         KitSection("Upload to") {
                             KitChoiceRow(
-                                "Library", state.libraries.map { it.id to ("${it.name} (${if (it.kind == "book") "audiobooks" else "music"})" + if (it.storageType == "gdrive") " · Google Drive" else "") },
+                                "Library", state.libraries.map { it.id to ("${it.name} (${if (it.isSermons) "sermons" else if (it.kind == "book") "audiobooks" else "music"})" + if (it.storageType == "gdrive") " · Google Drive" else "") },
                                 state.selectedLibraryId, { it?.let(actions.onSelectLibrary) },
                             )
                             Text(hintFor(state), color = c.muted, fontSize = 12.sp)
@@ -159,6 +159,7 @@ fun UploadContent(state: UploadUiState, actions: UploadActions, modifier: Modifi
 
 private fun hintFor(state: UploadUiState): String = when {
     state.selected?.storageType == "gdrive" -> "Saves to your Google Drive (uses your Google storage)."
+    state.selected?.isSermons == true -> "Sermons: one message per upload."
     state.selected?.kind == "book" -> "Audiobooks: one book per upload."
     else -> "Music: songs are filed by their tags."
 }

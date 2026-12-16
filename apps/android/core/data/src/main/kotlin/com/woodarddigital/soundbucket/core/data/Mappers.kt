@@ -57,7 +57,8 @@ import kotlinx.serialization.json.JsonObject
 internal fun MeLibrary.toEntity(position: Int = 0) = LibraryEntity(
     id = id,
     name = name,
-    kind = kind,
+    // A legacy book + sermons library is cached as `sermon`, so every query only needs `kind = 'sermon'`.
+    kind = if (isSermons) "sermon" else kind,
     role = role,
     canDownload = canDownload,
     canUpload = canUpload ?: false,

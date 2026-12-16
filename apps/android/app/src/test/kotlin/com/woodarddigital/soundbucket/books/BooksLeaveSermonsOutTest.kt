@@ -15,7 +15,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BooksLeaveSermonsOutTest {
-    private val sermonLib = library("lib-sermons", "book", "Messages").copy(bookLayout = "sermons")
+    private val sermonLib = library("lib-sermons", "sermon", "Messages")
     private val bookLib = library("lib-books", "book", "Audiobooks")
     private val me = FakeMe(snapshot(libraries = listOf(bookLib, sermonLib)))
     private val repo = FakeBooksRepository()

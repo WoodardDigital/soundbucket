@@ -22,31 +22,27 @@ async function create(opts: { music?: boolean; sermons?: boolean }) {
   render(NewLibrarySheet, { open: true, onclose: vi.fn(), oncreated });
   await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Messages" } });
   if (opts.music) await fireEvent.click(screen.getByRole("button", { name: "Music" }));
-  if (opts.sermons) await fireEvent.click(screen.getByLabelText("Sermons"));
+  if (opts.sermons) await fireEvent.click(screen.getByRole("button", { name: "Sermons" }));
   await fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(oncreated).toHaveBeenCalled());
 }
 
-describe("NewLibrarySheet sermons option", () => {
-  it("shows help text and sends bookLayout sermons for an audiobook library", async () => {
+describe("NewLibrarySheet sermons type", () => {
+  it("offers Sermons as a library type and creates a library of kind sermon", async () => {
     await create({ sermons: true });
     expect(
-      screen.getByText("Each file is its own book. Top folders are preachers."),
+      screen.getByText("Each file is its own sermon. Top folders are preachers."),
     ).toBeInTheDocument();
-    expect(h.createUserLibrary).toHaveBeenCalledWith({
-      name: "Messages",
-      kind: "book",
-      bookLayout: "sermons",
-    });
+    expect(h.createUserLibrary).toHaveBeenCalledWith({ name: "Messages", kind: "sermon" });
   });
 
-  it("sends no layout by default and hides the option for music", async () => {
+  it("sends kind book by default and kind music for music, never a layout", async () => {
     await create({});
     expect(h.createUserLibrary).toHaveBeenCalledWith({ name: "Messages", kind: "book" });
     cleanup();
     h.createUserLibrary.mockClear();
     await create({ music: true });
-    expect(screen.queryByLabelText("Sermons")).toBeNull();
+    expect(screen.queryByText(/Top folders are preachers/)).toBeNull();
     expect(h.createUserLibrary).toHaveBeenCalledWith({ name: "Messages", kind: "music" });
   });
 });

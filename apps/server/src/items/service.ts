@@ -60,8 +60,8 @@ export const STATUSES = ["inprogress", "notstarted", "finished"] as const;
 export interface ListQuery {
   /** Libraries the caller may see (already intersected with any `library` filter). */
   libraryIds: string[];
-  /** `books`: leave out sermons-layout libraries; `sermons`: only those. Unset: both (search, MCP). */
-  layout?: "books" | "sermons";
+  /** Which item kinds to list. Default `["book"]`: a books query can never return a sermon. */
+  kinds?: ("book" | "sermon")[];
   q?: string;
   sort?: (typeof SORTS)[number];
   order?: "asc" | "desc";
@@ -80,9 +80,6 @@ interface BaseRow {
   cover_hash: string | null;
   publish_year: number | null;
 }
-
-/** Sermons are their own section: book detail, Home rows and pins never include them. */
-const NOT_SERMON = sql`items.library_id NOT IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`;
 
 const list = (ids: string[]) =>
   sql.join(
@@ -156,20 +153,12 @@ export function createItemsService(deps: { db: Db }) {
         ? sql`FROM item_search JOIN items ON items.id = item_search.item_id`
         : sql`FROM items`;
       const joins = sql`JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id LEFT JOIN progress p ON p.user_id = ${userId} AND p.target_type = 'book' AND p.target_id = items.id`;
+      const kinds = q.kinds ?? ["book"];
       const where = [
-        sql`items.kind = 'book'`,
+        sql`items.kind IN (${list(kinds)})`,
         sql`items.library_id IN (${list(q.libraryIds)})`,
         VISIBLE,
       ];
-      if (q.layout === "sermons") {
-        where.push(
-          sql`items.library_id IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`,
-        );
-      } else if (q.layout === "books") {
-        where.push(
-          sql`items.library_id NOT IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`,
-        );
-      }
       if (match) where.push(sql`item_search MATCH ${match}`);
       if (q.status === "inprogress") where.push(sql`(p.position_ms > 0 AND p.is_finished = 0)`);
       else if (q.status === "notstarted")
@@ -211,7 +200,7 @@ export function createItemsService(deps: { db: Db }) {
           asin: string | null;
         }
       >(
-        sql`SELECT ${BASE}, b.description, b.language, b.isbn, b.asin FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.id = ${id} AND items.library_id IN (${list(libraryIds)}) AND ${NOT_SERMON} AND ${VISIBLE}`,
+        sql`SELECT ${BASE}, b.description, b.language, b.isbn, b.asin FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.id = ${id} AND items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`,
       );
       if (!row) return null;
       const [summary] = summaries(userId, [row]);
@@ -289,7 +278,7 @@ export function createItemsService(deps: { db: Db }) {
       limits: { continueListening?: number; recentlyAdded?: number } = {},
     ): { continueListening: ItemSummary[]; recentlyAdded: ItemSummary[] } {
       if (libraryIds.length === 0) return { continueListening: [], recentlyAdded: [] };
-      const inLibs = sql`items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND ${NOT_SERMON} AND ${VISIBLE}`;
+      const inLibs = sql`items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`;
       const cont = db.all<BaseRow>(
         sql`SELECT ${BASE} FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id JOIN progress p ON p.user_id = ${userId} AND p.target_type = 'book' AND p.target_id = items.id WHERE ${inLibs} AND p.position_ms > 0 AND p.is_finished = 0 ORDER BY p.client_updated_at DESC LIMIT ${limits.continueListening ?? 12}`,
       );
@@ -306,7 +295,7 @@ export function createItemsService(deps: { db: Db }) {
     summariesByIds(userId: string, libraryIds: string[], ids: string[]): ItemSummary[] {
       if (libraryIds.length === 0 || ids.length === 0) return [];
       const rows = db.all<BaseRow>(
-        sql`SELECT ${BASE} FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND items.id IN (${list(ids)}) AND ${NOT_SERMON} AND ${VISIBLE}`,
+        sql`SELECT ${BASE} FROM items JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id WHERE items.kind = 'book' AND items.library_id IN (${list(libraryIds)}) AND items.id IN (${list(ids)}) AND ${VISIBLE}`,
       );
       return summaries(userId, rows);
     },

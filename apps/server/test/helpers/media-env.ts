@@ -138,7 +138,7 @@ export function seedBook(env: AuthEnv, b: SeedBook): { itemId: string; fileIds: 
   const run = (q: ReturnType<typeof sql>) => db.run(q);
   const duration = b.files.reduce((n, f) => n + (f.durationMs ?? 60_000), 0);
   run(
-    sql`INSERT INTO items (id, library_id, kind, source_key, title, sort_title, duration_ms, fingerprint, added_at, updated_at, missing_since) VALUES (${itemId}, ${b.libraryId}, 'book', ${b.sourceKey}, ${b.title}, ${b.title.toLowerCase()}, ${duration}, ${randomUUID()}, ${t}, ${t}, ${b.files.some((f) => f.missing) ? t : null})`,
+    sql`INSERT INTO items (id, library_id, kind, source_key, title, sort_title, duration_ms, fingerprint, added_at, updated_at, missing_since) VALUES (${itemId}, ${b.libraryId}, CASE (SELECT kind FROM libraries WHERE id = ${b.libraryId}) WHEN 'sermon' THEN 'sermon' ELSE 'book' END, ${b.sourceKey}, ${b.title}, ${b.title.toLowerCase()}, ${duration}, ${randomUUID()}, ${t}, ${t}, ${b.files.some((f) => f.missing) ? t : null})`,
   );
   run(
     sql`INSERT INTO books (item_id, subtitle, preached_on, metadata_source) VALUES (${itemId}, ${b.subtitle ?? null}, ${b.preachedOn ?? null}, 'scan')`,
@@ -242,11 +242,17 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
     ...opts,
     lidarr: opts.makeLidarr ? (e) => opts.makeLidarr?.({ env: e, scans, metrics }) : undefined,
     libraryCreated: (lib) => {
-      if (lib.kind === "book" || (lib.kind === "music" && opts.makeMusicScanner))
+      if (
+        lib.kind === "book" ||
+        lib.kind === "sermon" ||
+        (lib.kind === "music" && opts.makeMusicScanner)
+      )
         scans.start(lib, { trigger: "manual" });
     },
     libraryLayoutChanged: (lib) => {
-      if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true, fresh: true });
+      if (lib.kind === "book" || lib.kind === "sermon") {
+        scans.start(lib, { trigger: "manual", full: true, fresh: true });
+      }
     },
     auth: { requireTotp: "none", ...opts.auth },
     mediaDeps: (e) => {
@@ -363,6 +369,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
     store,
     scans,
     items,
+    sermons,
     progress,
     music,
     playlists,

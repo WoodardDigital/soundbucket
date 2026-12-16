@@ -4,7 +4,7 @@ import { z } from "zod";
 export const StorageLibrary = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["book", "music", "podcast"]),
+  kind: z.enum(["book", "music", "podcast", "sermon"]),
   bytes: z.number(),
   itemCount: z.number(),
   /** Where the library's files live. Defaults to `s3` for responses from older servers. */

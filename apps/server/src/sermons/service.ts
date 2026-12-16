@@ -53,11 +53,10 @@ const SELECT = sql`SELECT items.id, items.library_id, items.title, b.preached_on
 const JOINS = (userId: string) =>
   sql`JOIN books b ON b.item_id = items.id LEFT JOIN art a ON a.id = items.cover_art_id LEFT JOIN progress p ON p.user_id = ${userId} AND p.target_type = 'book' AND p.target_id = items.id`;
 
-/** Items of sermons libraries (the caller's), visible, nothing else. */
+/** Sermon items (kind `sermon`) of the caller's libraries, visible, nothing else. */
 const scope = (ids: string[]) => [
-  sql`items.kind = 'book'`,
+  sql`items.kind = 'sermon'`,
   sql`items.library_id IN (${list(ids)})`,
-  sql`items.library_id IN (SELECT id FROM libraries WHERE book_layout = 'sermons')`,
   VISIBLE,
 ];
 
@@ -106,16 +105,16 @@ export function createSermonsService(deps: { db: Db }) {
       if (libraryIds.length === 0) return [];
       return db
         .all<{ id: string }>(
-          sql`SELECT id FROM libraries WHERE kind = 'book' AND book_layout = 'sermons' AND id IN (${list(libraryIds)})`,
+          sql`SELECT id FROM libraries WHERE kind = 'sermon' AND id IN (${list(libraryIds)})`,
         )
         .map((r) => r.id);
     },
 
-    /** Is `id` an item of a sermons library (whoever may see it)? */
+    /** Is `id` a sermon item (whoever may see it)? */
     isSermon(id: string): boolean {
       return (
         db.get<{ n: number }>(
-          sql`SELECT 1 AS n FROM items JOIN libraries l ON l.id = items.library_id WHERE items.id = ${id} AND l.book_layout = 'sermons'`,
+          sql`SELECT 1 AS n FROM items WHERE items.id = ${id} AND items.kind = 'sermon'`,
         ) !== undefined
       );
     },

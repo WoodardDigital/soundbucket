@@ -99,7 +99,7 @@ export function createUploads(ctx: UploadsContext) {
 
     createLibrary(
       user: User,
-      body: { name: string; kind: "book" | "music"; bookLayout?: BookLayout },
+      body: { name: string; kind: "book" | "music" | "sermon"; bookLayout?: BookLayout },
     ): Library {
       this.assertCanCreateLibraries();
       const u = fresh(user);
@@ -137,13 +137,21 @@ export function createUploads(ctx: UploadsContext) {
     updateLibrary(
       user: User,
       libraryId: string,
-      patch: { name?: string; bookLayout?: BookLayout },
+      patch: { name?: string; kind?: "book" | "sermon"; bookLayout?: BookLayout },
     ): { library: Library; layoutChanged: boolean } {
       const lib = rt.auth.libraries.get(libraryId);
       const owner = lib?.ownerUserId === user.id;
       const visible = lib && (user.isAdmin || rt.auth.libraries.getGrant(libraryId, user.id));
       if (!lib || !visible || !(owner || user.isAdmin))
         throw err(404, "not_found", "library not found");
+      // Owners may only move a library between book and sermon (both scan with the book scanner);
+      // any other kind change is an admin edit.
+      if (
+        (patch.kind !== undefined || patch.bookLayout !== undefined) &&
+        lib.kind !== "book" &&
+        lib.kind !== "sermon"
+      )
+        throw err(400, "invalid_kind", "only audiobook and sermon libraries can change type");
       const updated = rt.auth.libraries.update(libraryId, patch);
       rt.auth.audit.append({
         action: "library.update",
@@ -153,10 +161,14 @@ export function createUploads(ctx: UploadsContext) {
           changes: {
             ...(patch.name !== undefined ? { name: updated.name } : {}),
             ...(patch.bookLayout !== undefined ? { bookLayout: updated.bookLayout } : {}),
+            ...(updated.kind !== lib.kind ? { kind: updated.kind } : {}),
           },
         },
       });
-      return { library: updated, layoutChanged: updated.bookLayout !== lib.bookLayout };
+      return {
+        library: updated,
+        layoutChanged: updated.bookLayout !== lib.bookLayout || updated.kind !== lib.kind,
+      };
     },
 
     setAllowances(

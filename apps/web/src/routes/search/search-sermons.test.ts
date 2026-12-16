@@ -21,8 +21,8 @@ const bookLib = { id: "l1", name: "Books", kind: "book", role: "listener", canDo
 const sermonLib = {
   id: "l2",
   name: "Messages",
-  kind: "book",
-  bookLayout: "sermons",
+  kind: "sermon",
+  bookLayout: "folders",
   role: "listener",
   canDownload: true,
 };

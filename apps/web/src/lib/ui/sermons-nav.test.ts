@@ -38,7 +38,7 @@ describe.each([
   });
 
   it("shows for a granted (not owned) sermons library", () => {
-    session.me = me([{ id: "b3", kind: "book", bookLayout: "sermons", owned: false }]);
+    session.me = me([{ id: "b3", kind: "sermon", bookLayout: "folders", owned: false }]);
     render(Comp);
     expect(screen.getByRole("link", { name: /Sermons/ })).toHaveAttribute("href", "/sermons");
   });

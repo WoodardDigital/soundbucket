@@ -10,16 +10,14 @@ beforeAll(async () => {
   t = await makeMcpEnv();
   const lib = t.e.svc.libraries.create({
     name: "Messages",
-    kind: "book",
+    kind: "sermon",
     prefix: "sermons/",
-    bookLayout: "sermons",
   });
   t.e.svc.libraries.setGrant({ libraryId: lib.id, userId: t.mem.id, role: "listener" });
   const hidden = t.e.svc.libraries.create({
     name: "Private messages",
-    kind: "book",
+    kind: "sermon",
     prefix: "private/",
-    bookLayout: "sermons",
   });
   sermonId = t.e.seed({
     libraryId: lib.id,

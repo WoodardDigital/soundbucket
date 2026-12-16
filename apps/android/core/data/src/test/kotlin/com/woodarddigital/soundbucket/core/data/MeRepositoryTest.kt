@@ -142,6 +142,18 @@ class MeRepositoryTest : SyncTestBase() {
     fun sermonsLayoutSurvivesTheLibraryTable() = runBlocking {
         // The Sermons tab and the Books filter read the cached table, not the response: the layout must round-trip.
         routes["/api/me"] = {
+            json(me(listOf(lib("b", "book", ""","bookLayout":"folders""""), lib("s", "sermon", ""","bookLayout":"folders""""))))
+        }
+        val r = repo()
+        r.refresh()
+        val s = r.current()
+        assertEquals(listOf("s"), s.sermonLibraries.map { it.id })
+        assertEquals(listOf("b"), s.bookLibraries.map { it.id })
+    }
+
+    @Test
+    fun aServerThatStillSendsBookPlusSermonsLayoutIsSermonsToo() = runBlocking {
+        routes["/api/me"] = {
             json(me(listOf(lib("b", "book", ""","bookLayout":"folders""""), lib("s", "book", ""","bookLayout":"sermons""""))))
         }
         val r = repo()
@@ -149,6 +161,8 @@ class MeRepositoryTest : SyncTestBase() {
         val s = r.current()
         assertEquals(listOf("s"), s.sermonLibraries.map { it.id })
         assertEquals(listOf("b"), s.bookLibraries.map { it.id })
+        // Cached as a sermon library, so the Books queries only need kind = 'sermon'.
+        assertEquals("sermon", db.libraryDao().getAll().single { it.id == "s" }.kind)
     }
 
     @Test

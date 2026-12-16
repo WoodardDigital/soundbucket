@@ -57,8 +57,8 @@ describe("Books never lists a downloaded sermon", () => {
         {
           id: "l-sermons",
           name: "Messages",
-          kind: "book",
-          bookLayout: "sermons",
+          kind: "sermon",
+          bookLayout: "folders",
           role: "listener",
           canDownload: true,
         },

@@ -17,8 +17,9 @@ import { matchFiles, needsBytes } from "$lib/upload/resume";
 import { acceptFor, isCover, type Kind, validateFiles } from "$lib/upload/validate";
 
 const NEW = "__new";
-const KIND_NAME = { book: "audiobooks", music: "music" } as const;
+const KIND_NAME = { book: "audiobooks", sermon: "sermons", music: "music" } as const;
 const KIND_HINT = {
+  sermon: "Sermons: each file is its own sermon.",
   book: "Audiobooks: one book per upload.",
   music: "Music: songs are filed by their tags.",
 };
@@ -38,7 +39,11 @@ $effect(() => {
   if (libId !== NEW && !libs.some((l) => l.id === libId)) libId = libs[0]?.id ?? "";
 });
 const lib = $derived(libs.find((l) => l.id === libId) ?? null);
-const kind = $derived<Kind>((lib?.kind as Kind | undefined) ?? "book");
+// A sermons library takes the audiobook upload rules (audio files, one entry per file).
+const kind = $derived<Kind>(lib?.kind === "music" ? "music" : "book");
+const libKind = $derived<"book" | "music" | "sermon">(
+  lib?.kind === "music" ? "music" : lib?.kind === "sermon" ? "sermon" : "book",
+);
 
 const unlimited = $derived(quota?.unlimited === true);
 const allowance = $derived(unlimited || !quota ? null : (quota.maxStorageBytes ?? 0));
@@ -145,7 +150,7 @@ async function startUpload(e: SubmitEvent): Promise<void> {
       ? "Music"
       : (h.title ?? (firstAudio ? stripExt(firstAudio.name) : "Audiobook"));
   const r = await uploads.start({
-    library: { id: lib.id, name: lib.name, kind },
+    library: { id: lib.id, name: lib.name, kind: libKind },
     files: chosen,
     hints: h,
     label,
@@ -309,9 +314,9 @@ function pct(f: FileView): number {
 }
 function openHref(b: BatchView, f: FileView): string | null {
   if (!f.itemId || f.phase !== "added") return null;
-  return b.libraryKind === "music"
-    ? `/music/albums/${encodeURIComponent(f.itemId)}`
-    : `/books/${encodeURIComponent(f.itemId)}`;
+  if (b.libraryKind === "music") return `/music/albums/${encodeURIComponent(f.itemId)}`;
+  if (b.libraryKind === "sermon") return `/sermons/${encodeURIComponent(f.itemId)}`;
+  return `/books/${encodeURIComponent(f.itemId)}`;
 }
 function colour(f: FileView): string {
   if (f.phase === "failed") return "var(--danger-text)";
@@ -419,11 +424,11 @@ $effect(() => {
       <label for="up-lib">Upload to library</label>
       <select id="up-lib" value={libId} onchange={onLibChange}>
         {#each libs as l (l.id)}
-          <option value={l.id}>{l.name} ({KIND_NAME[l.kind as Kind]}){l.storageType === "gdrive" ? " · Google Drive" : ""}</option>
+          <option value={l.id}>{l.name} ({KIND_NAME[l.kind as keyof typeof KIND_NAME]}){l.storageType === "gdrive" ? " · Google Drive" : ""}</option>
         {/each}
         {#if canCreate}<option value={NEW}>New library…</option>{/if}
       </select>
-      {#if lib}<span class="sub">{KIND_HINT[kind]}</span>{/if}
+      {#if lib}<span class="sub">{KIND_HINT[libKind]}</span>{/if}
       {#if session.isAdmin && lib}<span class="sub">Admins can upload to any library.</span>{/if}
       {#if driveLib}
         <span class="sub">Saves to your Google Drive (uses your Google storage)</span>

@@ -285,7 +285,8 @@ export function createCommitter(rt: UploadsRuntime) {
     // Read-only storage: leave the session `completing`; a later start in write mode finishes it.
     // (`SB_S3_READ_ONLY` describes the bucket; a Drive session is governed by `SB_DRIVE_READ_ONLY`.)
     if (drive ? rt.config.drive.readOnly : libraryReadOnly(rt, lib)) return;
-    const kind = lib.kind as UploadKind;
+    // A sermon library takes the book machinery (audio files, one book row) with sermon placement.
+    const kind = (lib.kind === "sermon" ? "book" : lib.kind) as UploadKind;
     const files = () =>
       db
         .select()
@@ -347,7 +348,7 @@ export function createCommitter(rt: UploadsRuntime) {
         const prefixBytes = Buffer.byteLength(lib.prefix, "utf8");
         plan =
           kind === "book"
-            ? lib.bookLayout === "sermons"
+            ? lib.kind === "sermon"
               ? await planSermons(input, hints, lookup, prefixBytes)
               : await planBook(input, hints, lookup, prefixBytes)
             : await planMusic(input, hints, lookup, prefixBytes);

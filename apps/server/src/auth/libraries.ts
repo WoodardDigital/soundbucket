@@ -98,18 +98,33 @@ export function validateLibraryName(raw: string): string {
   return name;
 }
 
-/** `sermons` only makes sense for audiobook libraries; anything else is a 400. */
+/** `sermons` is only meaningful on book (or already sermon) input; anything else is a 400. */
 export function validateBookLayout(layout: unknown, kind: LibraryKind): BookLayout {
   if (!BOOK_LAYOUTS.includes(layout as BookLayout)) {
     throw new AuthError("invalid_book_layout", "book layout must be 'folders' or 'sermons'");
   }
-  if (layout === "sermons" && kind !== "book") {
+  if (layout === "sermons" && kind !== "book" && kind !== "sermon") {
     throw new AuthError(
       "invalid_book_layout",
       "the sermons layout is only available for audiobook libraries",
     );
   }
   return layout as BookLayout;
+}
+
+/**
+ * Sermons are `libraries.kind = 'sermon'`. Already-installed clients (Android 0.3.x admin screens,
+ * older web) still send `{ kind: 'book', bookLayout: 'sermons' }`: that is translated here, once,
+ * so nothing else ever stores or sees a `sermons` layout. The stored layout is `folders` for every
+ * non-book kind.
+ */
+export function resolveKindLayout(
+  kind: LibraryKind,
+  layout: unknown,
+): { kind: LibraryKind; bookLayout: BookLayout } {
+  const l = validateBookLayout(layout ?? "folders", kind);
+  if (l === "sermons") return { kind: "sermon", bookLayout: "folders" };
+  return { kind, bookLayout: "folders" };
 }
 
 export interface AccessibleLibrary {
@@ -215,7 +230,7 @@ export function createLibraries({
       owner?: { userId: string; bucket: string; id: string; maxLibraries: number | null };
     }): Library {
       const name = validateLibraryName(input.name);
-      const bookLayout = validateBookLayout(input.bookLayout ?? "folders", input.kind);
+      const { kind, bookLayout } = resolveKindLayout(input.kind, input.bookLayout);
       const prefix = normalizePrefix(input.prefix);
       const bucket = input.owner?.bucket ?? null;
       backupCheck(prefix, bucket);
@@ -240,7 +255,7 @@ export function createLibraries({
             .values({
               id: input.owner?.id ?? randomUUID(),
               name,
-              kind: input.kind,
+              kind,
               prefix,
               bookLayout,
               bucket,
@@ -285,7 +300,7 @@ export function createLibraries({
      */
     createDrive(input: {
       name: string;
-      kind: "book" | "music" | "podcast";
+      kind: "book" | "music" | "podcast" | "sermon";
       bookLayout?: BookLayout;
       ownerUserId: string;
       credentialId: string;
@@ -294,7 +309,7 @@ export function createLibraries({
       storageConfigJson: string;
     }): Library {
       const name = validateLibraryName(input.name);
-      const bookLayout = validateBookLayout(input.bookLayout ?? "folders", input.kind);
+      const { kind, bookLayout } = resolveKindLayout(input.kind, input.bookLayout);
       return immediate(db, (tx) => {
         if (input.maxDriveLibraries !== null) {
           const owned =
@@ -311,7 +326,7 @@ export function createLibraries({
             .values({
               id,
               name,
-              kind: input.kind,
+              kind,
               prefix: `drive/${id}/`,
               bookLayout,
               bucket: null,
@@ -378,9 +393,17 @@ export function createLibraries({
             );
           }
         };
-        if (patch.kind !== undefined) {
-          if (patch.kind !== current.kind) guard();
-          set.kind = patch.kind;
+        // Resolve the target kind. Legacy clients toggle sermons through `bookLayout` alone: on a
+        // book library `sermons` means kind `sermon`; on a sermon library `folders` means `book`.
+        let nextKind: LibraryKind = patch.kind ?? current.kind;
+        if (patch.bookLayout !== undefined) {
+          const l = validateBookLayout(patch.bookLayout, nextKind);
+          if (l === "sermons") nextKind = "sermon";
+          else if (patch.kind === undefined && current.kind === "sermon") nextKind = "book";
+        }
+        if (nextKind !== current.kind) {
+          guard();
+          set.kind = nextKind;
         }
         if (patch.prefix !== undefined) {
           const prefix = normalizePrefix(patch.prefix);
@@ -395,14 +418,8 @@ export function createLibraries({
           );
           set.prefix = prefix;
         }
-        // The layout follows the kind: leaving `book` falls back to `folders` unless the patch
-        // (wrongly) asks for sermons, which is refused.
-        const kind = set.kind ?? current.kind;
-        if (patch.bookLayout !== undefined) {
-          set.bookLayout = validateBookLayout(patch.bookLayout, kind);
-        } else if (kind !== "book" && current.bookLayout !== "folders") {
-          set.bookLayout = "folders";
-        }
+        // The layout column is only meaningful for books and always `folders` now.
+        if (current.bookLayout !== "folders") set.bookLayout = "folders";
         try {
           return tx.update(libraries).set(set).where(eq(libraries.id, id)).returning().get();
         } catch (err) {

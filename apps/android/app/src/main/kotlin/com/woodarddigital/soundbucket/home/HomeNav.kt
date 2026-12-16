@@ -20,6 +20,7 @@ import com.woodarddigital.soundbucket.nav.Podcasts
 import com.woodarddigital.soundbucket.nav.Playlist
 import com.woodarddigital.soundbucket.nav.Search
 import com.woodarddigital.soundbucket.nav.SermonDetail
+import com.woodarddigital.soundbucket.nav.Sermons
 
 /**
  * The route a pinned view opens. Books in progress and Finished books open the Books list on that filter; Latest
@@ -49,6 +50,7 @@ fun HomeTarget.route(): Any = when (this) {
     is HomeTarget.Library -> when (kind) {
         "music" -> Music()
         "podcast" -> Podcasts
+        "sermon" -> Sermons
         else -> Books()
     }
     is HomeTarget.View -> view.route()

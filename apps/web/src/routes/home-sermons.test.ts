@@ -23,7 +23,7 @@ import Home from "./+page.svelte";
 
 const libs = [
   { id: "l1", name: "Books", kind: "book", role: "listener", canDownload: true },
-  { id: "l2", name: "Messages", kind: "book", bookLayout: "sermons", role: "listener" },
+  { id: "l2", name: "Messages", kind: "sermon", bookLayout: "folders", role: "listener" },
 ];
 const card = (over = {}) => ({
   ...sermon({

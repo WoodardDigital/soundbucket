@@ -2,13 +2,13 @@
   "shortcuts": [
     {
       "kind": "sermon",
-      "id": "8f36dee3-4677-4372-a9a4-83fad7fc99bf",
+      "id": "22c3e715-3d7a-4309-bdad-e1fafb05b4b1",
       "title": "Faith",
       "coverHash": null
     },
     {
       "kind": "book",
-      "id": "926ee870-f50f-4251-9813-d525bb1e6efc",
+      "id": "4e159aa0-9e49-430f-bb25-57ee0e144061",
       "title": "Emma",
       "coverHash": null
     }
@@ -21,7 +21,7 @@
       {
         "type": "sermon",
         "kind": "sermon",
-        "id": "8f36dee3-4677-4372-a9a4-83fad7fc99bf",
+        "id": "22c3e715-3d7a-4309-bdad-e1fafb05b4b1",
         "title": "Faith",
         "coverHash": null,
         "coverAlbumId": null,
@@ -30,7 +30,7 @@
       {
         "type": "book",
         "kind": "book",
-        "id": "926ee870-f50f-4251-9813-d525bb1e6efc",
+        "id": "4e159aa0-9e49-430f-bb25-57ee0e144061",
         "title": "Emma",
         "coverHash": null,
         "coverAlbumId": null,

@@ -429,8 +429,11 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
       action: "library.update",
       details: { libraryId: id, changes: body },
     });
-    // A new layout regroups the files into different books: queue a full scan.
-    if (before && before.bookLayout !== library.bookLayout) h.deps.libraryLayoutChanged?.(library);
+    // A new layout, or a book/sermon flip, regroups the files into different items: queue a fresh
+    // full scan (which also removes the items of the old kind).
+    if (before && (before.bookLayout !== library.bookLayout || before.kind !== library.kind)) {
+      h.deps.libraryLayoutChanged?.(library);
+    }
     const warnings = body.prefix !== undefined ? await warningsFor(library.prefix) : [];
     return { library: libView(library), warnings };
   });

@@ -12,7 +12,12 @@ import ScanGuardNotice from "./ScanGuardNotice.svelte";
 
 type LibStat = { itemCount: number; lastScan?: { at: number; status: string } };
 
-const KIND_LABEL = { book: "Audiobooks", music: "Music", podcast: "Podcasts" };
+const KIND_LABEL = {
+  book: "Audiobooks",
+  sermon: "Sermons",
+  music: "Music",
+  podcast: "Podcasts",
+};
 
 let loaded = $state(false);
 let error = $state<string | null>(null);
@@ -38,9 +43,8 @@ async function deleted(warnings: string[]): Promise<void> {
 }
 
 let newName = $state("");
-let newKind = $state<"book" | "music" | "podcast">("book");
+let newKind = $state<"book" | "sermon" | "music" | "podcast">("book");
 let newPrefix = $state("");
-let newSermons = $state(false);
 let createWarnings = $state<string[]>([]);
 let libError = $state<string | null>(null);
 let editId = $state<string | null>(null);
@@ -125,12 +129,10 @@ async function createLibrary(e: Event): Promise<void> {
       name: newName.trim(),
       kind: newKind,
       prefix: newPrefix.trim(),
-      ...(newKind === "book" && newSermons ? { bookLayout: "sermons" as const } : {}),
     });
     createWarnings = r.warnings;
     newName = "";
     newPrefix = "";
-    newSermons = false;
     await load();
   } catch (err) {
     libError = msg(err, "Couldn't create the library.");
@@ -148,16 +150,16 @@ async function saveName(l: AdminLibrary): Promise<void> {
   }
 }
 
-/** Switching the layout regroups the files into different books; the server queues a full scan. */
-async function setLayout(l: AdminLibrary, sermons: boolean): Promise<void> {
+/** Switching between audiobooks and sermons regroups the files into different items; the server queues a full scan. */
+async function setKind(l: AdminLibrary, kind: "book" | "sermon"): Promise<void> {
   libError = null;
   try {
-    const r = await api.adminUpdateLibrary(l.id, { bookLayout: sermons ? "sermons" : "folders" });
+    const r = await api.adminUpdateLibrary(l.id, { kind });
     libs = libs.map((x) => (x.id === l.id ? r.library : x));
-    scanNote[l.id] = "Layout changed. Rescanning";
+    scanNote[l.id] = "Type changed. Rescanning";
     await loadStats();
   } catch (err) {
-    libError = msg(err, "Couldn't change the layout.");
+    libError = msg(err, "Couldn't change the type.");
     await load();
   }
 }
@@ -224,19 +226,21 @@ function memberCount(id: string): number {
           {:else}
             <span class="nm">
               <span class="gname">{l.name}</span><span class="badge">{KIND_LABEL[l.kind]}</span>
-              {#if l.bookLayout === "sermons"}<span class="badge">Sermons</span>{/if}
               {#if l.owner}<span class="badge owner">Owned by {who(l.owner)}</span>{/if}
             </span>
           {/if}
           <span class="mono">{l.prefix}</span>
           <span class="meta">{stats[l.id]?.itemCount ?? 0} {(stats[l.id]?.itemCount ?? 0) === 1 ? "item" : "items"} · {memberCount(l.id)} members</span>
           {#if l.kind !== "podcast"}<span class="meta">{scanText(l.id)}</span>{:else}<span class="meta">Feeds are checked every hour</span>{/if}
-          {#if l.kind === "book"}
+          {#if l.kind === "book" || l.kind === "sermon"}
             <label class="switch">
-              <input type="checkbox" checked={l.bookLayout === "sermons"} onchange={(e) => setLayout(l, e.currentTarget.checked)} />
-              <span>Sermons</span>
+              <span>Type</span>
+              <select class="input" value={l.kind} onchange={(e) => setKind(l, e.currentTarget.value as "book" | "sermon")}>
+                <option value="book">Audiobooks</option>
+                <option value="sermon">Sermons</option>
+              </select>
             </label>
-            <span class="meta">Each file is its own book. Top folders are preachers.</span>
+            {#if l.kind === "sermon"}<span class="meta">Each file is its own sermon. Top folders are preachers.</span>{/if}
           {/if}
           {#if scanNote[l.id]}<span class="ok" role="status">{scanNote[l.id]}</span>{/if}
           {#if l.kind !== "podcast" && stats[l.id]?.lastScan?.status === "failed"}
@@ -269,6 +273,7 @@ function memberCount(id: string): number {
       <label for="lib-type">Type</label>
       <select id="lib-type" class="input" bind:value={newKind}>
         <option value="book">Audiobooks</option>
+        <option value="sermon">Sermons</option>
         <option value="music">Music</option>
         <option value="podcast">Podcasts</option>
       </select>
@@ -277,14 +282,8 @@ function memberCount(id: string): number {
       <label for="lib-prefix">Bucket prefix</label>
       <input id="lib-prefix" class="input" placeholder="books/classics/" bind:value={newPrefix} />
     </div>
-    {#if newKind === "book"}
-      <div class="field">
-        <label class="switch" for="lib-sermons">
-          <input id="lib-sermons" type="checkbox" bind:checked={newSermons} />
-          <span>Sermons</span>
-        </label>
-        <span class="meta">Each file is its own book. Top folders are preachers.</span>
-      </div>
+    {#if newKind === "sermon"}
+      <div class="field"><span class="meta">Each file is its own sermon. Top folders are preachers.</span></div>
     {/if}
     <button class="btn-primary pillbig" type="submit">Create library</button>
     {#each createWarnings as w (w)}<p class="note0" role="status">{w}</p>{/each}
@@ -360,7 +359,6 @@ function memberCount(id: string): number {
   .nm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .mono { font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; }
   .switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 600; color: var(--text-2); }
-  .switch input { width: 22px; height: 22px; }
   .lbtns { display: flex; flex-direction: column; gap: 4px; }
   .banner { padding: 10px 12px; border-radius: 8px; background: var(--accent-bg); color: var(--accent-text); font-size: 13px; display: flex; gap: 8px; align-items: center; }
   .sheetp { margin: 8px 0 0; font-size: 13px; }

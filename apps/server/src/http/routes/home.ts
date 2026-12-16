@@ -205,6 +205,9 @@ function resolvePins(
   for (const b of m.items.summariesByIds(userId, libraryIds, idsOf("book"))) {
     put(`book:${b.id}`, itemCard(b));
   }
+  // A sermon pinned before sermons became their own kind is stored as a `book` pin: show it as a sermon.
+  const sermonPins = m.sermons.byIds(userId, m.sermons.sermonLibraries(libraryIds), idsOf("book"));
+  for (const s of sermonPins) put(`book:${s.id}`, itemCard({ ...s, kind: "sermon" as const }));
   for (const a of m.music.albumsByIds(scope, idsOf("album"))) put(`album:${a.id}`, itemCard(a));
   for (const p of m.podcasts?.queries.podcastsByIds(userId, pscope, idsOf("podcast")) ?? []) {
     put(`podcast:${p.id}`, {

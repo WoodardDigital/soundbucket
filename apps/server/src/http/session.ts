@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Authorizer } from "../auth/authorize.js";
 import type { AuthServices } from "../auth/services.js";
 import type { Config } from "../config.js";
-import type { Session, User } from "../db/schema.js";
+import type { LibraryKind, Session, User } from "../db/schema.js";
 import type { DriveService } from "../drive/index.js";
 import type { Logger } from "../lib/logger.js";
 import type { Metrics } from "../metrics.js";
@@ -32,9 +32,9 @@ export interface AuthHttpDeps {
   /** Phase 9a test hooks and wiring for the OAuth endpoints (only used when `SB_MCP=on`). */
   oauth?: { fetch?: SafeFetch; version?: string };
   /** Called after an admin created a library (phase 2 queues its first scan). Must not throw. */
-  libraryCreated?: (library: { id: string; kind: string }) => void;
+  libraryCreated?: (library: { id: string; kind: LibraryKind }) => void;
   /** Called after a library's book layout changed: the next scan must regroup. Must not throw. */
-  libraryLayoutChanged?: (library: { id: string; kind: string }) => void;
+  libraryLayoutChanged?: (library: { id: string; kind: LibraryKind }) => void;
   /** Phase 5: quotas, availability and user libraries. Absent in tests of the older layers. */
   uploads?: UploadsService;
   /** Phase 6: Google Drive connections. Absent in tests of the older layers. */

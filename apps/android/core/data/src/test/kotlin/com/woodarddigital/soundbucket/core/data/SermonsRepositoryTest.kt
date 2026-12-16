@@ -258,7 +258,7 @@ class SermonsRepositoryTest : SyncTestBase() {
         routes["/api/sermons/a"] = { json(detailBody()) }
         db.libraryDao().upsertAll(
             listOf(
-                LibraryEntity("lib-s", "Messages", "book", "member", canDownload = true, bookLayout = "sermons"),
+                LibraryEntity("lib-s", "Messages", "sermon", "member", canDownload = true),
                 LibraryEntity("lib-b", "Books", "book", "member", canDownload = true),
             ),
         )

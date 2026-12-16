@@ -89,14 +89,14 @@ describe("nameProblems and createRequest", () => {
     const p = nameProblems(rows, new Set(["Taken"]));
     expect([...p.keys()]).toEqual(["a", "b", "c", "d"]);
   });
-  it("builds the create body; sermons are a book with the sermons layout", () => {
+  it("builds the create body; sermons are their own library kind", () => {
     expect(createRequest({ ...mk("f2", " Shelf "), kind: "audiobooks" } as never, "c1")).toEqual({
       name: "Shelf",
       kind: "book",
       source: { type: "gdrive", connectionId: "c1", folder: "f2" },
     });
     const s = { ...mk("f2", "S"), kind: "sermons" } as never;
-    expect(createRequest(s, "c1")).toMatchObject({ kind: "book", bookLayout: "sermons" });
+    expect(createRequest(s, "c1")).toMatchObject({ kind: "sermon" });
     expect(createRequest({ ...mk("f", "M"), kind: "music" } as never, "c1").kind).toBe("music");
     expect(createRequest({ ...mk("f", "P"), kind: "podcast" } as never, "c1").kind).toBe("podcast");
   });

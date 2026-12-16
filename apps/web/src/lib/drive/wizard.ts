@@ -170,7 +170,7 @@ export function serverFileScope(
 
 // ---- library kind choice (DRIVE-PODCASTS-SPEC P4) ----
 
-export type LibraryKindChoice = "music" | "book" | "podcast";
+export type LibraryKindChoice = "music" | "book" | "sermon" | "podcast";
 export type KindOption = {
   value: LibraryKindChoice;
   label: string;
@@ -193,6 +193,13 @@ export function kindOptions(check: {
   const out: KindOption[] = [
     { value: "music", label: "Music", disabled: false, reason: null, help: null },
     { value: "book", label: "Audiobooks", disabled: false, reason: null, help: null },
+    {
+      value: "sermon",
+      label: "Sermons",
+      disabled: false,
+      reason: null,
+      help: SERMON_HELP,
+    },
   ];
   if (check.podcastAllowed === true) {
     out.push({
@@ -213,6 +220,8 @@ export function kindOptions(check: {
   }
   return out;
 }
+
+export const SERMON_HELP = "Each file is its own sermon. Top folders are preachers.";
 
 export const PODCAST_HELP =
   "New episodes you choose to keep are saved into this folder in your Google Drive.";

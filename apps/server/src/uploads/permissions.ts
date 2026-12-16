@@ -1,4 +1,4 @@
-import type { LibraryKind } from "../db/schema.js";
+import { isScannable, type LibraryKind } from "../db/schema.js";
 
 export type UploadDecision =
   | { ok: true }
@@ -29,12 +29,12 @@ export function canUpload(
   if (!library || !visible) {
     return { ok: false, status: 404, code: "library_not_found", message: "library not found" };
   }
-  if (library.kind !== "book" && library.kind !== "music") {
+  if (!isScannable(library.kind)) {
     return {
       ok: false,
       status: 400,
       code: "unsupported_library_kind",
-      message: "uploads are only supported for book and music libraries",
+      message: "uploads are only supported for book, sermon and music libraries",
     };
   }
   if (user.isAdmin || grant?.role === "library_admin" || grant?.canUpload === true) {

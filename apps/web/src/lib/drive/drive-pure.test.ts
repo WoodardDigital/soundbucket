@@ -257,6 +257,7 @@ describe("library kind options (podcasts)", () => {
     expect(w.kindOptions({ podcastAllowed: true }).map((o) => o.value)).toEqual([
       "music",
       "book",
+      "sermon",
       "podcast",
     ]);
     const off = w.kindOptions({ podcastAllowed: false, writeBlockedReason: "server_read_only" });

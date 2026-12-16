@@ -11,6 +11,7 @@ import type { BackupStore } from "./backup/store.js";
 import { type Config, loadConfig } from "./config.js";
 import { openDatabase } from "./db/client.js";
 import { migrate } from "./db/migrate.js";
+import { isScannable } from "./db/schema.js";
 import { attachDriveRuntime, createDrive, type DriveOptions } from "./drive/index.js";
 import { parseLibraryConfig } from "./drive/lib-config.js";
 import { CombinedRegistry, type DriveRuntime } from "./drive/runtime.js";
@@ -549,7 +550,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       for (const lib of auth.libraries.list().sort((a, b) => a.createdAt - b.createdAt)) {
         // Drive libraries leave the 6-hourly full scan: the changes poll and the weekly run cover them.
         if (lib.storageType === "gdrive") continue;
-        if (lib.kind === "book" || lib.kind === "music") scans.start(lib, { trigger });
+        if (isScannable(lib.kind)) scans.start(lib, { trigger });
       }
     };
     if (driveRuntime) {
@@ -615,11 +616,14 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
         media,
         metrics,
         libraryCreated: (lib) => {
-          if (lib.kind === "book" || lib.kind === "music") scans.start(lib, { trigger: "manual" });
+          if (isScannable(lib.kind)) scans.start(lib, { trigger: "manual" });
           driveRuntime?.watch(lib.id);
         },
+        // A new layout or a book/sermon kind flip regroups the files into different items.
         libraryLayoutChanged: (lib) => {
-          if (lib.kind === "book") scans.start(lib, { trigger: "manual", full: true, fresh: true });
+          if (lib.kind === "book" || lib.kind === "sermon") {
+            scans.start(lib, { trigger: "manual", full: true, fresh: true });
+          }
         },
         uploads,
         drive,

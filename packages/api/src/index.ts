@@ -51,8 +51,12 @@ export const MfaRequiredResponse = z.object({
 export type MfaRequiredResponse = z.infer<typeof MfaRequiredResponse>;
 
 export const LibraryRole = z.enum(["listener", "library_admin"]);
-export const LibraryKind = z.enum(["book", "music", "podcast"]);
-/** Book libraries: `folders` = a folder is a book; `sermons` = every audio file is its own book. */
+export const LibraryKind = z.enum(["book", "music", "podcast", "sermon"]);
+/**
+ * Book libraries: `folders` = a folder is a book. `sermons` is the legacy way to ask for a sermons
+ * library (`{ kind: "book", bookLayout: "sermons" }`): the server turns it into kind `sermon`. The
+ * server only ever sends `folders` now; sermons libraries have `kind: "sermon"`.
+ */
 export const BookLayout = z.enum(["folders", "sermons"]);
 export type BookLayout = z.infer<typeof BookLayout>;
 

@@ -270,7 +270,9 @@ class WireModelTest {
         fun lib(extra: String) = json.decodeFromString<MeLibrary>("""{"id":"l1","name":"M","kind":"book","role":"listener"$extra}""")
         assertFalse(lib("").isSermons)
         assertFalse(lib(",\"bookLayout\":\"folders\"").isSermons)
-        assertTrue(lib(",\"bookLayout\":\"sermons\"").isSermons)
+        assertTrue(lib(",\"bookLayout\":\"sermons\"").isSermons) // legacy server
+        assertTrue(json.decodeFromString<MeLibrary>("""{"id":"l1","name":"M","kind":"sermon","role":"listener","bookLayout":"folders"}""").isSermons)
+        assertFalse(json.decodeFromString<MeLibrary>("""{"id":"l1","name":"M","kind":"music","role":"listener","bookLayout":"sermons"}""").isSermons)
         val item = json.decodeFromString<ItemSummary>("""{"id":"b","libraryId":"l","title":"T","publishYear":2024}""")
         assertEquals(2024, item.publishYear)
         assertNull(json.decodeFromString<ItemSummary>("""{"id":"b","libraryId":"l","title":"T"}""").publishYear)
@@ -280,5 +282,6 @@ class WireModelTest {
     fun bookLayoutIsOnlySentWhenSet() {
         assertFalse("bookLayout" in json.encodeToString(CreateLibraryRequest.serializer(), CreateLibraryRequest("A", "book")))
         assertTrue("\"bookLayout\":\"sermons\"" in json.encodeToString(CreateAdminLibraryRequest.serializer(), CreateAdminLibraryRequest("A", "book", "a/", "sermons")))
+        assertTrue("\"kind\":\"sermon\"" in json.encodeToString(RenameLibraryBody.serializer(), RenameLibraryBody(kind = "sermon")))
     }
 }

@@ -1,0 +1,63 @@
+{
+  "id": "bef154bd-0ceb-46ab-abb5-68911d0fc9ac",
+  "username": "member",
+  "displayName": null,
+  "isAdmin": false,
+  "totpEnabled": false,
+  "mfaSetupRequired": false,
+  "playMinSeconds": 30,
+  "libraries": [
+    {
+      "id": "832772a7-168e-46dd-936a-72ebaffede37",
+      "name": "Audiobooks",
+      "kind": "book",
+      "bookLayout": "folders",
+      "role": "listener",
+      "canDownload": true,
+      "canUpload": false,
+      "owned": false
+    },
+    {
+      "id": "45c75bdd-759e-430e-9b6d-2d54d6757675",
+      "name": "Messages",
+      "kind": "sermon",
+      "bookLayout": "folders",
+      "role": "listener",
+      "canDownload": true,
+      "canUpload": false,
+      "owned": false
+    },
+    {
+      "id": "20cc5562-f05d-4318-81d2-a807eaf8bbb0",
+      "name": "Music",
+      "kind": "music",
+      "bookLayout": "folders",
+      "role": "listener",
+      "canDownload": true,
+      "canUpload": false,
+      "owned": false
+    }
+  ],
+  "preferences": {},
+  "drive": {
+    "enabled": true,
+    "canConnect": true,
+    "connections": 0
+  },
+  "quota": {
+    "maxLibraries": 0,
+    "ownedLibraries": 0,
+    "maxStorageBytes": 0,
+    "usedBytes": 0,
+    "unlimited": false
+  },
+  "uploads": {
+    "available": true,
+    "unavailableReason": null,
+    "canCreateLibraries": false,
+    "createUnavailableReason": "not_configured",
+    "chunkBytes": 52428800,
+    "maxFileBytes": 4294967296,
+    "maxFiles": 500
+  }
+}

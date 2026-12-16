@@ -5,7 +5,8 @@ SoundBucket serves several kinds of media: music, audiobooks, podcasts and sermo
 Home, search and MCP. Kinds may share *storage and playback machinery*. They never share
 *anything a person sees or a client decodes*.
 
-This guide exists because sermons first shipped as "a book library with a layout flag". They
+This guide exists because sermons first shipped as "a book library with a layout flag" (since fixed: sermons are
+their own `libraries.kind`, see section 2). They
 reused the Books list, the Books detail page, `/books/<id>` URLs and the Android books cache. The
 result: sermons showed under Books, opened as "Book not found", and the cache went stale. The
 module rules below prevent that. Sermons (`docs/SERMONS.md`) are the worked example.
@@ -14,7 +15,7 @@ module rules below prevent that. Sermons (`docs/SERMONS.md`) are the worked exam
 
 | Layer | May be shared | Must be the kind's own |
 |---|---|---|
-| Storage | `items`/`files` rows, Drive/S3 stores, covers (`art`) | how the kind is recognised (see 2) |
+| Storage | `items`/`files` rows, Drive/S3 stores, covers (`art`) | the `libraries.kind` and `items.kind` values (see 2) |
 | Scanning | listing, probing, the missing-files guard | grouping and metadata rules (`groupSermons`, sermon title precedence, `preached_on`) |
 | Playback | stream/presign, progress rows, bookmarks, downloads | the player's "open this item" link and subtitle |
 | API | auth, rate limits, error format | routes (`/api/<kind>`), DTOs in `packages/api/src/<kind>.ts`, the Home card variant, the search group, the MCP kind |
@@ -25,16 +26,49 @@ Rule of thumb: if a person can see it, click it, or a client parses it, it belon
 
 ## 2. Recognise the kind in one place
 
-A kind must be derivable from data, in one server function. No client may guess it.
+A kind must be derivable from data, in one place. No client may guess it, and no kind may be recognised
+through a flag on another kind's library.
 
-- Today sermons are `items.kind = 'book'` rows in libraries with `book_layout = 'sermons'`. Every
-  server query that lists books must exclude them, and every sermons query must include only
-  them. The sermons service (`apps/server/src/sermons/service.ts`) and the items service's
-  `layout` filter are the two places that decide this.
-- **Known debt:** recognising a kind through a layout flag on another kind's library is fragile.
-  Any new book query that forgets the filter leaks sermons into Books. A future kind should get its
-  own `libraries.kind` value instead (migration + `LibraryKind` enum in `packages/api`). Moving
-  sermons to `libraries.kind = 'sermon'` is the recommended cleanup.
+- **Every kind has its own `libraries.kind` value and its own `items.kind` value.** Music is
+  `music`/`album`, audiobooks `book`/`book`, podcasts `podcast`/`podcast`, sermons `sermon`/`sermon`.
+  A query for one kind filters on `items.kind`, so a new query of another kind cannot leak it by
+  forgetting a layout check.
+- Sermons (migration 0032) used to be `items.kind = 'book'` in libraries with `book_layout =
+  'sermons'`, and every books query needed an exclusion. That was the "known debt" and it is gone:
+  `libraries.book_layout` is `folders` for everything now (the column is kept for old rows and
+  clients; the value `sermons` is only accepted as legacy input and translated to kind `sermon`).
+- What stays shared on purpose is the playback machinery: sermon items still have a `books` row,
+  `book_files`, chapters and `progress`/`play_history` rows with `target_type = 'book'`, so
+  streaming, downloads, bookmarks and progress writes need nothing new. Anything that *lists* or
+  *counts* by kind joins `items.kind`, never `target_type`.
+
+### Adding a kind: step 1 is the enums
+
+Before any route or screen, add the kind to every enum that carries it. Missing one fails typecheck
+in most places; the rest are listed here:
+
+1. `apps/server/src/db/schema.ts`: `LIBRARY_KINDS` and `ITEM_KINDS` (and `isScannable` if it is
+   scanned or accepts uploads).
+2. A migration if existing rows change meaning (`UPDATE libraries SET kind = ...`, `UPDATE items SET
+   kind = ...`; keep ids). Look for every other table that stores the kind (today none besides
+   `libraries` and `items`; `progress`/`play_history` store a *target type*, not a kind) and add a
+   migration test that starts from the previous schema (see `test/unit/migration-sermon-kind.test.ts`).
+3. `packages/api`: `LibraryKind` (`index.ts`), the library kind enums in `uploads.ts`, `storage.ts`
+   and `mcp.ts` (`McpAdminCreateLibraryInput`), plus the item/home/search/MCP kind enums.
+4. Library create and update everywhere: `auth/libraries.ts` (`create`, `createDrive`, `update`,
+   `resolveKindLayout`), admin routes, MCP `admin_create_library`, user libraries (`uploads/`), Drive
+   libraries (`drive/libraries.ts`).
+5. Scanning and uploads: which strategy a kind uses (`scan/scanner.ts`, `scan/service.ts`), upload
+   placement (`uploads/commit.ts`, `uploads/sessions.ts`), `libraryLayoutChanged` in `app.ts` if a
+   kind change regroups files.
+6. Every `kind ===` decision and exhaustive switch: `grep -n "kind ===\|kind !==\|libraryIds(" apps/server/src`.
+   Home cards and shortcut tiles (`music/plays.ts`), search, MCP (`mcp/tools`, `ctx.libraryIds`),
+   metrics (`items.libraryStats`).
+7. Web: `session.svelte.ts` library getters, the admin library type select, the new-library sheet and
+   the Drive connect page, upload page, Downloads and offline lists.
+8. Stats and recommendations: decide whether the kind counts in listening stats, Wrapped and
+   suggestions, and document it. Music stats and radio read `play_history` rows with
+   `target_type = 'track'` only, so books, sermons and episodes are never counted there.
 
 ## 3. Server checklist
 
@@ -45,10 +79,11 @@ A kind must be derivable from data, in one server function. No client may guess 
    that kind. Include the visibility rule (`VISIBLE`) and the progress join.
 3. **Routes:** `apps/server/src/http/routes/<kind>.ts`, registered in `http/server.ts`, wired
    through `MediaHttpDeps` (`http/media.ts`) and `app.ts`. Document them in `docs/API.md`.
-4. **Exclusion from other kinds:** generic endpoints must not return the kind:
+4. **Exclusion from other kinds:** generic endpoints must not return the kind. Filtering on
+   `items.kind` does this by construction; still check:
    - `/api/items/:id` must 404 for it;
    - book lists, Home book rows and pins must leave it out;
-   - add a test for each.
+   - add a test for each (see `test/unit/sermon-kind.test.ts`).
 5. **Home:** add a card variant (`kind: "<kind>"` in `continueListening`, `type: "<kind>"` in
    customised rows) in `packages/api/src/home.ts` / `index.ts` and `routes/home.ts`.
 6. **Search and MCP:** add a search group, and an MCP `search` kind in `packages/api/src/mcp.ts` and

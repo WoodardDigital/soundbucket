@@ -204,7 +204,13 @@ export function cardHref(c: HomeCard): string {
       return "/music/liked";
     case "library": {
       const kind = (c as { kind?: string }).kind;
-      return kind === "music" ? "/music" : kind === "podcast" ? "/podcasts" : "/books";
+      return kind === "music"
+        ? "/music"
+        : kind === "podcast"
+          ? "/podcasts"
+          : kind === "sermon"
+            ? "/sermons"
+            : "/books";
     }
     case "view":
       return VIEW_HREF[c.view ?? ""] ?? "/";

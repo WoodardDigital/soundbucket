@@ -44,8 +44,8 @@ describe("Sermons list with no connection", () => {
         {
           id: "l-sermons",
           name: "Messages",
-          kind: "book",
-          bookLayout: "sermons",
+          kind: "sermon",
+          bookLayout: "folders",
           role: "listener",
           canDownload: true,
         },

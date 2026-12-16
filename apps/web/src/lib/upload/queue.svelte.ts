@@ -58,7 +58,7 @@ export type BatchView = {
   id: string;
   libraryId: string;
   libraryName: string;
-  libraryKind: "book" | "music";
+  libraryKind: "book" | "music" | "sermon";
   label: string;
   phase: BatchPhase;
   scan: UploadSession["scan"];
@@ -166,7 +166,7 @@ export class UploadManager {
   // ---- starting ------------------------------------------------------------------------------
 
   async start(input: {
-    library: { id: string; name: string; kind: "book" | "music" };
+    library: { id: string; name: string; kind: "book" | "music" | "sermon" };
     files: File[];
     hints?: UploadHints;
     label: string;
@@ -194,7 +194,7 @@ export class UploadManager {
   async resumeSession(
     sessionId: string,
     chosen: File[],
-    library: { id: string; name: string; kind: "book" | "music" },
+    library: { id: string; name: string; kind: "book" | "music" | "sermon" },
     label: string,
   ): Promise<{ ok: true; unmatched: File[] } | { ok: false; message: string }> {
     let fresh: UploadSession;
@@ -217,7 +217,7 @@ export class UploadManager {
   /** Show a session the server already holds (for example one that is `completing`) and follow it. */
   follow(
     s: UploadSession,
-    library: { id: string; name: string; kind: "book" | "music" },
+    library: { id: string; name: string; kind: "book" | "music" | "sermon" },
     label: string,
   ): void {
     if (this.batch(s.id)) return;
@@ -227,7 +227,7 @@ export class UploadManager {
   private adopt(
     s: UploadSession,
     blobs: Map<string, File>,
-    library: { id: string; name: string; kind: "book" | "music" },
+    library: { id: string; name: string; kind: "book" | "music" | "sermon" },
     label: string,
   ): void {
     this.drop(s.id);

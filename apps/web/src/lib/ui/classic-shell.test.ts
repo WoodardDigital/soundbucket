@@ -158,7 +158,7 @@ describe("Classic drawer content", () => {
     render(ChromeHarness, { persistent: true });
     expect(within(drawer()).queryByRole("link", { name: "Sermons" })).toBeNull();
     cleanup();
-    session.me = me({ libraries: [{ id: "b3", kind: "book", bookLayout: "sermons" }] });
+    session.me = me({ libraries: [{ id: "b3", kind: "sermon", bookLayout: "folders" }] });
     render(ChromeHarness, { persistent: true });
     expect(within(drawer()).getByRole("link", { name: "Sermons" })).toHaveAttribute(
       "href",

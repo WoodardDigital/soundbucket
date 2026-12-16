@@ -13,15 +13,13 @@ async function setup() {
   const w = await env.world();
   const sermons = env.svc.libraries.create({
     name: "Messages",
-    kind: "book",
+    kind: "sermon",
     prefix: "sermons/",
-    bookLayout: "sermons",
   });
   const hidden = env.svc.libraries.create({
     name: "Private messages",
-    kind: "book",
+    kind: "sermon",
     prefix: "hidden/",
-    bookLayout: "sermons",
   });
   env.svc.libraries.setGrant({ libraryId: sermons.id, userId: w.listener.id, role: "listener" });
   env.seed({
@@ -91,14 +89,13 @@ describe("books and sermons lists", () => {
     expect(r.statusCode).toBe(400);
   });
 
-  it("lists granted libraries with their layout in /api/me", async () => {
+  it("lists granted libraries with their kind in /api/me; bookLayout stays present as folders", async () => {
     const s = await setup();
     const me = (await (env as MediaEnv).api.get("/api/me", { cookie: s.listener })).json();
-    const layouts = Object.fromEntries(
-      (me.libraries as { name: string; bookLayout?: string }[]).map((l) => [l.name, l.bookLayout]),
-    );
-    expect(layouts.Messages).toBe("sermons");
-    expect(layouts.Books).toBe("folders");
-    expect(layouts["Private messages"]).toBeUndefined();
+    const libs = me.libraries as { name: string; kind: string; bookLayout?: string }[];
+    const byName = Object.fromEntries(libs.map((l) => [l.name, l]));
+    expect(byName.Messages).toMatchObject({ kind: "sermon", bookLayout: "folders" });
+    expect(byName.Books).toMatchObject({ kind: "book", bookLayout: "folders" });
+    expect(byName["Private messages"]).toBeUndefined();
   });
 });

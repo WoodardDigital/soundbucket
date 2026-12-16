@@ -219,7 +219,8 @@ const books = (libraryId: string) =>
   );
 
 describe("sermons libraries over HTTP", () => {
-  async function seeded(bookLayout?: "sermons" | "folders") {
+  /** `"kind"`: create with kind sermon; `"legacy"`: the old `{ kind: "book", bookLayout: "sermons" }`. */
+  async function seeded(as?: "kind" | "legacy") {
     const root = e.fake.addFolder("Audio");
     const preacher = e.fake.addFolder("Pastor Example", { parents: [root.id] });
     const series = e.fake.addFolder("Romans", { parents: [preacher.id] });
@@ -229,14 +230,13 @@ describe("sermons libraries over HTTP", () => {
     const alice = await e.user("alice");
     // `e.library` posts without a layout; post again with the layout for this test.
     const first = await e.library(alice, root, "Drive Books", "book");
-    if (bookLayout) {
-      // A second library over the same connection and folder, created with the layout.
+    if (as) {
+      // A second library over the same connection and folder, created as a sermons library.
       const res = await e.api.post(
         "/api/libraries",
         {
           name: "Sermons",
-          kind: "book",
-          bookLayout,
+          ...(as === "kind" ? { kind: "sermon" } : { kind: "book", bookLayout: "sermons" }),
           source: { type: "gdrive", connectionId: first.connectionId, folder: root.id },
         },
         { cookie: alice.cookie },
@@ -248,24 +248,40 @@ describe("sermons libraries over HTTP", () => {
     return { root, alice, first, res: first.res, id: first.id };
   }
 
-  it("creates a Drive sermons library: each file is a book, DTOs carry bookLayout", async () => {
-    const { res, id, alice } = await seeded("sermons");
-    expect(res.statusCode).toBe(201);
-    expect(res.json().library.bookLayout).toBe("sermons");
-    expect(books(id).map((b) => [b.source_key.replace(`drive/${id}/`, ""), b.title, b.n])).toEqual([
-      ["Pastor Example/Faith.mp3", "Faith", 1],
-      ["Pastor Example/Romans/01 - Grace.mp3", "Grace", 1],
-      ["Pastor Example/Romans/02 - Peace.mp3", "Peace", 1],
-    ]);
-    const authors = e.opened.db.all<{ name: string }>(
-      sql`SELECT DISTINCT p.name FROM item_people ip JOIN people p ON p.id = ip.person_id JOIN items i ON i.id = ip.item_id WHERE i.library_id = ${id} AND ip.role = 'author'`,
-    );
-    expect(authors.map((a) => a.name)).toEqual(["Pastor Example"]);
-    const list = (await e.api.get("/api/libraries", { cookie: alice.cookie })).json().libraries;
-    expect(list.find((l: { id: string }) => l.id === id).bookLayout).toBe("sermons");
-    const me = (await e.api.get("/api/me", { cookie: alice.cookie })).json();
-    expect(me.libraries.find((l: { id: string }) => l.id === id).bookLayout).toBe("sermons");
-  });
+  it.each(["kind", "legacy"] as const)(
+    "creates a Drive sermons library (%s input): kind sermon, one sermon per file, bookLayout folders",
+    async (as) => {
+      const { res, id, alice } = await seeded(as);
+      expect(res.statusCode).toBe(201);
+      expect(res.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
+      expect(
+        e.opened.db.all<{ kind: string }>(
+          sql`SELECT DISTINCT kind FROM items WHERE library_id = ${id}`,
+        ),
+      ).toEqual([{ kind: "sermon" }]);
+      expect(
+        books(id).map((b) => [b.source_key.replace(`drive/${id}/`, ""), b.title, b.n]),
+      ).toEqual([
+        ["Pastor Example/Faith.mp3", "Faith", 1],
+        ["Pastor Example/Romans/01 - Grace.mp3", "Grace", 1],
+        ["Pastor Example/Romans/02 - Peace.mp3", "Peace", 1],
+      ]);
+      const authors = e.opened.db.all<{ name: string }>(
+        sql`SELECT DISTINCT p.name FROM item_people ip JOIN people p ON p.id = ip.person_id JOIN items i ON i.id = ip.item_id WHERE i.library_id = ${id} AND ip.role = 'author'`,
+      );
+      expect(authors.map((a) => a.name)).toEqual(["Pastor Example"]);
+      const list = (await e.api.get("/api/libraries", { cookie: alice.cookie })).json().libraries;
+      expect(list.find((l: { id: string }) => l.id === id)).toMatchObject({
+        kind: "sermon",
+        bookLayout: "folders",
+      });
+      const me = (await e.api.get("/api/me", { cookie: alice.cookie })).json();
+      expect(me.libraries.find((l: { id: string }) => l.id === id)).toMatchObject({
+        kind: "sermon",
+        bookLayout: "folders",
+      });
+    },
+  );
 
   it("refuses sermons on a non-book library, create and update, with a clear 400", async () => {
     const { first, root, alice } = await seeded();
@@ -330,11 +346,11 @@ describe("sermons libraries over HTTP", () => {
     // Owner edit (the Drive library has no admin-created prefix); the route requests a full scan.
     const res = await e.api.patch(
       `/api/libraries/${lib.id}`,
-      { bookLayout: "sermons" },
+      { kind: "sermon" },
       { cookie: owner.cookie },
     );
     expect(res.statusCode).toBe(200);
-    expect(res.json().library.bookLayout).toBe("sermons");
+    expect(res.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
     await e.scans.idle();
     const runs = e.opened.db.all<{ full: number }>(
       sql`SELECT full FROM scan_runs WHERE library_id = ${lib.id} ORDER BY started_at DESC`,
@@ -356,23 +372,22 @@ describe("sermons libraries over HTTP", () => {
       )[0]?.n,
     ).toBe(0);
 
-    // And back again: one book of two files.
-    await e.api.patch(
-      `/api/libraries/${lib.id}`,
-      { bookLayout: "folders" },
-      { cookie: owner.cookie },
-    );
+    const kinds = (id: string) =>
+      e.opened.db
+        .all<{ kind: string }>(sql`SELECT DISTINCT kind FROM items WHERE library_id = ${id}`)
+        .map((r) => r.kind);
+    expect(kinds(lib.id)).toEqual(["sermon"]);
+
+    // And back again: one book of two files, and no sermon rows left behind.
+    await e.api.patch(`/api/libraries/${lib.id}`, { kind: "book" }, { cookie: owner.cookie });
     await e.scans.idle();
     expect(books(lib.id).map((b) => b.n)).toEqual([2]);
-    // Setting the same layout again does not queue another scan.
+    expect(kinds(lib.id)).toEqual(["book"]);
+    // Setting the same kind again does not queue another scan.
     const before = e.opened.db.all<{ n: number }>(
       sql`SELECT COUNT(*) n FROM scan_runs WHERE library_id = ${lib.id}`,
     )[0]?.n;
-    await e.api.patch(
-      `/api/libraries/${lib.id}`,
-      { bookLayout: "folders" },
-      { cookie: owner.cookie },
-    );
+    await e.api.patch(`/api/libraries/${lib.id}`, { kind: "book" }, { cookie: owner.cookie });
     await e.scans.idle();
     expect(
       e.opened.db.all<{ n: number }>(
@@ -382,7 +397,7 @@ describe("sermons libraries over HTTP", () => {
   });
 
   it("flipping the layout off and back on mid-scan ends grouped by the final layout", async () => {
-    const { id, alice } = await seeded("sermons");
+    const { id, alice } = await seeded("kind");
     expect(books(id)).toHaveLength(3);
     // Hold the next scan in its Drive refresh so the second change arrives while it is running.
     let release: () => void = () => undefined;
@@ -417,20 +432,46 @@ describe("sermons libraries over HTTP", () => {
     expect(books(id).map((b) => b.n)).toEqual([1, 1, 1]);
   });
 
-  it("admin PATCH accepts bookLayout and returns it", async () => {
+  it("admin PATCH takes kind sermon, and the legacy bookLayout input means the same", async () => {
     const { first } = await seeded();
     const admin = await e.user("root", { admin: true });
+    const view = async () =>
+      (
+        (await e.api.get("/api/admin/libraries", { cookie: admin.cookie })).json().libraries as {
+          id: string;
+          kind: string;
+          bookLayout: string;
+        }[]
+      ).find((l) => l.id === first.id);
     const res = await e.api.patch(
+      `/api/admin/libraries/${first.id}`,
+      { kind: "sermon" },
+      { cookie: admin.cookie },
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
+    expect(await view()).toMatchObject({ kind: "sermon", bookLayout: "folders" });
+    // Old admin screens untick "Sermons" by sending the layout alone: back to a book library.
+    const off = await e.api.patch(
+      `/api/admin/libraries/${first.id}`,
+      { bookLayout: "folders" },
+      { cookie: admin.cookie },
+    );
+    expect(off.json().library).toMatchObject({ kind: "book", bookLayout: "folders" });
+    // ... and tick it again: legacy input on a book library becomes kind sermon.
+    const on = await e.api.patch(
       `/api/admin/libraries/${first.id}`,
       { bookLayout: "sermons" },
       { cookie: admin.cookie },
     );
-    expect(res.statusCode).toBe(200);
-    expect(res.json().library.bookLayout).toBe("sermons");
-    const list = (await e.api.get("/api/admin/libraries", { cookie: admin.cookie })).json();
-    expect(list.libraries.find((l: { id: string }) => l.id === first.id).bookLayout).toBe(
-      "sermons",
+    expect(on.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
+    // Legacy create through the admin route.
+    const created = await e.api.post(
+      "/api/admin/libraries",
+      { name: "Old client", kind: "book", prefix: "old/", bookLayout: "sermons" },
+      { cookie: admin.cookie },
     );
+    expect(created.json().library).toMatchObject({ kind: "sermon", bookLayout: "folders" });
   });
 
   it("stores preached_on for sermons from the file name, and leaves it null for plain books", async () => {
@@ -445,8 +486,7 @@ describe("sermons libraries over HTTP", () => {
       "/api/libraries",
       {
         name: "Sermons",
-        kind: "book",
-        bookLayout: "sermons",
+        kind: "sermon",
         source: { type: "gdrive", connectionId: first.connectionId, folder: root.id },
       },
       { cookie: alice.cookie },
@@ -466,7 +506,7 @@ describe("sermons libraries over HTTP", () => {
     ]);
     expect(dates(first.id).every(([, d]) => d === null)).toBe(true);
     // Rescanning as a books library clears it.
-    await e.api.patch(`/api/libraries/${id}`, { bookLayout: "folders" }, { cookie: alice.cookie });
+    await e.api.patch(`/api/libraries/${id}`, { kind: "book" }, { cookie: alice.cookie });
     await e.scans.idle();
     expect(dates(id).every(([, d]) => d === null)).toBe(true);
   });
