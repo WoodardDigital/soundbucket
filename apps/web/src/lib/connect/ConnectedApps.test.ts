@@ -8,6 +8,8 @@ const NOW = Date.now();
 const conn = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   clientName: `App ${id}`,
+  clientKind: "dynamic" as const,
+  clientHost: null,
   scopes: ["library:read", "library:write"],
   createdAt: NOW - 3 * 86_400_000,
   lastUsedAt: NOW - 2 * 3_600_000,
@@ -34,6 +36,16 @@ describe("Connected apps", () => {
     expect(rows[0]).toHaveTextContent("Edit playlists");
     expect(rows[0]).toHaveTextContent("last used 2 h ago");
     expect(rows[1]).toHaveTextContent("not used yet");
+  });
+
+  it("shows the client host for metadata apps and flags self-registered ones", async () => {
+    vi.spyOn(api, "myConnections").mockResolvedValue({
+      connections: [conn("a", { clientKind: "metadata", clientHost: "claude.ai" }), conn("b")],
+    });
+    render(ConnectedApps);
+    const origins = await screen.findAllByTestId("client-origin");
+    expect(origins[0]).toHaveTextContent("claude.ai");
+    expect(origins[1]).toHaveTextContent("Unverified app (self-registered)");
   });
 
   it("shows an empty state that links to the help page", async () => {

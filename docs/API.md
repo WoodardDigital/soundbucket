@@ -2747,7 +2747,7 @@ cookie is read (except by `/oauth/authorize`), no CSRF rule applies, and `/api/*
 | `library:read` | everyone, always included | Read access to the member's libraries, playlists, likes and listening history. |
 | `library:write` | everyone | Playlists, smart playlists, covers, likes, follows, finished marks. No deletes. |
 | `requests` | everyone (needs Lidarr requests on) | Search, request and cancel album requests. |
-| `admin:read` | admins, when `SB_MCP_ADMIN=on` | Read users, bandwidth, libraries, scans, the request queue, the audit log. |
+| `admin:read` | admins, when `SB_MCP_ADMIN` is `on` or `read` | Read users, bandwidth, libraries, scans, the request queue, the audit log. |
 | `admin:write` | admins, when `SB_MCP_ADMIN=on` | Reversible admin actions. No deletes. |
 
 Unknown scope names are ignored; admin scopes are dropped silently for members. A token's effective scopes are

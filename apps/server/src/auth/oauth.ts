@@ -61,8 +61,28 @@ export class OAuthReuseError extends OAuthError {
   }
 }
 
-/** Scopes only an administrator can hold (and only while `SB_MCP_ADMIN` is on). */
+/** Scopes only an administrator can hold (and only while `SB_MCP_ADMIN` allows them). */
 const ADMIN_SCOPES = new Set<string>(["admin:read", "admin:write"]);
+
+/** Bidi controls, zero-width marks and C0/C1 controls: none belong in a name shown on a consent screen. */
+const UNSAFE_NAME_CHARS = /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+
+/** NFKC-normalise, drop bidi/control characters, collapse whitespace. May return "". */
+export function sanitizeClientName(raw: string): string {
+  return raw.normalize("NFKC").replace(UNSAFE_NAME_CHARS, " ").replace(/\s+/g, " ").trim();
+}
+
+/** `SB_MCP_ADMIN` tier; booleans are accepted for older callers (true = on, false = off). */
+export type AdminMode = "on" | "read" | "off";
+export type AdminModeInput = AdminMode | boolean;
+export const normalizeAdminMode = (v: AdminModeInput): AdminMode =>
+  v === true ? "on" : v === false ? "off" : v;
+
+/** Whether the server-wide switch allows this admin scope at all. */
+export function adminScopeAllowed(scope: string, mode: AdminModeInput): boolean {
+  const m = normalizeAdminMode(mode);
+  return scope === "admin:read" ? m !== "off" : scope === "admin:write" ? m === "on" : true;
+}
 
 /**
  * The scopes a client asked for, narrowed to what this user may be offered. Unknown names are
@@ -72,7 +92,7 @@ const ADMIN_SCOPES = new Set<string>(["admin:read", "admin:write"]);
 export function offerableScopes(
   requested: string | readonly string[] | undefined,
   user: Pick<User, "isAdmin">,
-  adminEnabled: boolean,
+  adminEnabled: AdminModeInput,
 ): OAuthScope[] {
   const asked = (typeof requested === "string" ? requested.split(/\s+/) : [...(requested ?? [])])
     .map((s) => s.trim())
@@ -80,7 +100,7 @@ export function offerableScopes(
   const out = new Set<OAuthScope>(["library:read"]);
   for (const s of asked) {
     if (!(OAUTH_SCOPES as readonly string[]).includes(s)) continue;
-    if (ADMIN_SCOPES.has(s) && !(user.isAdmin && adminEnabled)) continue;
+    if (ADMIN_SCOPES.has(s) && !(user.isAdmin && adminScopeAllowed(s, adminEnabled))) continue;
     out.add(s as OAuthScope);
   }
   // Stable order, as the table in the spec lists them.
@@ -91,7 +111,7 @@ export function offerableScopes(
 export function effectiveScopes(
   grantScopes: string,
   user: Pick<User, "isAdmin">,
-  adminEnabled: boolean,
+  adminEnabled: AdminModeInput,
 ): OAuthScope[] {
   return offerableScopes(grantScopes, user, adminEnabled);
 }
@@ -165,7 +185,7 @@ export interface OAuthOptions {
   idleDays: number;
   maxDays: number;
   /** `SB_MCP_ADMIN`; tests may flip it. */
-  adminEnabled?: () => boolean;
+  adminEnabled?: () => AdminModeInput;
   onRefreshReuse?: () => void;
 }
 
@@ -219,7 +239,7 @@ export function createOAuth(opts: OAuthOptions) {
   const { db, now } = opts;
   const idleMs = opts.idleDays * DAY_MS;
   const maxMs = opts.maxDays * DAY_MS;
-  const adminEnabled = () => opts.adminEnabled?.() ?? true;
+  const adminEnabled = (): AdminMode => normalizeAdminMode(opts.adminEnabled?.() ?? true);
 
   function revokeFamily(tx: DbOrTx, familyId: string, t: number): void {
     tx.update(oauthTokens)
@@ -304,7 +324,7 @@ export function createOAuth(opts: OAuthOptions) {
         .insert(oauthClients)
         .values({
           id: `sbc_${randomToken(18)}`,
-          name: input.name,
+          name: sanitizeClientName(input.name) || "Unnamed app",
           redirectUrisJson: JSON.stringify(input.redirectUris),
           createdAt: now(),
         })
@@ -319,7 +339,7 @@ export function createOAuth(opts: OAuthOptions) {
       redirectUris: string[];
     }): OAuthClient {
       const values = {
-        name: input.name,
+        name: sanitizeClientName(input.name) || new URL(input.url).hostname,
         redirectUrisJson: JSON.stringify(input.redirectUris),
         metadataUrl: input.url,
       };

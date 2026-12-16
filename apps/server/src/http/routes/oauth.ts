@@ -9,10 +9,13 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { requireUser } from "../../auth/authorize.js";
 import { DecryptError } from "../../auth/crypto.js";
 import {
+  type AdminModeInput,
+  adminScopeAllowed,
   OAuthError,
   OAuthReuseError,
   offerableScopes,
   redirectUriMatches,
+  sanitizeClientName,
   validCodeChallenge,
   validRedirectUri,
 } from "../../auth/oauth.js";
@@ -52,7 +55,7 @@ function errorRedirect(
 
 export interface OAuthRouteOptions {
   publicUrl: string;
-  adminEnabled: () => boolean;
+  adminEnabled: () => AdminModeInput;
   metadata: ClientMetadataResolver;
   /** What the MCP tools run on (phase 9b). */
   mcp: {
@@ -94,9 +97,9 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
   // --- discovery -------------------------------------------------------------------------------
 
   const scopesSupported = (): OAuthScope[] =>
-    opts.adminEnabled()
-      ? ["library:read", "library:write", "requests", "admin:read", "admin:write"]
-      : ["library:read", "library:write", "requests"];
+    (
+      ["library:read", "library:write", "requests", "admin:read", "admin:write"] as OAuthScope[]
+    ).filter((s) => adminScopeAllowed(s, opts.adminEnabled()));
 
   const protectedResource = async (_req: FastifyRequest, reply: FastifyReply) => {
     void reply.header("cache-control", "public, max-age=300");
@@ -150,7 +153,7 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
       );
     }
     const name = b.client_name === undefined ? "Unnamed app" : b.client_name;
-    if (typeof name !== "string" || name.trim() === "" || name.length > MAX_NAME) {
+    if (typeof name !== "string" || sanitizeClientName(name) === "" || name.length > MAX_NAME) {
       throw new OAuthError(
         "invalid_client_metadata",
         `client_name must be 1 to ${MAX_NAME} characters`,
@@ -177,7 +180,7 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
     if (!Array.isArray(responseTypes) || !responseTypes.every((t) => t === "code")) {
       throw new OAuthError("invalid_client_metadata", "response_types may only be code");
     }
-    const client = svc.oauth.registerClient({ name: name.trim(), redirectUris: uris });
+    const client = svc.oauth.registerClient({ name: sanitizeClientName(name), redirectUris: uris });
     metrics.oauth?.registrations.inc({ kind: "dcr" });
     h.audit(req, {
       action: "oauth.client_registered",
@@ -322,6 +325,8 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
       return {
         id: p.id,
         clientName: p.clientName,
+        clientKind: isMetadataClientId(p.clientId) ? "metadata" : "dynamic",
+        clientHost: isMetadataClientId(p.clientId) ? new URL(p.clientId).host : null,
         redirectHost: new URL(p.redirectUri).host,
         scopes,
         requiredScopes: ["library:read"],

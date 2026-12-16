@@ -1,5 +1,5 @@
 import type { Clock } from "../auth/clock.js";
-import { OAuthError, validRedirectUri } from "../auth/oauth.js";
+import { OAuthError, sanitizeClientName, validRedirectUri } from "../auth/oauth.js";
 import type { Logger } from "../lib/logger.js";
 import { createSafeFetch, FetchError, readAll, type SafeFetch } from "../podcasts/safe-fetch.js";
 
@@ -118,7 +118,7 @@ export function createClientMetadataResolver(opts: {
         "client metadata redirect_uris must be 1 to 5 https (or http://localhost) URIs",
       );
     }
-    const rawName = typeof d.client_name === "string" ? d.client_name.trim() : "";
+    const rawName = typeof d.client_name === "string" ? sanitizeClientName(d.client_name) : "";
     const name = (rawName || new URL(url).hostname).slice(0, MAX_CLIENT_NAME);
     return { name, redirectUris: uris };
   }

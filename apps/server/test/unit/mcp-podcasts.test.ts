@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MEMBER_TOOLS } from "../../src/mcp/tools/member.js";
 import { makeMcpKit } from "../helpers/mcp-env.js";
 import { feedXml, makePodcastEnv, makePodcastFixtures, Publisher } from "../helpers/podcast-env.js";
 
@@ -92,5 +93,41 @@ describe("podcast tools", () => {
       await e.cleanup();
       rmSync(e.dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("follow_podcast with a raw feed URL on an admin-write connection", () => {
+  const tool = MEMBER_TOOLS.find((x) => x.name === "follow_podcast");
+  const ctxFor = (scopes: string[], followed: string[]) => ({
+    auth: { scopes, grant: { id: "g1" } },
+    user: { id: "u1" },
+    audit: () => undefined,
+    link: (p: string) => p,
+    podcastScope: () => ({ libraryIds: ["lib1"] }),
+    media: () => ({
+      podcasts: {
+        queries: { podcastRef: () => ({}) },
+        service: {
+          follow: (_u: string, id: string) => followed.push(id),
+          requireEnabled: () => undefined,
+          add: async () => {
+            throw new Error("must not fetch");
+          },
+        },
+      },
+    }),
+    env: { h: { svc: { rateLimiters: { feedWrite: { hit: () => ({ allowed: true }) } } } } },
+  });
+
+  it("refuses feedUrl but still follows by id", async () => {
+    expect(tool).toBeDefined();
+    const followed: string[] = [];
+    const ctx = ctxFor(["library:read", "library:write", "admin:write"], followed);
+    await expect(
+      tool?.run({ feedUrl: "https://feeds.example/show.xml" } as never, ctx as never),
+    ).rejects.toMatchObject({ code: "forbidden", message: expect.stringContaining("app") });
+    const ok = await tool?.run({ podcastId: "p1" } as never, ctx as never);
+    expect(ok?.data).toMatchObject({ podcastId: "p1", followed: true });
+    expect(followed).toEqual(["p1"]);
   });
 });

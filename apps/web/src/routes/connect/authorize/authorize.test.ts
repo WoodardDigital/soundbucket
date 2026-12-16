@@ -12,6 +12,8 @@ import Authorize from "./+page.svelte";
 const view = (over: Record<string, unknown> = {}) => ({
   id: "r1",
   clientName: "Claude",
+  clientKind: "metadata",
+  clientHost: "claude.ai",
   redirectHost: "claude.ai",
   scopes: ["library:read", "library:write"],
   requiredScopes: ["library:read"],
@@ -38,9 +40,13 @@ describe("Consent screen", () => {
     vi.spyOn(api, "oauthRequest").mockResolvedValue(view() as never);
     render(Authorize);
     expect(
-      await screen.findByRole("heading", { name: "Claude wants to connect to your SoundBucket" }),
+      await screen.findByRole("heading", {
+        name: "claude.ai wants to connect to your SoundBucket",
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByText("claude.ai")).toBeInTheDocument();
+    expect(screen.getByTestId("client-host")).toHaveTextContent("claude.ai");
+    expect(screen.getByTestId("client-name")).toHaveTextContent('"Claude"');
+    expect(screen.queryByTestId("unverified")).toBeNull();
     const read = screen.getByRole("checkbox", { name: /See your library/ });
     expect(read).toBeChecked();
     expect(read).toBeDisabled();
@@ -84,19 +90,16 @@ describe("Consent screen", () => {
       .spyOn(api, "oauthConsent")
       .mockResolvedValue({ redirectUrl: "https://claude.ai/cb?code=abc" });
     render(Authorize);
-    const code = await screen.findByLabelText("6-digit code");
-    expect(screen.getByRole("note")).toHaveTextContent("as an admin");
-    const allow = screen.getByRole("button", { name: "Allow" });
-    expect(allow).toBeDisabled();
-
-    // Untick both admin scopes: no code needed any more.
-    await fireEvent.click(screen.getByRole("checkbox", { name: /Look things up as an admin/ }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: /Do admin jobs/ }));
+    await screen.findByRole("checkbox", { name: /Look things up as an admin/ });
+    // Admin scopes start unticked: no code field until the member ticks one.
     expect(screen.queryByLabelText("6-digit code")).toBeNull();
+    const allow = screen.getByRole("button", { name: "Allow" });
     expect(allow).not.toBeDisabled();
     await fireEvent.click(screen.getByRole("checkbox", { name: /Look things up as an admin/ }));
-    expect(screen.getByLabelText("6-digit code")).toBeInTheDocument();
-    expect(code).toBeDefined();
+    const code = screen.getByLabelText("6-digit code");
+    expect(code).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("as an admin");
+    expect(allow).toBeDisabled();
 
     await fireEvent.input(screen.getByLabelText("6-digit code"), { target: { value: "123456" } });
     await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
@@ -110,12 +113,48 @@ describe("Consent screen", () => {
     );
   });
 
+  it("starts admin scopes unticked, with a warning, even when the app asked for them", async () => {
+    vi.spyOn(api, "oauthRequest").mockResolvedValue(adminView() as never);
+    const consent = vi
+      .spyOn(api, "oauthConsent")
+      .mockResolvedValue({ redirectUrl: "https://claude.ai/cb?code=abc" });
+    render(Authorize);
+    const read = await screen.findByRole("checkbox", { name: /Look things up as an admin/ });
+    const write = screen.getByRole("checkbox", { name: /Do admin jobs/ });
+    expect(read).not.toBeChecked();
+    expect(write).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Change your playlists/ })).toBeChecked();
+    expect(screen.getByTestId("admin-warning")).toHaveTextContent("create accounts and invites");
+    expect(screen.getByTestId("admin-warning")).toHaveTextContent("trick an assistant");
+    await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() =>
+      expect(consent).toHaveBeenCalledWith({
+        request: "r1",
+        approve: true,
+        scopes: ["library:read", "library:write"],
+      }),
+    );
+  });
+
+  it("labels a self-registered app as unverified and shows where it redirects", async () => {
+    vi.spyOn(api, "oauthRequest").mockResolvedValue(
+      view({ clientKind: "dynamic", clientHost: null, clientName: "Totally Claude" }) as never,
+    );
+    render(Authorize);
+    expect(await screen.findByTestId("unverified")).toHaveTextContent(
+      "Unverified app (self-registered)",
+    );
+    expect(screen.queryByTestId("client-host")).toBeNull();
+    expect(screen.getByText("claude.ai")).toBeInTheDocument();
+  });
+
   it("accepts a recovery code instead", async () => {
     vi.spyOn(api, "oauthRequest").mockResolvedValue(adminView() as never);
     const consent = vi
       .spyOn(api, "oauthConsent")
       .mockResolvedValue({ redirectUrl: "https://claude.ai/cb?code=abc" });
     render(Authorize);
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /Do admin jobs/ }));
     await fireEvent.click(
       await screen.findByRole("button", { name: "Use a recovery code instead" }),
     );
@@ -155,6 +194,7 @@ describe("Consent screen", () => {
     vi.spyOn(api, "oauthRequest").mockResolvedValue(adminView() as never);
     vi.spyOn(api, "oauthConsent").mockRejectedValue(http(403, "invalid_code"));
     render(Authorize);
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /Do admin jobs/ }));
     await fireEvent.input(await screen.findByLabelText("6-digit code"), {
       target: { value: "000000" },
     });
@@ -168,6 +208,7 @@ describe("Consent screen", () => {
     vi.spyOn(api, "oauthRequest").mockResolvedValue(adminView() as never);
     vi.spyOn(api, "oauthConsent").mockRejectedValue(http(403, "totp_required"));
     render(Authorize);
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /Do admin jobs/ }));
     await fireEvent.input(await screen.findByLabelText("6-digit code"), {
       target: { value: "123456" },
     });

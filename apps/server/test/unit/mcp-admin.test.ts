@@ -391,6 +391,14 @@ describe("disabling and ending sessions", () => {
     ).toBe("forbidden");
   });
 
+  it("refuses to end another administrator's sessions", async () => {
+    const other = await t.e.addUser("admin5", { admin: true });
+    const cookie = await t.e.cookieFor(other);
+    const r = await t.call(admin.client, "admin_end_sessions", { userId: other.id });
+    expect(r.data.error.code).toBe("forbidden");
+    expect((await t.e.api.get("/api/me", { cookie })).statusCode).toBe(200);
+  });
+
   it("disables a member: sessions and connected apps end at once, and enabling undoes it", async () => {
     const victim = await t.e.member("victim1", "off", { grant: false });
     const conn = t.token(victim.id, ["library:read"]);
@@ -500,6 +508,46 @@ describe("quota", () => {
   });
 });
 
+describe("demotion strips admin scopes for good", () => {
+  it("does not bring admin:write back to old connections when the user is promoted again", async () => {
+    const second = await t.e.addUser("admin6", { admin: true });
+    const c = t.token(second.id, ALL_SCOPES);
+    const scopesOf = () => t.e.svc.oauth.authenticate(c.access)?.scopes ?? [];
+    expect(scopesOf()).toContain("admin:write");
+
+    t.e.svc.users.update(second.id, { isAdmin: false });
+    expect(scopesOf()).not.toContain("admin:write");
+    t.e.svc.users.update(second.id, { isAdmin: true });
+    expect(scopesOf()).not.toContain("admin:write");
+    expect(scopesOf()).not.toContain("admin:read");
+    expect(scopesOf()).toEqual(expect.arrayContaining(["library:read", "library:write"]));
+  });
+});
+
+describe("SB_MCP_ADMIN=read", () => {
+  it("keeps admin read tools and hides every admin write tool and scope", async () => {
+    t.e.mcp.admin = "read";
+    try {
+      const names = await t.tools(admin.client);
+      expect(names).toContain("admin_list_users");
+      expect(names).not.toContain("admin_set_grant");
+      expect(names).not.toContain("admin_create_user");
+      expect(names).not.toContain("admin_end_sessions");
+      expect((await t.call(admin.client, "admin_list_users")).isError).toBe(false);
+      const denied = await t.call(admin.client, "admin_set_user_disabled", {
+        userId: t.mem.id,
+        disabled: true,
+      });
+      expect(denied.data.error.code).toBe("insufficient_scope");
+      expect(t.e.svc.oauth.authenticate(admin.access)?.scopes).not.toContain("admin:write");
+      expect(t.e.svc.oauth.authenticate(admin.access)?.scopes).toContain("admin:read");
+    } finally {
+      t.e.mcp.admin = "on";
+    }
+    expect(t.e.svc.oauth.authenticate(admin.access)?.scopes).toContain("admin:write");
+  });
+});
+
 describe("admin is re-checked on every call", () => {
   it("drops admin tools and refuses admin calls the moment a user is demoted", async () => {
     const second = await t.e.addUser("admin4", { admin: true });
@@ -525,14 +573,14 @@ describe("admin is re-checked on every call", () => {
   });
 
   it("hides every admin tool when the server-wide switch is off", async () => {
-    t.e.mcp.admin = false;
+    t.e.mcp.admin = "off";
     try {
       expect((await t.tools(admin.client)).filter((n) => n.startsWith("admin_"))).toEqual([]);
       expect((await t.call(admin.client, "admin_audit")).data.error.code).toBe(
         "insufficient_scope",
       );
     } finally {
-      t.e.mcp.admin = true;
+      t.e.mcp.admin = "on";
     }
     expect(
       (await t.tools(admin.client)).filter((n) => n.startsWith("admin_")).length,

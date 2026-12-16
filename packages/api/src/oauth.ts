@@ -21,6 +21,10 @@ export const isAdminScope = (s: string): boolean => (ADMIN_OAUTH_SCOPES as strin
 export const OAuthRequestView = z.object({
   id: z.string(),
   clientName: z.string(),
+  /** `metadata`: a Client ID Metadata Document client (identity = its client_id URL host); `dynamic`: self-registered, unverified. */
+  clientKind: z.enum(["metadata", "dynamic"]),
+  /** Host of the client_id URL for metadata-document clients; null for self-registered clients. */
+  clientHost: z.string().nullable(),
   /** Host (with port) of the redirect URI the client will be sent back to. */
   redirectHost: z.string(),
   /** Scopes the client asked for, filtered for this user (admin scopes dropped for members). */
@@ -52,6 +56,9 @@ export type OAuthConsentResponse = z.infer<typeof OAuthConsentResponse>;
 export const OAuthConnection = z.object({
   id: z.string(),
   clientName: z.string(),
+  clientKind: z.enum(["metadata", "dynamic"]),
+  /** Host of the client_id URL for metadata-document clients; null otherwise. */
+  clientHost: z.string().nullable(),
   scopes: z.array(z.string()),
   createdAt: z.number(),
   lastUsedAt: z.number().nullable(),

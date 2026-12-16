@@ -15,6 +15,8 @@ const conn = (
   userId,
   username,
   clientName: `App ${id}`,
+  clientKind: "dynamic" as const,
+  clientHost: null,
   scopes: ["library:read", "admin:read"],
   createdAt: NOW - 86_400_000,
   lastUsedAt: null,

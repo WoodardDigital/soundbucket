@@ -794,7 +794,7 @@ const adminEndSessions = defineTool({
   name: "admin_end_sessions",
   title: "End a user's sessions",
   description:
-    "Sign a member out everywhere (all sessions and connected apps). They can sign in again. Refused for yourself, since that would end this connection.",
+    "Sign a member out everywhere (all sessions and connected apps). They can sign in again. Refused for yourself (that would end this connection) and for administrators.",
   scope: "admin:write",
   kind: "write",
   idempotent: true,
@@ -804,6 +804,9 @@ const adminEndSessions = defineTool({
     const target = mustUser(ctx, a.userId);
     if (target.id === ctx.user.id) {
       throw refuse("forbidden", "you cannot end your own sessions over MCP");
+    }
+    if (target.isAdmin) {
+      throw refuse("forbidden", "administrators' sessions cannot be ended over MCP; use the app");
     }
     const revoked = ctx.env.h.svc.sessions.revokeAll(target.id);
     ctx.audit("session.revoke", {

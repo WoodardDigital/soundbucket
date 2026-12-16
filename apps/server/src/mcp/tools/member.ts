@@ -1034,6 +1034,13 @@ const followPodcast = defineTool({
         url: ctx.link(`/podcasts/${encodeURIComponent(a.podcastId)}`),
       });
     }
+    // Feed URLs come from untrusted text; a connection that can also change access must not add them.
+    if (ctx.auth.scopes.includes("admin:write")) {
+      throw refuse(
+        "forbidden",
+        "adding a show by feed URL is not allowed on a connection with admin write access; add the feed in the SoundBucket app, or use a connection without admin access",
+      );
+    }
     const libraryId =
       a.libraryId ?? (scope.libraryIds.length === 1 ? scope.libraryIds[0] : undefined);
     if (libraryId === undefined) {

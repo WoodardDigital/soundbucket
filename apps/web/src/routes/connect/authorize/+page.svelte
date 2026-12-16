@@ -28,6 +28,8 @@ const codeOk = $derived(
   recovery ? code.trim().length > 0 : /^\d{6}$/.test(code.replace(/\s+/g, "")),
 );
 const warning = $derived(scopeWarning(ticked));
+const offersAdmin = $derived(!!req?.scopes.some(isAdminScope));
+const verified = $derived(req?.clientKind === "metadata" && !!req.clientHost);
 const canAllow = $derived(!busy && !done && (!needsCode || codeOk));
 
 onMount(async () => {
@@ -37,7 +39,8 @@ onMount(async () => {
   }
   try {
     req = await api.oauthRequest(requestId);
-    ticked = [...new Set([...req.requiredScopes, ...req.scopes])];
+    // Admin scopes are never pre-ticked, even when the app asked for them: the member opts in.
+    ticked = [...new Set([...req.requiredScopes, ...req.scopes.filter((s) => !isAdminScope(s))])];
     view = "ready";
   } catch (err) {
     if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
@@ -125,7 +128,19 @@ function submit(e: Event) {
     <div class="alert err" role="alert"><Icon name="alert" size={18} /><span>{loadError}</span></div>
     <a class="back" href="/">Back to SoundBucket</a>
   {:else if req}
-    <h1 class="head">{req.clientName} wants to connect to your SoundBucket</h1>
+    {#if verified}
+      <h1 class="head">
+        <span class="ident" data-testid="client-host">{req.clientHost}</span> wants to connect to your SoundBucket
+      </h1>
+      <p class="selfname" data-testid="client-name">
+        Calls itself "{req.clientName}" (the app's own claim, not checked)
+      </p>
+    {:else}
+      <h1 class="head">{req.clientName} wants to connect to your SoundBucket</h1>
+      <p class="unverified" data-testid="unverified">
+        <Icon name="alert" size={16} /><span>Unverified app (self-registered)</span>
+      </p>
+    {/if}
     <p class="lead">
       You'll be sent back to <strong class="host">{req.redirectHost}</strong> afterwards. Only allow this
       if you started it.
@@ -165,6 +180,17 @@ function submit(e: Event) {
           </label>
         {/each}
       </fieldset>
+
+      {#if offersAdmin}
+        <p class="warn adminwarn" data-testid="admin-warning">
+          <Icon name="alert" size={16} /><span>
+            Admin access lets the assistant create accounts and invites and change who can see
+            what. Text written by other people (podcast descriptions, file tags, even failed
+            sign-in names) can try to trick an assistant into misusing it. Only tick these for an
+            app you trust, and leave them off if you don't need them.
+          </span>
+        </p>
+      {/if}
 
       {#if warning}
         <p class="warn" role="note"><Icon name="alert" size={16} /><span>{warning}</span></p>
@@ -253,6 +279,17 @@ function submit(e: Event) {
     letter-spacing: -0.02em;
     line-height: 1.2;
     overflow-wrap: anywhere;
+  }
+  .ident { color: var(--accent); }
+  .selfname { margin-top: 6px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .unverified {
+    margin-top: 8px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--danger-text);
   }
   .lead { margin-top: 10px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
   .nomargin { margin: 0; }

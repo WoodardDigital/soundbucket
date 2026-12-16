@@ -9,9 +9,19 @@ import type { HttpContext } from "../context.js";
 import { notFound } from "../errors.js";
 import type { HttpApp } from "../session.js";
 
+const hostOf = (u: string): string | null => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return null;
+  }
+};
+
 const view = (g: OAuthGrant, c: OAuthClient): OAuthConnection => ({
   id: g.id,
   clientName: c.name,
+  clientKind: c.metadataUrl ? "metadata" : "dynamic",
+  clientHost: c.metadataUrl ? hostOf(c.metadataUrl) : null,
   scopes: g.scopes.split(" ").filter(Boolean),
   createdAt: g.createdAt,
   lastUsedAt: g.lastUsedAt,

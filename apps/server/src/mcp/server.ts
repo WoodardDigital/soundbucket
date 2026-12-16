@@ -10,6 +10,7 @@ import type { OAuthScope } from "@soundbucket/api";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AuditAction } from "../auth/audit.js";
+import { adminScopeAllowed } from "../auth/oauth.js";
 import { RateLimiter } from "../auth/rate-limit.js";
 import type { User } from "../db/schema.js";
 import { musicScopeFor, podcastScopeFor } from "../http/media.js";
@@ -144,7 +145,12 @@ export function buildMcpServer(rt: McpRuntime, auth: McpAuth, ip: string | null)
     let allowed = visible.has(name);
     if (known.scope.startsWith("admin:")) {
       const live = svc.users.getById(auth.user.id);
-      if (!live?.isAdmin || live.disabledAt !== null || !env.adminEnabled()) allowed = false;
+      if (
+        !live?.isAdmin ||
+        live.disabledAt !== null ||
+        !adminScopeAllowed(known.scope, env.adminEnabled())
+      )
+        allowed = false;
       else user = live;
     }
     if (!allowed) {

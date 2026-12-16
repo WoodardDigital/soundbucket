@@ -273,7 +273,7 @@ SB_BACKUP_S3_SECRET_ACCESS_KEY=...
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SB_MCP` | `off` | `on` turns on SoundBucket's OAuth server (`/.well-known/oauth-*`, `/oauth/*`, the consent API) and the `/mcp` endpoint. Off, every one of those is a plain `404`. `SB_PUBLIC_URL` must be `https` (or `http://localhost`) when this is `on`; the server refuses to start otherwise. |
-| `SB_MCP_ADMIN` | `on` | `off` hides every admin scope (`admin:read`, `admin:write`) and admin tool server-wide: they are not offered on the consent screen and tokens that hold them lose them at once. |
+| `SB_MCP_ADMIN` | `on` | `on` offers both admin scopes. `read` offers only `admin:read`: `admin:write` and every admin write tool are hidden server-wide (not offered at `/oauth/authorize`, not granted, not listed, and live tokens lose `admin:write` at once). `off` hides both admin scopes and all admin tools the same way. Admin scopes are never pre-ticked on the consent screen, and a connection that holds `admin:write` cannot add a podcast by raw feed URL (`follow_podcast` with `feedUrl`). |
 
 Connected apps follow the session lifetime settings: access tokens last 1 hour, refresh tokens rotate on every use,
 end after `SB_SESSION_IDLE_DAYS` without use and `SB_SESSION_MAX_DAYS` in total. A member sees and removes their
@@ -295,7 +295,8 @@ requests and the registration rate limit live in memory and reset on restart.
    Code to sign in.
 4. Admin scopes (`admin:read`, `admin:write`) are offered only to administrators, need a fresh two-factor code on
    the consent screen, and are re-checked on every call: demoting the account or `SB_MCP_ADMIN=off` removes the
-   tools at once. Revoke a connection under Connected apps (9c) or `DELETE /api/me/connections/:id`.
+   tools at once (`read` removes only the write tools). Demoting an admin also strips admin scopes from all their
+   connections for good: after a re-promotion they must approve the app again. Revoke a connection under Connected apps (9c) or `DELETE /api/me/connections/:id`.
 
 The endpoint is stateless and answers with plain JSON, so it needs no sticky sessions and no special proxy
 settings: Cloudflare and Traefik see ordinary POST requests. `GET /mcp` is `405` by design.

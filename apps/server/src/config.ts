@@ -210,11 +210,16 @@ export interface YoutubeSettings {
   claimWaitSeconds: number;
 }
 
+export type McpAdminMode = "on" | "read" | "off";
+
 export interface McpSettings {
   /** `SB_MCP=on`: the OAuth endpoints and `/mcp` exist. Off: every one of them is 404. */
   enabled: boolean;
-  /** `SB_MCP_ADMIN=off` hides every admin scope and tool server-wide. */
-  admin: boolean;
+  /**
+   * `SB_MCP_ADMIN`: `on` (default) offers admin:read and admin:write; `read` offers only
+   * admin:read (admin:write and its tools are hidden server-wide); `off` hides both.
+   */
+  admin: McpAdminMode;
 }
 
 export type DriveMode = "byo" | "service_account" | "server";
@@ -710,10 +715,11 @@ const envSchema = z.object({
     .toLowerCase()
     .optional()
     .transform((v, ctx) => {
-      if (v === undefined || v === "") return true;
-      if (["on", "true", "1", "yes"].includes(v)) return true;
-      if (["off", "false", "0", "no"].includes(v)) return false;
-      ctx.addIssue({ code: "custom", message: "must be on or off" });
+      if (v === undefined || v === "") return "on" as const;
+      if (["on", "true", "1", "yes"].includes(v)) return "on" as const;
+      if (v === "read") return "read" as const;
+      if (["off", "false", "0", "no"].includes(v)) return "off" as const;
+      ctx.addIssue({ code: "custom", message: "must be on, read or off" });
       return z.NEVER;
     }),
   SB_WEB_DIR: optionalStr,

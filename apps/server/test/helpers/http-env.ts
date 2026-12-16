@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { LightMyRequestResponse } from "fastify";
 import { type Logger, pino } from "pino";
+import { normalizeAdminMode } from "../../src/auth/oauth.js";
 import { hashPassword } from "../../src/auth/password.js";
 import { timeStep, totpAt } from "../../src/auth/totp.js";
 import type { Config } from "../../src/config.js";
@@ -23,7 +24,7 @@ export interface HttpEnvOptions {
   clientIpHeader?: string;
   secretKey?: string;
   /** Phase 9a: mount the OAuth endpoints (`SB_MCP=on`). `admin` defaults to true. */
-  mcp?: { admin?: boolean };
+  mcp?: { admin?: boolean | "on" | "read" | "off" };
   /** Phase 9a: the SSRF-guarded fetch for Client ID Metadata Documents. */
   oauthFetch?: SafeFetch;
   /** Phase 2 media routes: built from the env's DB and auth services. */
@@ -68,7 +69,10 @@ export interface Account {
 /** App + auth services over a temp DB with a fake clock; requests via `inject`. */
 export function makeHttpEnv(opts: HttpEnvOptions = {}) {
   // Mutable on purpose: tests flip `mcp.admin` to see the server-wide switch take effect.
-  const mcp: Config["mcp"] = { enabled: opts.mcp !== undefined, admin: opts.mcp?.admin ?? true };
+  const mcp: Config["mcp"] = {
+    enabled: opts.mcp !== undefined,
+    admin: normalizeAdminMode(opts.mcp?.admin ?? true),
+  };
   const env: AuthEnv = makeAuthEnv(
     { cookieSecure: opts.publicUrl !== null, ...opts.auth },
     opts.secretKey,

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, count, eq, isNull } from "drizzle-orm";
 import { type Db, immediate, type Tx } from "../db/client.js";
-import { type MusicRequestMode, type User, users } from "../db/schema.js";
+import { type MusicRequestMode, oauthGrants, type User, users } from "../db/schema.js";
 import type { Clock } from "./clock.js";
 import { AuthError, isUniqueViolation } from "./errors.js";
 import { revokeUserSessions } from "./sessions.js";
@@ -99,6 +99,22 @@ export interface UsersOptions {
   now: Clock;
 }
 
+/** Remove `admin:*` scopes from every OAuth grant of a user (kept: all other scopes). */
+function stripAdminScopes(tx: Tx, userId: string): void {
+  const rows = tx
+    .select({ id: oauthGrants.id, scopes: oauthGrants.scopes })
+    .from(oauthGrants)
+    .where(eq(oauthGrants.userId, userId))
+    .all();
+  for (const g of rows) {
+    const kept = g.scopes.split(/\s+/).filter((x) => x && !x.startsWith("admin:"));
+    const next = kept.join(" ");
+    if (next !== g.scopes) {
+      tx.update(oauthGrants).set({ scopes: next }).where(eq(oauthGrants.id, g.id)).run();
+    }
+  }
+}
+
 function activeAdminCount(tx: Tx | Db): number {
   return (
     tx
@@ -171,6 +187,9 @@ export function createUsers({ db, now }: UsersOptions) {
       return immediate(db, (tx) => {
         const u = mustGet(tx, id);
         if (patch.isAdmin === false) guardLastAdmin(tx, u);
+        // Demotion: admin scopes leave every connection for good. Re-promotion must not bring
+        // them back; the member has to approve (with a fresh 2FA code) again.
+        if (patch.isAdmin === false && u.isAdmin) stripAdminScopes(tx, id);
         return tx
           .update(users)
           .set({

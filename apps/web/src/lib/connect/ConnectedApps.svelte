@@ -78,6 +78,11 @@ onMount(() => {
           <li class="row">
             <span class="txt">
               <span class="name">{c.clientName}</span>
+              <span class="s" data-testid="client-origin">
+                {c.clientKind === "metadata" && c.clientHost
+                  ? c.clientHost
+                  : "Unverified app (self-registered)"}
+              </span>
               <span class="chips">
                 {#each c.scopes as s (s)}<span class="chip">{scopeInfo(s).chip}</span>{/each}
               </span>

@@ -10,6 +10,7 @@ import type {
 import type { z } from "zod";
 import type { AuditAction } from "../../auth/audit.js";
 import { AuthError } from "../../auth/errors.js";
+import type { AdminModeInput } from "../../auth/oauth.js";
 import type { Db } from "../../db/client.js";
 import type { User } from "../../db/schema.js";
 import type { HttpContext } from "../../http/context.js";
@@ -43,7 +44,7 @@ export interface McpEnv {
   }>;
   version: string;
   publicUrl: string;
-  adminEnabled: () => boolean;
+  adminEnabled: () => AdminModeInput;
   startedAt: number;
 }
 

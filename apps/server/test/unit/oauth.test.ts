@@ -191,6 +191,17 @@ describe("discovery", () => {
     expect(prm.scopes_supported).toEqual(["library:read", "library:write", "requests"]);
   });
 
+  it("offers only admin:read when SB_MCP_ADMIN is read", async () => {
+    const env = setup({ mcp: { admin: "read" } });
+    const prm = (await env.api.get("/.well-known/oauth-protected-resource")).json();
+    expect(prm.scopes_supported).toEqual([
+      "library:read",
+      "library:write",
+      "requests",
+      "admin:read",
+    ]);
+  });
+
   it("is not mounted when SB_MCP is off", async () => {
     e = makeHttpEnv();
     expect((await e.api.get("/.well-known/oauth-authorization-server")).statusCode).toBe(404);
@@ -315,7 +326,14 @@ describe("client ID metadata documents", () => {
     const user = await member(env);
     const request = await startAuthorize(env, user.cookie, URL_OK, pkce().challenge);
     const view = await env.api.get(`/api/oauth/requests/${request}`, { cookie: user.cookie });
-    expect(view.json()).toMatchObject({ clientName: "Doc App", redirectHost: "claude.example" });
+    expect(view.json()).toMatchObject({
+      clientName: "Doc App",
+      clientKind: "metadata",
+      clientHost: "app.example",
+      redirectHost: "claude.example",
+    });
+    const conns = (await env.api.get("/api/me/connections", { cookie: user.cookie })).json();
+    expect(conns.connections).toEqual([]);
     await startAuthorize(env, user.cookie, URL_OK, pkce().challenge);
     expect(f.calls).toHaveLength(1);
     env.clock.t += 25 * 3_600_000;
@@ -698,12 +716,40 @@ describe("consent", () => {
     expect(mv.totpRequiredForAdminScopes).toBe(false);
 
     const root = await admin(env);
-    env.mcp.admin = false;
+    env.mcp.admin = "off";
     const rootReq = await startAuthorize(env, root.cookie, client, pkce().challenge, asked);
     const rv = (
       await env.api.get(`/api/oauth/requests/${rootReq}`, { cookie: root.cookie })
     ).json();
     expect(rv.scopes).toEqual(["library:read", "library:write"]);
+  });
+
+  it("offers admin:read but not admin:write when SB_MCP_ADMIN is read, and grants only what was ticked", async () => {
+    const env = setup();
+    const root = await admin(env);
+    const client = await register(env);
+    env.mcp.admin = "read";
+    const asked = { scope: "library:write admin:read admin:write" };
+    const req = await startAuthorize(env, root.cookie, client, pkce().challenge, asked);
+    const v = (await env.api.get(`/api/oauth/requests/${req}`, { cookie: root.cookie })).json();
+    expect(v.scopes).toEqual(["library:read", "library:write", "admin:read"]);
+    expect(v.clientKind).toBe("dynamic");
+    expect(v.clientHost).toBeNull();
+  });
+
+  it("strips bidi and control characters from client names and normalises them", async () => {
+    const env = setup();
+    const res = await env.api.post("/oauth/register", {
+      client_name: "Cl\u202Eaude\u0007 \uFF21pp\u200F",
+      redirect_uris: [REDIRECT],
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().client_name).toBe("Cl aude App");
+    const only = await env.api.post("/oauth/register", {
+      client_name: "\u202E\u2066",
+      redirect_uris: [REDIRECT],
+    });
+    expect(only.statusCode).toBe(400);
   });
 
   it("re-consenting updates the one connection", async () => {
@@ -1173,9 +1219,9 @@ describe("live checks", () => {
         env.svc.oauth,
       )?.scopes;
     expect(scopes()).toContain("admin:read");
-    env.mcp.admin = false;
+    env.mcp.admin = "off";
     expect(scopes()).toEqual(["library:read", "library:write"]);
-    env.mcp.admin = true;
+    env.mcp.admin = "on";
     expect(scopes()).toContain("admin:read");
     env.opened.sqlite.prepare("UPDATE users SET is_admin = 0 WHERE id = ?").run(root.id);
     expect(scopes()).toEqual(["library:read", "library:write"]);
@@ -1242,6 +1288,8 @@ describe("connection management", () => {
     const mine = (await env.api.get("/api/me/connections", { cookie: alice.cookie })).json();
     expect(mine.connections).toHaveLength(1);
     expect(mine.connections[0]).toMatchObject({
+      clientKind: "dynamic",
+      clientHost: null,
       clientName: "Claude",
       scopes: ["library:read", "library:write"],
     });
@@ -1329,14 +1377,15 @@ describe("config", () => {
   };
 
   it("defaults to off, with admin scopes allowed", () => {
-    expect(loadConfig(base).mcp).toEqual({ enabled: false, admin: true });
+    expect(loadConfig(base).mcp).toEqual({ enabled: false, admin: "on" });
   });
 
   it("parses SB_MCP and SB_MCP_ADMIN", () => {
     expect(loadConfig({ ...base, SB_MCP: "on", SB_MCP_ADMIN: "off" }).mcp).toEqual({
       enabled: true,
-      admin: false,
+      admin: "off",
     });
+    expect(loadConfig({ ...base, SB_MCP: "on", SB_MCP_ADMIN: "read" }).mcp.admin).toBe("read");
     expect(loadConfig({ ...base, SB_MCP: "OFF" }).mcp.enabled).toBe(false);
     expect(() => loadConfig({ ...base, SB_MCP: "maybe" })).toThrow(ConfigError);
     expect(() => loadConfig({ ...base, SB_MCP_ADMIN: "2" })).toThrow(ConfigError);
