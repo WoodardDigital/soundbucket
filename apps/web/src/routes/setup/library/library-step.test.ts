@@ -28,6 +28,9 @@ describe("/setup/library", () => {
     render(Page);
 
     expect(await screen.findByRole("heading", { name: "Create your first library" })).toBeVisible();
+    // The folder must be the real one in the bucket: it starts empty and Create waits for it.
+    expect(screen.getByLabelText("Bucket prefix")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Create library" })).toBeDisabled();
     await fireEvent.input(screen.getByLabelText("Bucket prefix"), {
       target: { value: "Audiobooks/" },
     });
@@ -64,6 +67,32 @@ describe("/setup/library", () => {
     expect(toast.items[0]?.text).toBe("Library created.");
   });
 
+  it("offers Sermons with its own default name and warns the type can't change", async () => {
+    session.me = { id: "u1", isAdmin: true, libraries: [] } as never;
+    const lib = vi.spyOn(api, "createLibrary").mockResolvedValue({
+      library: { id: "l4" },
+      warnings: [],
+    });
+    vi.spyOn(session, "refresh").mockResolvedValue("signed-in");
+    render(Page);
+
+    expect(await screen.findByText("Type (can't be changed later)")).toBeInTheDocument();
+    const sermons = await screen.findByRole("radio", { name: /Sermons/ });
+    expect(sermons).toBeEnabled();
+    await fireEvent.click(sermons);
+    expect(sermons).toBeChecked();
+    expect(screen.getByLabelText("Library name")).toHaveValue("Sermons");
+    expect(screen.getByLabelText("Bucket prefix")).toHaveValue("");
+    await fireEvent.input(screen.getByLabelText("Bucket prefix"), {
+      target: { value: "sermons/" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Create library" }));
+    await waitFor(() =>
+      expect(lib).toHaveBeenCalledWith({ name: "Sermons", kind: "sermon", prefix: "sermons/" }),
+    );
+    expect(toast.items[0]?.text).toMatch(/first scan has started/);
+  });
+
   it("creates a music library when the Music type is picked", async () => {
     session.me = { id: "u1", isAdmin: true, libraries: [] } as never;
     const lib = vi.spyOn(api, "createLibrary").mockResolvedValue({
@@ -78,6 +107,7 @@ describe("/setup/library", () => {
     await fireEvent.click(music);
     expect(music).toBeChecked();
     expect(screen.getByLabelText("Library name")).toHaveValue("Music");
+    expect(screen.getByLabelText("Bucket prefix")).toHaveValue("");
     await fireEvent.input(screen.getByLabelText("Bucket prefix"), { target: { value: "music/" } });
     await fireEvent.click(screen.getByRole("button", { name: "Create library" }));
     await waitFor(() =>

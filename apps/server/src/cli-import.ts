@@ -9,6 +9,7 @@ import {
   AbsImportError,
   formatPodcastReport,
   formatReport,
+  requireImportLibrary,
   runAbsImport,
   runAbsPodcastImport,
 } from "./import/abs.js";
@@ -79,6 +80,11 @@ export function registerImportCommand(program: Command, io: UserCliIo): void {
         }
         const opened = openDatabase(config.dbPath);
         try {
+          // Wrong library types are refused before anything is read or written.
+          if (opts.library) requireImportLibrary(opened.db, opts.library, "book", "--library");
+          if (opts.podcastLibrary) {
+            requireImportLibrary(opened.db, opts.podcastLibrary, "podcast", "--podcast-library");
+          }
           const svc = createAuthServices({ db: opened.db, config });
           const audit = (userId: string, counts: Record<string, number>) =>
             svc.audit.append({

@@ -726,7 +726,7 @@ runs, `full` and `force` as books. A normal scan only re-reads files whose size 
 `preachedOn` for sermons scanned before dates existed.
 
 - Access: library admin or server admin (`404` when the caller has no access, `403` for a listener).
-- Body: `{ "full"?: boolean, "force"?: boolean }`. `full` re-probes every file. `force` bypasses the mass-missing guard.
+- Body: `{ "full"?: boolean, "force"?: boolean }`. `full` re-probes every file (the admin screens' **Full rescan** sends it). `force` bypasses the mass-missing guard.
 - Response: `202 { "run": ScanRun, "alreadyRunning": boolean }`. A scan already running for the library is returned, not a new one.
 - Audit: `library.scan` with `libraryId`, `runId`, `full`, `force`.
 - Errors: `400 unsupported_library_kind`, `404 library_not_found`, `403 forbidden`.

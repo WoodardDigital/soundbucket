@@ -81,7 +81,7 @@ scanner for sermons only. Precedence: a full date in the file name (`1985-03-10`
 
 A date is read when a file is scanned. A normal scan skips files whose size and ETag did not change, so existing sermons
 (scanned before migration 0031) get `preached_on` only after a *full* scan
-(`POST /api/libraries/:id/scan` with `{"full": true}`). Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default). A full scan keeps ids, progress and downloads.
+(the **Full rescan** button next to Rescan in Admin → Libraries, which asks for a confirm, or `POST /api/libraries/:id/scan` with `{"full": true}`). Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default). A full scan keeps ids, progress and downloads.
 
 **Title.** A leading date in the file name that `preached_on` was read from is dropped from the title
 (`1985-03-10 Faith.mp3` is "Faith"); a `title` tag, when present, is used as is.

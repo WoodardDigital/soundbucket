@@ -757,7 +757,7 @@ schedule, guards, re-probe rules and cover cache as a book library. The grouping
   title. Audnexus lookups are skipped.
 - **Dates need a full scan to appear on existing sermons.** A normal scan only re-reads files whose size or ETag
   changed, so sermons scanned before migration 0031 keep an empty date until a full scan:
-  `POST /api/libraries/:id/scan` with `{"full": true}`. Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default). A full scan keeps ids, progress and
+  **Full rescan** on the library in Admin → Libraries (web and Android; it asks for a confirm) or `POST /api/libraries/:id/scan` with `{"full": true}`. Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default). A full scan keeps ids, progress and
   downloads.
 - **Not counted as music or books.** Listening stats, Wrapped-style summaries and radio read music plays only. See
   [SERMONS.md](SERMONS.md#stats-wrapped-and-recommendations).

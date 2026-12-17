@@ -162,6 +162,7 @@ describe("LibrariesAdmin", () => {
     render(LibrariesAdmin);
     const podcastRow = (await screen.findByText("Shows")).closest("li") as HTMLElement;
     expect(within(podcastRow).queryByRole("button", { name: /Rescan/ })).toBeNull();
+    expect(within(podcastRow).queryByRole("button", { name: /Full rescan/ })).toBeNull();
     expect(within(podcastRow).getByText("Feeds are checked every hour")).toBeInTheDocument();
     expect(within(podcastRow).queryByText(/Last scan|Not scanned yet/)).toBeNull();
     const bookRow = screen.getByText("Classics").closest("li") as HTMLElement;
@@ -195,6 +196,29 @@ describe("LibrariesAdmin", () => {
     expect(
       await screen.findByText("Storage is read-only: uploads and user libraries are off"),
     ).toBeInTheDocument();
+  });
+
+  it("full rescan needs a confirm, then sends full=true", async () => {
+    a.scanLibrary.mockResolvedValue({ run: { id: "r" }, alreadyRunning: false });
+    render(LibrariesAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Full rescan Classics" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/re-reads every file/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/ids, listening progress and downloads are kept/i),
+    ).toBeInTheDocument();
+    expect(a.scanLibrary).not.toHaveBeenCalled();
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Start full rescan" }));
+    await waitFor(() => expect(a.scanLibrary).toHaveBeenCalledWith("l1", true));
+    expect(await screen.findByText("Full rescan started")).toBeInTheDocument();
+  });
+
+  it("cancelling the full rescan confirm sends nothing", async () => {
+    render(LibrariesAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Full rescan Classics" }));
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(a.scanLibrary).not.toHaveBeenCalled();
   });
 
   it("lists uploads in progress and aborts one after a confirm", async () => {

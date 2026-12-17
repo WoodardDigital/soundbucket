@@ -190,6 +190,55 @@ describe("import-abs --podcast-library", () => {
     expect(checksum(path)).toBe(sum); // the ABS database is opened read-only
   });
 
+  it("refuses --library that is not an audiobook library and --podcast-library that is not a podcast library, naming both, before touching anything", async () => {
+    const o = seedDb(dir);
+    for (const [id, name, kind] of [
+      ["S1", "Sermons", "sermon"],
+      ["M1", "Tunes", "music"],
+    ] as const) {
+      o.sqlite
+        .prepare(
+          "INSERT INTO libraries (id, name, kind, prefix, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+        )
+        .run(id, name, kind, `${name.toLowerCase()}/`);
+    }
+    o.close();
+    const path = join(dir, "abs.sqlite");
+    createAbsDb(path, { bookmarks: "json" }, []).close();
+    const um = ["--user-map", "alice=alice_sb"];
+    const cases: [string, string, string][] = [
+      ["--library", "Sermons", "library Sermons is a sermons library, not an audiobook library"],
+      ["--library", "Tunes", "library Tunes is a music library, not an audiobook library"],
+      ["--library", "Shows", "library Shows is a podcast library, not an audiobook library"],
+      [
+        "--podcast-library",
+        "Books",
+        "library Books is an audiobook library, not a podcast library",
+      ],
+    ];
+    for (const [flag, lib, text] of cases) {
+      const r = await cli(dir, ["import-abs", "--db", path, flag, lib, ...um, "--apply"]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(text);
+      expect(r.out).toBe("");
+    }
+    // a wrong podcast library stops a combined run before the (valid) book import applies anything
+    const both = await cli(dir, [
+      "import-abs",
+      "--db",
+      path,
+      "--library",
+      "Books",
+      "--podcast-library",
+      "Sermons",
+      ...um,
+      "--apply",
+    ]);
+    expect(both.code).toBe(1);
+    expect(both.out).toBe("");
+    expect(both.err).toContain("library Sermons is a sermons library, not a podcast library");
+  });
+
   it("books and podcasts import together; a book library is refused as a podcast library; one of the two flags is required", async () => {
     seedDb(dir).close();
     const path = join(dir, "abs.sqlite");

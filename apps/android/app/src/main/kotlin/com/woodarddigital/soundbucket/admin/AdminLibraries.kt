@@ -2,6 +2,8 @@ package com.woodarddigital.soundbucket.admin
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import com.woodarddigital.soundbucket.core.designsystem.formatBytes
 import com.woodarddigital.soundbucket.core.designsystem.timeAgo
 import com.woodarddigital.soundbucket.core.model.AdminLibrary
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
     val c = SbTheme.colors
@@ -46,6 +49,7 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
     var renaming by remember { mutableStateOf<AdminLibrary?>(null) }
     var access by remember { mutableStateOf<AdminLibrary?>(null) }
     var abort by remember { mutableStateOf<String?>(null) }
+    var fullRescan by remember { mutableStateOf<AdminLibrary?>(null) }
     var creating by remember { mutableStateOf(false) }
     val adminCount = overview.users.count { it.isAdmin }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -76,10 +80,12 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
                     )
                 }
                 Text("Type: ${libraryTypeLabel(lib.kind, lib.bookLayout)} (set when the library was created)", color = c.muted, fontSize = 12.sp, modifier = Modifier.testTag("${AdminTags.LibraryType}_${lib.id}"))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Wraps on narrow phones: five actions do not fit one row at 360dp.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     KitTextAction("Rename", { renaming = lib })
                     KitTextAction("Access", { access = lib })
                     if (lib.kind != "podcast") KitTextAction("Rescan", { vm.rescan(lib.id) })
+                    if (lib.kind != "podcast") KitTextAction("Full rescan", { fullRescan = lib }, Modifier.testTag("${AdminTags.FullRescan}_${lib.id}"))
                     KitTextAction("Delete", { vm.openRemoval(lib.id, lib.name) }, Modifier.testTag("${AdminTags.DeleteLibrary}_${lib.id}"), danger = true)
                 }
             }
@@ -102,6 +108,13 @@ internal fun LibrariesTab(state: AdminUiState, vm: AdminCommands) {
     renaming?.let { lib -> RenameDialog(lib, state, vm) { renaming = null } }
     access?.let { lib -> AccessDialog(lib, state, vm) { access = null } }
     if (creating) NewLibraryDialog(state, vm) { creating = false }
+    fullRescan?.let { lib ->
+        KitConfirmDialog(
+            "Rescan every file?",
+            "A full rescan re-reads every file in ${lib.name}, not just the ones that changed. It can take a while on a big library. Item ids, listening progress and downloads are kept.",
+            "Start full rescan", { vm.rescan(lib.id, true); fullRescan = null }, { fullRescan = null },
+        )
+    }
     abort?.let { id ->
         AdminConfirm("Abort this upload?", "It stops and its unfinished files are discarded. Files already added stay.", "Abort", { vm.abortUpload(id) }, { abort = null })
     }

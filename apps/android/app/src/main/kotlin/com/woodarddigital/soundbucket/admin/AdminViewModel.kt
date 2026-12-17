@@ -226,9 +226,24 @@ class AdminViewModel @Inject constructor(
         refreshOverviewQuietly()
     }
 
-    override fun rescan(id: String) = act(onOk = {}) {
-        val started = admin.scan(id)
-        local.update { it.copy(message = if (started) "Scan started." else "A scan is already running.") }
+    // Not through act(): a failed scan has no dialog to show its error in, so it goes to the screen message.
+    override fun rescan(id: String, full: Boolean) {
+        viewModelScope.launch {
+            val text = try {
+                val started = admin.scan(id, full)
+                when {
+                    !started && full -> "A scan is already running. Start the full rescan again once it finishes."
+                    !started -> "A scan is already running."
+                    full -> "Full rescan started."
+                    else -> "Scan started."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.managementMessage()
+            }
+            local.update { it.copy(message = text) }
+        }
     }
 
     override fun abortUpload(id: String) = act(onOk = { local.update { s -> s.copy(message = "Upload aborted.") } }) {

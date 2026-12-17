@@ -321,7 +321,7 @@ off. Sermons are not counted in listening stats or recommendations. Scan rules a
 "Audiobooks with the sermons layout" into Sermons libraries in place. Links, progress, downloads and pins keep
 working, and old `/books/<id>` links for a sermon redirect to `/sermons/<id>`. Dates preached are read when a
 file is scanned. Files that did not change keep an empty date until a **full** scan of the library
-(`POST /api/libraries/:id/scan` with `{"full": true}`; the Rescan button does a normal scan). Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default).
+(**Libraries → Full rescan** in the admin screens, on the web and in the Android app, which asks you to confirm; or `POST /api/libraries/:id/scan` with `{"full": true}`. The Rescan button next to it does a normal scan). Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default).
 Rolling back past 0032 needs the pre-upgrade database snapshot
 ([Upgrades](OPERATIONS.md#upgrades)).
 
@@ -430,6 +430,12 @@ one folder you choose, and each can become its own library. SoundBucket fills in
 (for example "Sermons", "Podcasts", "Audiobooks", "Music"). Check every type before you create: it cannot be changed later.
 A name it does not know is left unchecked and set to Audiobooks. The wizard for a single folder asks the same question
 ("What is in it?"), and offers **Sermons** beside Audiobooks, Music and Podcasts.
+
+The first-run "Create your first library" step on the web offers the same four types (Audiobooks, Sermons, Music, Podcasts)
+and says the type can't be changed later. Type the bucket folder that holds the media (case matters); Create waits for
+it, and if the folder holds no files the library is still made but a warning says so. Podcasts start with `podcasts/`.
+The Android app has no first-run library step: the first library is made on
+the web, or under Admin → Libraries.
 
 #### Make a podcast library in your Drive
 

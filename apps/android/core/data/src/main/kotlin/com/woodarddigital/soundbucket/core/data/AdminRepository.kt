@@ -16,6 +16,7 @@ import com.woodarddigital.soundbucket.core.model.LibraryListItem
 import com.woodarddigital.soundbucket.core.model.LibraryRemoval
 import com.woodarddigital.soundbucket.core.model.PurgeProgress
 import com.woodarddigital.soundbucket.core.model.RenameLibraryBody
+import com.woodarddigital.soundbucket.core.model.ScanBody
 import com.woodarddigital.soundbucket.core.network.AdminApi
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.ClientSettings
@@ -100,8 +101,9 @@ class AdminRepository @Inject constructor(
 
     suspend fun purgeJob(jobId: String): PurgeProgress = api.purgeJob(jobId).purge
 
-    /** Returns true when a scan was started, false when one was already running. */
-    suspend fun scan(id: String): Boolean = !api.scan(id).alreadyRunning
+    /** Returns true when a scan was started, false when one was already running. `full` re-reads every file. */
+    suspend fun scan(id: String, full: Boolean = false): Boolean =
+        !api.scan(id, ScanBody(if (full) true else null)).alreadyRunning
 
     suspend fun setGrant(libraryId: String, userId: String, role: String, canDownload: Boolean, canUpload: Boolean): AdminGrant =
         api.setGrant(libraryId, userId, GrantBody(role, canDownload, canUpload)).grant

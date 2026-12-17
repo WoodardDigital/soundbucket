@@ -186,6 +186,13 @@ describe("auth end to end (full app against MinIO)", () => {
     });
     expect(lib.status).toBe(201);
     expect(lib.json.warnings[0]).toContain("no objects found"); // empty bucket: warned, allowed
+    // first-run setup creates libraries through this same route, Sermons included
+    const sermons = await http(app, "POST", "/api/admin/libraries", {
+      cookie: adminCookie,
+      body: { name: "Sermons", kind: "sermon", prefix: "sermons/" },
+    });
+    expect(sermons.status).toBe(201);
+    expect(sermons.json.library).toMatchObject({ name: "Sermons", kind: "sermon" });
     const invite = await http(app, "POST", "/api/admin/invites", {
       cookie: adminCookie,
       body: { grants: [{ libraryId: lib.json.library.id, role: "listener" }] },

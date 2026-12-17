@@ -614,10 +614,11 @@ export const api = {
     request<{ ok: true }>(`/api/admin/libraries/${enc(libraryId)}/grants/${enc(userId)}`, {
       method: "DELETE",
     }),
-  scanLibrary: (id: string) =>
+  /** Incremental by default; `full` re-reads every file. */
+  scanLibrary: (id: string, full = false) =>
     request<{ run: { id: string; status: string }; alreadyRunning: boolean }>(
       `/api/libraries/${enc(id)}/scan`,
-      { method: "POST", body: {} },
+      { method: "POST", body: full ? { full: true } : {} },
     ),
   adminUploads: () =>
     request<AdminUploadsResponse>("/api/admin/uploads", { schema: AdminUploadsResponseSchema }),

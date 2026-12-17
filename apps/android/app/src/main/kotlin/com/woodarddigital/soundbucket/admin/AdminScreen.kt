@@ -51,7 +51,7 @@ interface AdminCommands {
     fun revokeInvite(id: String) {}
     fun createLibrary(name: String, kind: String, prefix: String, onDone: () -> Unit = {}) {}
     fun renameLibrary(id: String, name: String, onDone: () -> Unit = {}) {}
-    fun rescan(id: String) {}
+    fun rescan(id: String, full: Boolean = false) {}
     fun abortUpload(id: String) {}
     fun openRemoval(libraryId: String, name: String) {}
     fun closeRemoval() {}
@@ -66,6 +66,7 @@ object NoAdminCommands : AdminCommands
 
 object AdminTags {
     const val Forbidden = "admin_forbidden"
+    const val FullRescan = "admin_full_rescan"
     fun tab(tab: AdminTab) = "admin_tab_${tab.name}"
     fun user(id: String) = "admin_user_$id"
     const val ResetPassword = "admin_reset_password"

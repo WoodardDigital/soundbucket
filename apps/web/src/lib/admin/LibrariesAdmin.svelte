@@ -50,6 +50,7 @@ let libError = $state<string | null>(null);
 let editId = $state<string | null>(null);
 let editName = $state("");
 let scanNote = $state<Record<string, string>>({});
+let fullTarget = $state<AdminLibrary | null>(null);
 
 function msg(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -150,15 +151,27 @@ async function saveName(l: AdminLibrary): Promise<void> {
   }
 }
 
-async function rescan(l: AdminLibrary): Promise<void> {
+async function rescan(l: AdminLibrary, full = false): Promise<void> {
   libError = null;
   try {
-    const r = await api.scanLibrary(l.id);
-    scanNote[l.id] = r.alreadyRunning ? "A scan is already running" : "Scan started";
+    const r = await api.scanLibrary(l.id, full);
+    scanNote[l.id] = r.alreadyRunning
+      ? full
+        ? "A scan is already running. Start the full rescan again once it finishes"
+        : "A scan is already running"
+      : full
+        ? "Full rescan started"
+        : "Scan started";
     await loadStats();
   } catch (err) {
     libError = msg(err, "Couldn't start the scan.");
   }
+}
+
+async function confirmFullRescan(): Promise<void> {
+  const l = fullTarget;
+  fullTarget = null;
+  if (l) await rescan(l, true);
 }
 
 function scanText(id: string): string {
@@ -233,6 +246,7 @@ function memberCount(id: string): number {
           {/if}
           {#if l.kind !== "podcast"}
             <button class="rev plain" aria-label={`Rescan ${l.name}`} onclick={() => rescan(l)}>Rescan</button>
+            <button class="rev plain" aria-label={`Full rescan ${l.name}`} onclick={() => (fullTarget = l)}>Full rescan</button>
           {/if}
           <button class="rev" aria-label={`Delete ${l.name}`} onclick={() => openDelete(l)}>Delete</button>
         </span>
@@ -294,6 +308,18 @@ function memberCount(id: string): number {
     <div class="sheetbtns">
       <button class="pill" onclick={() => (abortTarget = null)}>Cancel</button>
       <button class="pill danger" onclick={abortUpload}>Abort upload</button>
+    </div>
+  {/if}
+</Sheet>
+
+<Sheet open={fullTarget !== null} title="Rescan every file?" onclose={() => (fullTarget = null)}>
+  {#if fullTarget}
+    <p class="note0 sheetp">
+      A full rescan re-reads every file in {fullTarget.name}, not just the ones that changed. It can take a while on a big library. Item ids, listening progress and downloads are kept.
+    </p>
+    <div class="sheetbtns">
+      <button class="pill" onclick={() => (fullTarget = null)}>Cancel</button>
+      <button class="pill" onclick={confirmFullRescan}>Start full rescan</button>
     </div>
   {/if}
 </Sheet>

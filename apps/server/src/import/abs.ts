@@ -376,14 +376,42 @@ function readAbs(abs: Database.Database, absLibrary: string | undefined) {
 
 // --- the import -------------------------------------------------------------------------------
 
-export function runAbsImport(opts: AbsImportOptions): AbsImportReport {
-  const now = opts.now ?? Date.now;
-  const lib = opts.db
+const KIND_TEXT: Record<string, string> = {
+  book: "an audiobook",
+  sermon: "a sermons",
+  music: "a music",
+  podcast: "a podcast",
+};
+
+/**
+ * Looks a library up by name or id and refuses one of the wrong type. `--library` takes audiobook
+ * libraries (ABS books are folders; sermons are one item per file, music and podcasts have no books)
+ * and `--podcast-library` takes podcast libraries. Runs before anything is read.
+ */
+export function requireImportLibrary(
+  db: AbsImportOptions["db"],
+  ref: string,
+  kind: "book" | "podcast",
+  flag: string,
+) {
+  const lib = db
     .select()
     .from(libraries)
     .all()
-    .find((l) => l.id === opts.library || l.name === opts.library);
-  if (!lib) throw new AbsImportError("precondition", `no such library: ${opts.library}`);
+    .find((l) => l.id === ref || l.name === ref);
+  if (!lib) throw new AbsImportError("precondition", `no such library: ${ref}`);
+  if (lib.kind !== kind) {
+    throw new AbsImportError(
+      "precondition",
+      `library ${lib.name} is ${KIND_TEXT[lib.kind] ?? `a ${lib.kind}`} library, not ${KIND_TEXT[kind]} library (${flag} needs ${KIND_TEXT[kind]} library)`,
+    );
+  }
+  return lib;
+}
+
+export function runAbsImport(opts: AbsImportOptions): AbsImportReport {
+  const now = opts.now ?? Date.now;
+  const lib = requireImportLibrary(opts.db, opts.library, "book", "--library");
 
   const sbUsers = new Map<string, { id: string; username: string }>();
   for (const [absName, sbName] of opts.userMap) {
@@ -702,15 +730,7 @@ export interface AbsPodcastReport {
  */
 export function runAbsPodcastImport(opts: AbsPodcastImportOptions): AbsPodcastReport {
   const now = opts.now ?? Date.now;
-  const lib = opts.db
-    .select()
-    .from(libraries)
-    .all()
-    .find((l) => l.id === opts.library || l.name === opts.library);
-  if (!lib) throw new AbsImportError("precondition", `no such library: ${opts.library}`);
-  if (lib.kind !== "podcast") {
-    throw new AbsImportError("precondition", `library ${lib.name} is not a podcast library`);
-  }
+  const lib = requireImportLibrary(opts.db, opts.library, "podcast", "--podcast-library");
   const users: { id: string }[] = [];
   for (const [absName, sbName] of opts.userMap) {
     const u = opts.findUser(sbName);

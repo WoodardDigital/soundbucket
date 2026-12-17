@@ -121,6 +121,45 @@ class AdminViewModelTest {
         assertTrue(body, body.contains(""""kind":"sermon""""))
     }
 
+    @Test fun aFullRescanSendsFullTrueAndANormalOneDoesNot() = runBlocking {
+        t = A5Rig(tmp.newFolder())
+        routes()
+        t.route("POST /api/libraries/l1/scan", 202, """{"run":{"id":"r1","status":"running"},"alreadyRunning":false}""")
+        val vm = AdminViewModel(t.admin, t.me)
+        vm.state.await { it.overview != null }
+        vm.rescan("l1")
+        vm.state.await { it.message == "Scan started." }
+        vm.rescan("l1", true)
+        vm.state.await { it.message == "Full rescan started." }
+        val bodies = t.requests("POST /api/libraries/l1/scan").map { it.body.readUtf8() }
+        assertEquals(2, bodies.size)
+        assertTrue(bodies[0], !bodies[0].contains("full"))
+        assertTrue(bodies[1], bodies[1].contains(""""full":true"""))
+    }
+
+    @Test fun aFailedRescanShowsOnTheScreenAndLeavesNoDialogError() = runBlocking {
+        t = A5Rig(tmp.newFolder())
+        routes()
+        t.route("POST /api/libraries/l1/scan", 429, """{"error":{"code":"rate_limited","message":"Too many scans"}}""")
+        val vm = AdminViewModel(t.admin, t.me)
+        vm.state.await { it.overview != null }
+        vm.rescan("l1", true)
+        val s = vm.state.await { it.message != null }
+        assertTrue(s.message!!, s.message!!.isNotBlank())
+        assertEquals(null, s.dialogError)
+    }
+
+    @Test fun aFullRescanWhileAScanRunsSaysToStartItAgain() = runBlocking {
+        t = A5Rig(tmp.newFolder())
+        routes()
+        t.route("POST /api/libraries/l1/scan", 202, """{"run":{"id":"r1","status":"running"},"alreadyRunning":true}""")
+        val vm = AdminViewModel(t.admin, t.me)
+        vm.state.await { it.overview != null }
+        vm.rescan("l1", true)
+        vm.state.await { it.message == "A scan is already running. Start the full rescan again once it finishes." }
+        Unit
+    }
+
     @Test fun kindImmutableReadsAsASentence() {
         t = A5Rig(tmp.newFolder())
         val msg = com.woodarddigital.soundbucket.core.network.ApiException(400, "kind_immutable", "x").managementMessage()
