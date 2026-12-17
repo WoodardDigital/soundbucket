@@ -1098,7 +1098,10 @@ describe("OAuth for the native app (client: app)", () => {
     expect(cb.statusCode).toBe(302);
     expect(confirm).toBeTruthy();
     // The attacker's guesses (or codes from their own other flows) do not work.
-    for (const guess of ["x", "a".repeat(43), `${String(confirm).slice(0, 42)}A`]) {
+    // The near-miss swaps the last character for a different one (a fixed "A" equals the real code 1 in 64).
+    const code = String(confirm);
+    const nearMiss = `${code.slice(0, 42)}${code.endsWith("A") ? "B" : "A"}`;
+    for (const guess of ["x", "a".repeat(43), nearMiss]) {
       const r = await confirmAs(id, guess, e.as(attacker));
       expect(r.statusCode, guess).toBe(400);
       expect(r.json().error.code).toBe("oauth_confirm_invalid");
