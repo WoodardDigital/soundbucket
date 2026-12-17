@@ -172,6 +172,7 @@ Codes from the auth service. The status comes from `AUTH_STATUS` in `errors.ts`.
 | 409 | `name_taken` | A library with this name exists. |
 | 409 | `prefix_overlap` | Library prefix overlaps another library's prefix. |
 | 409 | `library_in_use` | A podcast library with shows or preserved episodes cannot change its prefix. |
+| 400 | `invalid_book_layout` | A legacy `bookLayout` other than `folders` or `sermons`, or `sermons` on a music or podcast library. |
 | 400 | `kind_immutable` | A library PATCH (admin or owner, `kind` or the legacy `bookLayout`) would change the library's type. Message: "a library's type is set when it is created; to change it, create a new library of the other type". |
 | 409 | `last_admin` | The change would leave no active admin. |
 | 409 | `setup_complete` | Setup has already been done. |
@@ -719,9 +720,10 @@ never from a bucket listing: one `GROUP BY library_id`.
 
 ### POST /api/libraries/:id/scan
 
-Starts a background scan of a book or music library and returns at once. A podcast library is never scanned
-(`400 unsupported_library_kind`): feeds are polled instead. Music libraries use the same schedule,
-runs, `full` and `force` as books.
+Starts a background scan of a book, sermon or music library and returns at once. A podcast library is never scanned
+(`400 unsupported_library_kind`): feeds are polled instead. Music and sermons libraries use the same schedule,
+runs, `full` and `force` as books. A normal scan only re-reads files whose size or ETag changed; `full` is how a sermons library gets
+`preachedOn` for sermons scanned before dates existed.
 
 - Access: library admin or server admin (`404` when the caller has no access, `403` for a listener).
 - Body: `{ "full"?: boolean, "force"?: boolean }`. `full` re-probes every file. `force` bypasses the mass-missing guard.
@@ -2237,7 +2239,7 @@ only exception stays the library `prefix` on the admin library routes.
 
 Body `{libraryId, files: [{name, size}], hints?}`; hints are `{author?, title?, series?, sequence?, narrator?,
 year?, artist?, album?}` (trimmed strings up to 200 characters; unknown keys are `400`). A session is one batch
-for one library: for a book library the whole session is one book, for a music library files are filed by their
+for one library: for a book library the whole session is one book, for a sermons library every audio file is its own sermon (placed as `Preacher/[Series/]file`, preacher from the `author` hint, series from the `series` hint), for a music library files are filed by their
 tags. Checks, in order: read-only and kill switch, rate limit, library and permission, open-session cap,
 per-file validation, quota (`used + reserved + declared <= max`, admins skip it), then the rows are created.
 Nothing is written to the bucket yet. `201 {upload: UploadSession}`.
@@ -2507,7 +2509,7 @@ only found, otherwise `409 server_read_only`.
 
 ## POST /api/libraries with `source` (a library on Drive)
 
-Body `{name, kind: "book"|"music", source: {type: "gdrive", connectionId, folder?}}`. `folder` is a Drive folder
+Body `{name, kind: "book"|"sermon"|"music", source: {type: "gdrive", connectionId, folder?}}`. `folder` is a Drive folder
 URL or id; it is required except for a mode C connection with the `drive.file` scope, where SoundBucket uses (or
 creates, once) its own `SoundBucket` folder. For any other connection, including a `server` connection with a broad
 scope (`readonly` or `full`), an empty or missing `folder` is `400 drive_folder_invalid` ("Choose a folder."). Any user with *can connect Google Drive* may call it; no S3 gate,
@@ -3000,7 +3002,7 @@ the account has no usable password and the answer carries a single-use set-passw
 `admin_create_invite` (invite link), `admin_revoke_invite`, `admin_set_user_disabled` (refuses admins and
 yourself; ends sessions and connections), `admin_set_quota`, `admin_end_sessions` (refuses yourself),
 `admin_set_grant` (listener grants only), `admin_revoke_grant` (library-admin grants stay in the app),
-`admin_scan_library` (music and book libraries, not Drive), `admin_approve_request`, `admin_reject_request`,
+`admin_scan_library` (music, book and sermons libraries, not Drive), `admin_approve_request`, `admin_reject_request`,
 `admin_retry_request`.
 
 ### Audit and metrics

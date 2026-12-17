@@ -438,7 +438,7 @@ export class LibraryScanner {
             .join("\n"),
         );
         // A book with a missing file stays as it is (hidden) until the file returns or is purged.
-        // Its kind still follows the library, so a book/sermon flip cannot strand it as the old kind.
+        // Its kind still follows the library, so an item converted by migration 0032 cannot keep the old kind.
         if (item && (state.filesByItem.get(item.id) ?? []).some((r) => !audio.has(r.key))) {
           const kind = lib.kind === "sermon" ? "sermon" : "book";
           if (item.kind !== kind) {

@@ -1,6 +1,6 @@
 # SoundBucket operations guide
 
-Running SoundBucket on one Docker host with Docker Compose: server, S3 storage, SQLite database, backups, health checks, metrics, accounts with sessions and 2FA, and library scanning for audiobooks (phase 2) and music (phase 3). Music tag handling, the optional MusicBrainz enrichment and its privacy note are in [Music libraries](#music-libraries). Podcasts (phase 4a: feeds, outbound address policy, preserving episodes, retention, video episodes, privacy note) are in [Podcast libraries](#podcast-libraries).
+Running SoundBucket on one Docker host with Docker Compose: server, S3 storage, SQLite database, backups, health checks, metrics, accounts with sessions and 2FA, and library scanning for audiobooks (phase 2), sermons ([Sermons libraries](#sermons-libraries)) and music (phase 3). Music tag handling, the optional MusicBrainz enrichment and its privacy note are in [Music libraries](#music-libraries). Podcasts (phase 4a: feeds, outbound address policy, preserving episodes, retention, video episodes, privacy note) are in [Podcast libraries](#podcast-libraries).
 
 - For Kubernetes, see [KUBERNETES.md](KUBERNETES.md).
 - For the HTTP API, see [API.md](API.md).
@@ -692,6 +692,12 @@ The server does not roll back for you. Use this only when the new version fails 
    docker compose up -d
    ```
 
+**Rolling back past migration 0032.** Migration 0031 adds the `books.preached_on` column (sermon dates). Migration 0032
+converts "Audiobooks with the sermons layout" libraries and their items to the `sermon` kind, in place. Older
+code does not know the `sermon` kind: it would not list those libraries or their items correctly. If you must go back to a
+version from before 0032, restore the pre-migration snapshot (`pre-migrate-<timestamp>.sqlite`, steps above) or a backup
+made before the upgrade. Do not run old code on the upgraded database. Anything written after the upgrade is lost.
+A library's type can never be changed after creation, so there is no setting that undoes the conversion.
 ## Scanning and covers
 
 A scan reads the bucket listing of one library, groups the audio files into books, probes new or changed
@@ -700,7 +706,7 @@ chapters, people, series and the search index. It only ever reads from the media
 and `GetObject`), so it works with `SB_S3_READ_ONLY=true`.
 
 - **When.** Every `SB_SCAN_CRON`, once at start (`SB_SCAN_ON_START`), and once when an admin creates a book
-  library. An admin can also scan on demand: `POST /api/libraries/:id/scan` (see `docs/API.md`). Scans are
+  or sermons library. An admin can also scan on demand: `POST /api/libraries/:id/scan` (see `docs/API.md`). Scans are
   background jobs with a run history in `scan_runs`. One scan runs per library, and libraries are scanned one
   after another. A run still `running` after a restart is marked `interrupted`.
 - **What a book is.** One folder holding audio files is one book. Folders are read as `Author/Book` or
@@ -734,6 +740,31 @@ and `GetObject`), so it works with `SB_S3_READ_ONLY=true`.
 - **Downloads.** `GET /api/items/:id/files/:fileId/download` streams a file through the server (ranges, `ETag`,
   `If-Range`). It does not buffer. Behind Cloudflare, bytes start at once, so the 100 second origin limit is not
   hit. Requests with `?bg=1` come from the web app's Background Fetch and have their own per-user cap.
+
+## Sermons libraries
+
+A sermons library (`kind: sermon`, chosen when the library is created and never changed) is scanned with the same
+schedule, guards, re-probe rules and cover cache as a book library. The grouping differs:
+
+- **One file is one sermon.** There is no merging of folders or discs.
+- **Folders are `Preacher/[Series/]file`.** The first folder is the preacher (stored as the author) and a second
+  one is the series. A leading number in the file name is the position in the series. Deeper folders are ignored
+  with a warning in the scan run. Files at the library root have no preacher. The cover is the best image in the
+  file's own folder, else the embedded picture.
+- **Date preached** (`books.preached_on`, `YYYY`, `YYYY-MM` or `YYYY-MM-DD`). A full date in the file name wins
+  (`1985-03-10`, `1985.03.10`, `03-10-1985`), then a `date`, `recording_date` or `TDRC` tag, then a bare year (file
+  name, then the `year` tag). A date that led the file name is dropped from the title. The album tag is not used as the
+  title. Audnexus lookups are skipped.
+- **Dates need a full scan to appear on existing sermons.** A normal scan only re-reads files whose size or ETag
+  changed, so sermons scanned before migration 0031 keep an empty date until a full scan:
+  `POST /api/libraries/:id/scan` with `{"full": true}`. Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default). A full scan keeps ids, progress and
+  downloads.
+- **Not counted as music or books.** Listening stats, Wrapped-style summaries and radio read music plays only. See
+  [SERMONS.md](SERMONS.md#stats-wrapped-and-recommendations).
+- **Uploads** into a sermons library are placed as `Preacher/[Series/]<file name>`: the preacher is the author hint (else the file's artist tags), the series comes from the series hint only, and every audio file is its own sermon (not one book per session).
+- The metric `sb_items{kind="sermon"}` counts them.
+
+Endpoints: [API.md](API.md#sermons-routessermonsts). The contract and product decisions: [SERMONS.md](SERMONS.md).
 
 ## Known limits (phase 2)
 
@@ -1248,7 +1279,7 @@ only read the bucket.
    folder from the typed hints and the tags, refuses to overwrite, checks the quota with the real size,
    `CopyObject`s into the library, records the object in the upload ledger, deletes the staged object and starts
    a targeted scan of the new folders. A half-uploaded file is never visible to a scan.
-4. Placement: books `[Author/][Series/]<seq - >Title( (year))( {narrator})/file`, one book per session, typed
+4. Placement: sermons `[Preacher/][Series/]<file name>` (preacher from the author hint, else the artist tags; series from the hint only; one sermon per file); books `[Author/][Series/]<seq - >Title( (year))( {narrator})/file`, one book per session, typed
    hints win over tags; music `<Album Artist>/<Album>/file`, tags win and hints fill gaps. An existing folder
    with the same name (case and accents ignored) is reused. A destination that exists is a per-file
    `destination_exists`, never a replacement.
@@ -1537,7 +1568,7 @@ The compose file runs a health check against `/readyz`. Docker marks the contain
 | `sb_scan_files_total{outcome}` | counter | Files seen: `new`, `changed`, `unchanged`, `missing`, `probe_failed`, `purged`, and for music `relinked_file`. |
 | `sb_scan_relinked_total` | counter | Books (and music albums) re-linked after a rename or move. |
 | `sb_probe_duration_seconds{tool}` | histogram | `ffprobe` and `ffmpeg` run time. |
-| `sb_items{library,kind}` | gauge | Visible items. `kind` is `book`, `album` (visible albums) or `podcast` (shows). Read from the database at scrape time. |
+| `sb_items{library,kind}` | gauge | Visible items. `kind` is `book`, `sermon`, `album` (visible albums) or `podcast` (shows). Read from the database at scrape time. |
 | `sb_tracks{library}` | gauge | Visible music tracks per library. Read at scrape time. |
 | `sb_musicbrainz_requests_total{host,outcome}` | counter | Enrichment requests. `host` is `musicbrainz` or `coverart`. `outcome` is `ok`, `not_found`, `throttled` or `error`. Stays at zero while enrichment is off. |
 | `sb_musicbrainz_albums_total{result}` | counter | Albums handled by an enrichment pass: `matched`, `nomatch` or `error`. |

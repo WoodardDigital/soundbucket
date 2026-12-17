@@ -417,6 +417,9 @@ If the new pod finds pending migrations, before serving traffic it:
 
 Going back to an older image does not undo migrations. Restore the backup taken just before the
 upgrade (find it with `backup list`, then follow "Restore a specific backup by hand").
+This matters most for migration 0032 (sermons become their own library kind): an image from before it
+cannot read the converted libraries, so going back past it needs the pre-upgrade snapshot. Details:
+[OPERATIONS.md](OPERATIONS.md#rollback-manual).
 
 ## 9. Metrics (optional ServiceMonitor)
 

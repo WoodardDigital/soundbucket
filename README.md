@@ -1,6 +1,6 @@
 # SoundBucket
 
-A self-hosted audiobook, music and podcast server. Your media stays in an S3-compatible bucket, and the
+A self-hosted audiobook, music, podcast and sermon server. Your media stays in an S3-compatible bucket, and the
 installable web app (PWA) works on phones and desktops.
 
 Licensed under AGPL-3.0-only. See [LICENSE](LICENSE).
@@ -8,9 +8,10 @@ Licensed under AGPL-3.0-only. See [LICENSE](LICENSE).
 ## TL;DR
 
 - **Audiobooks:** chapters, covers, progress that syncs across devices, bookmarks, and an import from Audiobookshelf (`soundbucket import-abs`).
+- **Sermons:** a section of their own, with one list you can filter by preacher and series, the date preached, and played or unplayed progress like podcast episodes.
 - **Music:** albums, artists, genres, songs, search, and private playlists you can reorder.
 - **Podcasts:** RSS feeds, played from the publisher or from a copy kept in your bucket or in your own Google Drive, with follows and episode progress.
-- **Offline on phones:** download books, music and podcast episodes to listen without a connection.
+- **Offline on phones:** download books, sermons, music and podcast episodes to listen without a connection.
 - **Google Drive libraries (optional):** users can attach their own Google Drive folder as a library. The files stay in their Drive. The admin can offer **Sign in with Google**: users sign in, click through their folders and pick one. Own-app and service-account connections are also supported.
 - **Accounts:** invite links, two-factor sign-in (TOTP), library sharing, and an admin area.
 - **Two looks:** a Modern theme and a Classic theme, each in light or dark.

@@ -352,7 +352,10 @@ docker compose exec soundbucket node dist/index.js import-abs ... --apply --repo
 
 - Options:
   - `--db <path>`: the ABS sqlite file. Required.
-  - `--library <name|id>`: the SoundBucket book library. Optional when `--podcast-library` is given. At least
+  - `--library <name|id>`: the SoundBucket audiobook library (type Audiobooks, `kind: book`). The command does not check
+    the library's type. A sermons library is accepted, but its items are one per file while ABS books are folders, so
+    most books will be unmatched; import into the audiobook library. A music or podcast library has no book items and
+    fails with "the library has no visible items". Optional when `--podcast-library` is given. At least
     one of `--library` and `--podcast-library` is required.
   - `--podcast-library <name|id>`: the SoundBucket podcast library to import podcast subscriptions into. See
     "Podcast subscriptions" below.

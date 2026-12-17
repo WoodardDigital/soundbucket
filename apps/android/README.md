@@ -49,7 +49,7 @@ from `SB_DEFAULT_SERVER_URL` at build time, empty otherwise) and checks `GET /ap
 ```
 apps/android/
   settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml   version catalog: every version is here
-  app/                    Application, MainActivity, nav/, shell/ (bottom bar, rail), screens + view models: auth/, home/, books/, music/, podcasts/, search/, player/ (mini + full players, sheets); Hilt wiring (di/)
+  app/                    Application, MainActivity, nav/, shell/ (bottom bar, rail), screens + view models: auth/, home/, books/, sermons/, music/, podcasts/, search/, player/ (mini + full players, sheets); Hilt wiring (di/)
   core/model/             Wire types (kotlinx.serialization), written by hand from packages/api
   core/network/           OkHttp + Retrofit, auth interceptor, error mapping, Keystore token store, device id, server URL
   core/data/              Offline-first repositories (Room Flow out, TTL refresh), sync engine, outbox writer, SyncWorker
@@ -170,6 +170,12 @@ them (tolerance 0.5%). No emulator is needed.
 - **Drive** (`drive/`): status, connections, connect (service-account key, own Google app, quick connect), folder check, library
   creation, rescans, sharing, disconnect. OAuth modes open a Custom Tab and return through `soundbucket://drive/connected`.
 - **Album requests** (`requests/`): My requests, search and request, and the approver queue.
+- **Sermons** (`sermons/`, shown when the account can reach a sermons library): a Sermons tab with the list, preacher and series
+  chips, search and a status filter, and a `SermonDetail` screen (played or unplayed, resume, download). It has its own model,
+  repository and Room tables (`SermonDao`), separate from Books, and uses `/api/sermons`. Home, shortcut tiles, search, Downloads
+  and Auto open a sermon as a sermon. Books never lists sermons. A library's type is chosen when it is created (Admin, Drive
+  setup, upload "New library") and shown read-only afterwards. Versions: 0.4.0 added Sermons; 0.4.1 fixed the type at creation.
+  Server contract: `docs/SERMONS.md`.
 
 Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link parsing, 21 screenshot tests) and `core:upload`
 (MockWebServer: part sizes, no chunked bodies, resume, retries).

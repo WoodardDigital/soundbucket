@@ -31,6 +31,18 @@ never show up as a book by omission.
   owner PATCH, legacy `bookLayout`, MCP). Switching would regroup the files into different items (one per file instead of one per folder, or per album), so progress, downloads and pins would not carry over. To change type, an admin removes the library
   and adds the folder again.
 
+## Scanning
+
+A sermons library is scanned by `groupSermons` (`apps/server/src/scan/group.ts`) on the usual schedule, with the usual guards.
+
+- **One item per file.** Folders read `Preacher/[Series/]file`: the first folder is the preacher (stored as the author),
+  a second folder is the series, and a leading number in the file name is the position in the series. Folders deeper than
+  two levels are ignored with a warning in the scan run. A file at the library root has no preacher.
+- **Title.** The `title` tag, else the file name (a leading date dropped, see below). The `album` tag is never the title.
+- **Cover.** The embedded picture, else the best image in the file's own folder. Audnexus lookups are skipped.
+- **Date preached** is described below. A full scan is needed to (re)read it for files that did not change.
+- **Uploads** into a sermons library are placed as `Preacher/[Series/]<file name>` and scanned like any other file.
+
 ## Stats, Wrapped and recommendations
 
 Sermons are not music and not audiobooks, so they are counted in neither:
@@ -53,6 +65,11 @@ Sermons are not music and not audiobooks, so they are counted in neither:
 - **Detail page:** title, preacher, series (with its position when known), date preached, play,
   progress, mark played/unplayed, download (where downloads exist). Nothing else.
 - Sermons are visible only to accounts that can reach a sermons library (unchanged).
+- **Create flows.** Every flow that makes a library (Admin, the upload sheet's new library, the Google Drive wizard and
+  "Add folders", Android admin, Drive setup and upload) asks for the type up front (Audiobooks, Sermons, Music or
+  Podcasts where allowed) and says it can't be changed later. Libraries show the type read-only afterwards. "Add folders"
+  pre-fills the type from the folder name (sermon, preaching or message; podcast; audiobook or book; music), and a name
+  it does not know is left unchecked as Audiobooks.
 
 ## Date preached
 
@@ -62,10 +79,9 @@ scanner for sermons only. Precedence: a full date in the file name (`1985-03-10`
 (file name `(1985)` / `1985`, then the `year` tag). Unparseable values leave it null. Sorting
 "newest first" uses `preached_on` when present, then `added_at`.
 
-**Kind is fixed.** A library's kind is chosen when it is created and cannot change (`400 kind_immutable`), because a
-`book` library groups files one item per folder and a `sermon` library one item per file: a switch would make new items
-with new ids, and listening progress, downloads and pins on the old ones would be lost. Ids, dates and progress survive
-a *full rescan*.
+A date is read when a file is scanned. A normal scan skips files whose size and ETag did not change, so existing sermons
+(scanned before migration 0031) get `preached_on` only after a *full* scan
+(`POST /api/libraries/:id/scan` with `{"full": true}`). Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default). A full scan keeps ids, progress and downloads.
 
 **Title.** A leading date in the file name that `preached_on` was read from is dropped from the title
 (`1985-03-10 Faith.mp3` is "Faith"); a `title` tag, when present, is used as is.
@@ -126,5 +142,9 @@ Preacher and series ids are the existing people / series ids behind the book's a
 - `Sermons` tab: the list with preacher/series chips, search, status filter; `SermonDetail`
   destination (own route, not `BookDetail`), played/unplayed, resume, download.
 - The Books tab and its cache never contain sermons; on upgrade, drop cached book rows whose
-  library is a sermons library.
+  library is a sermons library. Room is at schema 7 (both shipped in 0.4.0): v6 added the sermons tables, v7 converts cached libraries to
+  `kind = sermon` (a 0.3.x app that already saw the upgraded server keeps its downloaded sermons playable).
+- Versions: **0.4.0** added the Sermons tab and screens; **0.4.1** removed the post-creation Type control and
+  made every create flow say the type can't be changed later; Drive setup and upload "New library" offer Sermons as a type. Older 0.3.x apps keep
+  working through the legacy `bookLayout` input, but can no longer flip a library's type (`400 kind_immutable`).
 - Continue Listening / Home cards and search open `SermonDetail` for `kind: "sermon"`.

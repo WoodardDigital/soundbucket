@@ -1,6 +1,6 @@
 # SoundBucket — Design (v0 draft)
 
-Self-hosted server for **audiobooks, music and podcasts**. Media lives in an S3-compatible bucket
+Self-hosted server for **audiobooks, music, podcasts and sermons**. Media lives in an S3-compatible bucket
 (Ceph RGW, MinIO or a hosted S3 service), state in SQLite on the host, clients are a PWA now and a native
 Android app later. Status: draft; open questions from rounds 1–2 resolved (§11).
 
@@ -10,12 +10,12 @@ Android app later. Status: draft; open questions from rounds 1–2 resolved (§1
 
 | Area               | Requirement                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------- |
-| Media types        | Audiobooks, music, podcasts                                                                 |
+| Media types        | Audiobooks, music, podcasts, sermons ([SERMONS.md](SERMONS.md))                            |
 | Storage            | S3-compatible bucket is the **source of truth** (Ceph RGW, MinIO, hosted S3 services)           |
 | Deploy             | Docker single host or Kubernetes (singleton). NPM, Tailscale and/or Cloudflare in front     |
 | Scale (per server) | Hundreds of books, thousands of songs, ~1 TB, 2–4 users. Possibly public project later      |
 | Database           | SQLite, single host. Up to 12 h data loss acceptable. Easy, tested recovery                 |
-| Progress           | Audiobooks and podcasts only. Last-write-wins across devices                                |
+| Progress           | Audiobooks, sermons and podcasts. Last-write-wins across devices                                |
 | Bookmarks          | Audiobooks                                                                                  |
 | Auth               | Local accounts, TOTP 2FA, **no email dependency**                                           |
 | Sharing            | Share specific libraries with specific users                                                |
@@ -273,15 +273,16 @@ drive_oauth_states, drive_nodes(library_id, file_id, parent_id, name, mime, size
 upload_files.remote_id / remote_session_enc / received_bytes; uploaded_objects.remote_id / counts_toward_quota (Drive rows: 0)
 
 storage_targets(id, endpoint, region, bucket, access_key_enc, secret_enc, path_style)
-libraries(id, name, kind[book|music|podcast], storage_target_id, prefix, managed_by[app|external])
+libraries(id, name, kind[book|music|podcast|sermon], storage_target_id, prefix, managed_by[app|external])
 library_grants(library_id, user_id, role[listener|library_admin], can_download)
   -- library_admin: upload, edit metadata, manage every feed (any member can add one and manages their own), rescan. Granting access stays server-admin only.
 
 files(id, library_id, key, etag, size, mime, duration_ms, codec, bitrate, probed_at, missing_since)
-items(id, library_id, kind, title, sort_title, cover_art_id, added_at, updated_at)
+items(id, library_id, kind[book|album|podcast|sermon], title, sort_title, cover_art_id, added_at, updated_at)
+  -- a library has one kind, chosen at creation and never changed. A sermon is an items row of kind 'sermon' with a books row (one audio file per item).
 
 -- book
-books(item_id, subtitle, description, publish_year, asin, isbn, language, explicit)
+books(item_id, subtitle, description, publish_year, asin, isbn, language, explicit, preached_on)  -- preached_on: sermons only
 book_files(item_id, file_id, idx)             -- multi-file books
 chapters(item_id, idx, start_ms, end_ms, title)
 people(id, name, sort_name, mbid?)            -- authors and narrators (global, unique by name)

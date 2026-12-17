@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Sermons: one audio file per message in a library whose book layout is `sermons`. Separate from
+ * Sermons: one audio file per message in a library of kind `sermon`. Separate from
  * books everywhere a person can see. Playback, streaming, downloads, bookmarks and progress writes
  * reuse the book machinery with the sermon's id.
  */

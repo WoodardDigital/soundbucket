@@ -14,7 +14,7 @@ This is the detailed setup guide. For the shortest path to a running server, see
 - [Configuration](#configuration): [Secret key](#secret-key)
 - [First run](#first-run)
 - [Users, sign-in and 2FA](#users-sign-in-and-2fa)
-- [Libraries](#libraries): [Audiobooks](#audiobooks), [Music](#music), [Podcasts](#podcasts),
+- [Libraries](#libraries): [Audiobooks](#audiobooks), [Sermons](#sermons), [Music](#music), [Podcasts](#podcasts),
   [Uploads, quotas and user libraries](#uploads-quotas-and-user-libraries),
   [Google Drive libraries](#google-drive-libraries), [Google Drive: help for users](#google-drive-help-for-users)
 - [Connecting Lidarr](#connecting-lidarr)
@@ -298,10 +298,32 @@ Route-by-route access rules and error codes are in [API.md](API.md#authenticatio
 
 ## Libraries
 
+A library has one type: **Audiobooks**, **Sermons**, **Music** or **Podcasts**. You choose it when you create the
+library (Admin tab, Library tab, upload sheet or the Google Drive wizard) and it **cannot be changed afterwards**
+(the server answers `400 kind_immutable`). A different type would group the files into different items, so
+progress, downloads and pins would be lost. To change it, remove the library and add the folder again.
+
 ### Audiobooks
 
 Audiobook libraries are scanned from folders in the bucket (folder conventions, `ffprobe` durations, chapters,
 covers, re-linking of renamed books). Scanning, covers and known limits: [OPERATIONS.md](OPERATIONS.md#scanning-and-covers).
+
+### Sermons
+
+A sermons library is its own section in the app (Sermons in the sidebar and on Android), not part of Books. Each
+audio file is one sermon. The first folder is the preacher and an optional second folder is the series
+(`Preacher/Series/file.mp3`). The date preached is read from the file name or the tags. One list, newest first,
+with preacher and series filters. Progress works like a podcast episode: played or unplayed, resume where you left
+off. Sermons are not counted in listening stats or recommendations. Scan rules and the contract:
+[SERMONS.md](SERMONS.md) and [Sermons libraries](OPERATIONS.md#sermons-libraries).
+
+**Release note:** the upgrade that added Sermons (migrations 0031 and 0032) converts libraries that were made as
+"Audiobooks with the sermons layout" into Sermons libraries in place. Links, progress, downloads and pins keep
+working, and old `/books/<id>` links for a sermon redirect to `/sermons/<id>`. Dates preached are read when a
+file is scanned. Files that did not change keep an empty date until a **full** scan of the library
+(`POST /api/libraries/:id/scan` with `{"full": true}`; the Rescan button does a normal scan). Drive libraries also get a full rescan on the `SB_DRIVE_FULL_SCAN_CRON` schedule (weekly by default).
+Rolling back past 0032 needs the pre-upgrade database snapshot
+([Upgrades](OPERATIONS.md#upgrades)).
 
 ### Music
 
@@ -400,6 +422,14 @@ Things to know:
 - **Delete library** removes the library from SoundBucket only. Nothing is deleted in Drive.
 - **Needs reconnect** appears when Google ends the connection (you revoked it, your app's secret changed, or a
   Testing-mode app expired). Tap **Reconnect** on the library or the Drive page.
+
+#### Add several folders at once
+
+With a Google Drive connection that can browse folders, **Library → Google Drive → Add folders** lists the subfolders of
+one folder you choose, and each can become its own library. SoundBucket fills in a type from the folder name
+(for example "Sermons", "Podcasts", "Audiobooks", "Music"). Check every type before you create: it cannot be changed later.
+A name it does not know is left unchecked and set to Audiobooks. The wizard for a single folder asks the same question
+("What is in it?"), and offers **Sermons** beside Audiobooks, Music and Podcasts.
 
 #### Make a podcast library in your Drive
 

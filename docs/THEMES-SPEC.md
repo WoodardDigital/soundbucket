@@ -82,9 +82,9 @@ reading-heavy pages (Account, Library settings, forms, book description text) ke
 ### Classic theme (see `Main.dc.html`, `Library.dc.html`, `Phone.dc.html`)
 
 - **Top app bar** on every chrome page: ☰ menu button, section title (Listen now / Music library /
-  Audiobooks / Podcasts / Library), a search field (desktop/tablet; an icon button on phone) that
+  Audiobooks / Sermons / Podcasts / Library), a search field (desktop/tablet; an icon button on phone) that
   goes to `/search?q=…`, and an avatar button linking to `/library/account`.
-- **Drawer** (side menu): Listen now `/`, Music library `/music`, Audiobooks `/books`, Podcasts
+- **Drawer** (side menu): Listen now `/`, Music library `/music`, Audiobooks `/books`, Sermons `/sermons` (only when the account can reach a sermons library), Podcasts
   `/podcasts`; divider; "Playlists" heading and the user's playlists (from the existing playlists
   API, max ~8, links to `/music/playlists/[id]`); divider; Library `/library`, Upload
   `/library/upload` (only when uploads are available), Settings `/library/account`.

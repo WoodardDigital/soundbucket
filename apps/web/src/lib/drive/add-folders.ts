@@ -5,7 +5,7 @@
 import type { CreateLibraryRequest } from "@soundbucket/api";
 import { serverFileScope } from "$lib/drive/wizard";
 
-/** What a row becomes. `sermons` is a book library with the sermons layout. */
+/** What a row becomes. `sermons` becomes a library of kind `sermon`. */
 export type RowKind = "music" | "audiobooks" | "sermons" | "podcast";
 
 export const ROW_KIND_LABEL: Record<RowKind, string> = {
