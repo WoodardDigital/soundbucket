@@ -96,6 +96,98 @@ describe("podcast tools", () => {
   });
 });
 
+describe("podcast detail, episode notes and refresh", () => {
+  it("shows a podcast with its episodes, an episode's notes, and refreshes only for managers", async () => {
+    const e = makePodcastEnv({ mcp: {} });
+    try {
+      const w = await e.world();
+      const kit = await makeMcpKit(e);
+      pub.feed("/detail-show.xml", () =>
+        feedXml({
+          title: "Detail Show",
+          author: "Bea",
+          extra:
+            "<description><![CDATA[<p>A show <b>about</b> things &amp; stuff</p>]]></description>",
+          items: [1, 2, 3].map((n) => ({
+            guid: `d${n}`,
+            title: `Part ${n}`,
+            pubDate: e.clock.t - n * DAY,
+            url: pub.url(n % 2 ? "/a.mp3" : "/b.mp3"),
+            duration: "0:03",
+          })),
+        }),
+      );
+      const adder = await kit.as(w.listener.id, ["library:read", "library:write"]);
+      const added = await kit.call(adder.client, "follow_podcast", {
+        feedUrl: pub.url("/detail-show.xml"),
+      });
+      expect(added.isError, added.text).toBe(false);
+      const podcastId = added.data.podcastId as string;
+
+      const got = await kit.call(adder.client, "get_podcast", { podcastId, limit: 2 });
+      expect(got.isError, got.text).toBe(false);
+      expect(got.data.podcast).toMatchObject({
+        id: podcastId,
+        title: "Detail Show",
+        author: "Bea",
+        canRefresh: true,
+      });
+      expect(got.data.podcast.description).toContain("A show about things & stuff");
+      expect(got.data.podcast.description).not.toContain("<");
+      expect(got.data.total).toBe(3);
+      expect(got.data.episodes.map((x: { title: string }) => x.title)).toEqual([
+        "Part 1",
+        "Part 2",
+      ]);
+      expect(got.data.nextCursor).not.toBeNull();
+      const oldest = await kit.call(adder.client, "get_podcast", { podcastId, sort: "oldest" });
+      expect(oldest.data.episodes[0].title).toBe("Part 3");
+
+      const episodeId = got.data.episodes[0].id as string;
+      const ep = await kit.call(adder.client, "get_episode", { episodeId });
+      expect(ep.isError, ep.text).toBe(false);
+      expect(ep.data.episode).toMatchObject({ id: episodeId, podcastId, title: "Part 1" });
+      expect(ep.data.episode.url).toBe(`${e.publicUrl}/podcasts/${podcastId}`);
+
+      await kit.call(adder.client, "mark_finished", { kind: "episode", id: episodeId });
+      const unplayed = await kit.call(adder.client, "get_podcast", {
+        podcastId,
+        unplayedOnly: true,
+      });
+      expect(unplayed.data.episodes.map((x: { id: string }) => x.id)).not.toContain(episodeId);
+
+      // the member who added the show may refresh it
+      const ref = await kit.call(adder.client, "refresh_podcast", { podcastId });
+      expect(ref.isError, ref.text).toBe(false);
+      expect(ref.data).toMatchObject({ podcastId, queued: true });
+
+      // another listener sees the show but may not refresh it
+      const other = await kit.as(w.noDl.id, ["library:read", "library:write"]);
+      const seen = await kit.call(other.client, "get_podcast", { podcastId });
+      expect(seen.data.podcast.canRefresh).toBe(false);
+      const refused = await kit.call(other.client, "refresh_podcast", { podcastId });
+      expect(refused.data.error.code).toBe("forbidden");
+
+      // outsiders get not_found everywhere
+      const o = await kit.as(w.outsider.id, ["library:read", "library:write"]);
+      expect((await kit.call(o.client, "get_podcast", { podcastId })).data.error.code).toBe(
+        "not_found",
+      );
+      expect((await kit.call(o.client, "get_episode", { episodeId })).data.error.code).toBe(
+        "not_found",
+      );
+      expect((await kit.call(o.client, "refresh_podcast", { podcastId })).data.error.code).toBe(
+        "not_found",
+      );
+      await kit.closeClients();
+    } finally {
+      await e.pods.idle().catch(() => undefined);
+      await e.cleanup();
+      rmSync(e.dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("follow_podcast with a raw feed URL on an admin-write connection", () => {
   const tool = MEMBER_TOOLS.find((x) => x.name === "follow_podcast");
   const ctxFor = (scopes: string[], followed: string[]) => ({

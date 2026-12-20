@@ -11,19 +11,24 @@ import {
   McpFreezeSmartPlaylistInput,
   McpGetAlbumInput,
   McpGetArtistInput,
+  McpGetEpisodeInput,
   McpGetGenreInput,
   McpGetPlaylistInput,
+  McpGetPodcastInput,
+  McpGetSermonInput,
   McpLikeTracksInput,
   McpListeningStatsInput,
   McpListLikedInput,
   McpListMyRequestsInput,
   McpListPlaylistsInput,
   McpListPodcastsInput,
+  McpListSermonsInput,
   McpMarkFinishedInput,
   McpNextCursor,
   McpPlaylistRef,
   McpPreviewSmartPlaylistInput,
   McpRecentlyPlayedInput,
+  McpRefreshPodcastInput,
   McpRemoveFromPlaylistInput,
   McpRenamePlaylistInput,
   McpReorderPlaylistInput,
@@ -39,6 +44,7 @@ import {
   McpUpdateSmartPlaylistInput,
   McpWhoamiInput,
   type RadioRequest,
+  type SermonSummary,
 } from "@soundbucket/api";
 import { z } from "zod";
 import { ftsQuery } from "../../items/search.js";
@@ -792,6 +798,205 @@ const listPodcasts = defineTool({
   },
 });
 
+/** Show notes and descriptions arrive as feed HTML: plain text, capped, for the assistant. */
+function plainText(html: string | null, max: number): string | null {
+  if (!html) return null;
+  const text = html
+    .replace(/<(br|\/p|\/li|\/div)\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n\n")
+    .trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+const sermonOut = (ctx: ToolCtx, s: SermonSummary) => ({
+  id: s.id,
+  title: s.title,
+  preacher: s.preacher?.name ?? null,
+  preacherId: s.preacher?.id ?? null,
+  series: s.series?.name ?? null,
+  seriesId: s.series?.id ?? null,
+  preachedOn: s.preachedOn,
+  durationMs: s.durationMs,
+  progress: s.progress,
+  url: ctx.link(`/sermons/${encodeURIComponent(s.id)}`),
+});
+
+const listSermons = defineTool({
+  name: "list_sermons",
+  title: "Sermons",
+  description: `Browse sermons, newest first by default. Filter by preacherId, seriesId, words (query) or status (unplayed, inprogress, played). The first page also lists every preacher and series with ids and counts. Sermons are their own section: books tools never return them.${UNTRUSTED}`,
+  scope: "library:read",
+  kind: "read",
+  idempotent: true,
+  input: McpListSermonsInput,
+  output: Loose({ sermons: z.array(Loose({ id: z.string() })), ...Page }),
+  available: hasMedia,
+  run(a, ctx) {
+    const m = ctx.media();
+    if (a.query !== undefined && ftsQuery(a.query) === null) {
+      throw refuse("invalid_request", "query has no searchable characters");
+    }
+    const offset = offsetOf(a.cursor);
+    const libraryIds = m.sermons.sermonLibraries(ctx.libraryIds("sermon"));
+    const r = m.sermons.list(ctx.user.id, {
+      libraryIds,
+      preacher: a.preacherId,
+      series: a.seriesId,
+      q: a.query,
+      status: a.status,
+      sort: a.sort,
+      limit: a.limit,
+      offset,
+    });
+    const items = withinBudget(
+      r.items.map((s) => sermonOut(ctx, s)),
+      offset === 0 ? 15_000 : 20_000,
+    );
+    const out: Record<string, unknown> = {
+      sermons: items.items,
+      total: r.total,
+      nextCursor: nextOffsetCursor(offset, items.items.length, r.total),
+    };
+    if (offset === 0) {
+      const f = m.sermons.facets(libraryIds, a.preacherId);
+      out.preachers = withinBudget(f.preachers, 3_000).items;
+      out.series = withinBudget(f.series, 3_000).items;
+    }
+    return result(`${r.total} sermon${r.total === 1 ? "" : "s"}.`, out);
+  },
+});
+
+const getSermon = defineTool({
+  name: "get_sermon",
+  title: "Get a sermon",
+  description: `One sermon: title, preacher, series, date preached, length, the member's progress and its files.${UNTRUSTED}`,
+  scope: "library:read",
+  kind: "read",
+  idempotent: true,
+  input: McpGetSermonInput,
+  output: Loose({ sermon: Loose({ id: z.string() }) }),
+  available: hasMedia,
+  run(a, ctx) {
+    const m = ctx.media();
+    const libraryIds = m.sermons.sermonLibraries(ctx.libraryIds("sermon"));
+    const d = m.sermons.get(ctx.user.id, libraryIds, a.sermonId, () => false);
+    if (!d) throw notFound("sermon");
+    return result(`Sermon: ${d.files.length} file${d.files.length === 1 ? "" : "s"}.`, {
+      sermon: {
+        ...sermonOut(ctx, d),
+        files: d.files.length,
+        addedAt: d.addedAt,
+      },
+    });
+  },
+});
+
+const getPodcast = defineTool({
+  name: "get_podcast",
+  title: "Get a podcast",
+  description: `One podcast with its description, feed status and a page of episodes (newest first by default; unplayedOnly narrows to unplayed). Episode ids feed get_episode and mark_finished.${UNTRUSTED}`,
+  scope: "library:read",
+  kind: "read",
+  idempotent: true,
+  input: McpGetPodcastInput,
+  output: Loose({
+    podcast: Loose({ id: z.string() }),
+    episodes: z.array(Loose({ id: z.string() })),
+    ...Page,
+  }),
+  available: hasPodcasts,
+  run(a, ctx) {
+    const q = ctx.media().podcasts?.queries;
+    if (!q) throw notFound("podcasts");
+    const scope = ctx.podcastScope();
+    const p = q.getPodcast(ctx.user.id, scope, a.podcastId);
+    if (!p) throw notFound("podcast");
+    const offset = offsetOf(a.cursor);
+    const eps = q.listEpisodes(ctx.user.id, scope, a.podcastId, {
+      sort: a.sort,
+      filter: a.unplayedOnly ? "unplayed" : "all",
+      limit: a.limit,
+      offset,
+    });
+    if (!eps) throw notFound("podcast");
+    const episodes = withinBudget(
+      eps.episodes.map((e) => ({
+        id: e.id,
+        title: e.title,
+        pubDate: e.pubDate,
+        durationMs: e.durationMs,
+        season: e.season,
+        number: e.number,
+        type: e.type,
+        progress: e.progress,
+      })),
+      16_000,
+    );
+    return result(`${p.title}: ${eps.total} episodes.`, {
+      podcast: {
+        id: p.id,
+        title: p.title,
+        author: p.author,
+        description: plainText(p.description, 1_500),
+        siteUrl: p.siteUrl,
+        episodeCount: p.episodeCount,
+        unplayedCount: p.unplayedCount,
+        followed: p.followed,
+        latestEpisodeAt: p.latestEpisodeAt,
+        lastPolledAt: p.lastPolledAt,
+        feedStatus: p.feedStatus,
+        canRefresh: p.canManage,
+        url: ctx.link(`/podcasts/${encodeURIComponent(p.id)}`),
+      },
+      episodes: episodes.items,
+      total: eps.total,
+      nextCursor: nextOffsetCursor(offset, episodes.items.length, eps.total),
+    });
+  },
+});
+
+const getEpisode = defineTool({
+  name: "get_episode",
+  title: "Get a podcast episode",
+  description: `One podcast episode with its show notes (as plain text, shortened when long), length and the member's progress.${UNTRUSTED}`,
+  scope: "library:read",
+  kind: "read",
+  idempotent: true,
+  input: McpGetEpisodeInput,
+  output: Loose({ episode: Loose({ id: z.string() }) }),
+  available: hasPodcasts,
+  run(a, ctx) {
+    const q = ctx.media().podcasts?.queries;
+    if (!q) throw notFound("podcasts");
+    const e = q.getEpisode(ctx.user.id, ctx.podcastScope(), a.episodeId);
+    if (!e) throw notFound("episode");
+    return result("Episode.", {
+      episode: {
+        id: e.id,
+        podcastId: e.podcastId,
+        podcast: e.podcastTitle,
+        title: e.title,
+        pubDate: e.pubDate,
+        durationMs: e.durationMs,
+        season: e.season,
+        number: e.number,
+        type: e.type,
+        progress: e.progress,
+        notes: plainText(e.description, 6_000),
+        url: ctx.link(`/podcasts/${encodeURIComponent(e.podcastId)}`),
+      },
+    });
+  },
+});
+
 // ---------------------------------------------------------------------------------------------------
 // library:write
 // ---------------------------------------------------------------------------------------------------
@@ -1148,6 +1353,39 @@ const followPodcast = defineTool({
   },
 });
 
+const refreshPodcast = defineTool({
+  name: "refresh_podcast",
+  title: "Check a podcast for new episodes",
+  description:
+    "Ask the server to fetch a podcast's feed now instead of waiting for its schedule. Only for shows the member added, or in libraries they administer (get_podcast says canRefresh). New episodes appear a little later.",
+  scope: "library:write",
+  kind: "write",
+  idempotent: true,
+  openWorld: true,
+  input: McpRefreshPodcastInput,
+  output: Loose({ podcastId: z.string(), queued: z.literal(true) }),
+  available: hasPodcasts,
+  run(a, ctx) {
+    const p = ctx.media().podcasts;
+    if (!p) throw notFound("podcasts");
+    const detail = p.queries.getPodcast(ctx.user.id, ctx.podcastScope(), a.podcastId);
+    if (!detail) throw notFound("podcast");
+    if (!detail.canManage) {
+      throw refuse(
+        "forbidden",
+        "only the member who added this show or a library admin can refresh it; it refreshes on its own schedule",
+      );
+    }
+    p.service.requireEnabled();
+    const lim = ctx.env.h.svc.rateLimiters.feedWrite.hit(ctx.auth.grant.id);
+    if (!lim.allowed) throw refuse("rate_limited", `retry in ${lim.retryAfterSec}s`);
+    // Only poll the feed: re-queueing failed copies is a storage write left to the app.
+    p.service.refresh(a.podcastId, { retryFailed: false });
+    ctx.audit("mcp.write", { details: { tool: "refresh_podcast", podcastId: a.podcastId } });
+    return result("Refresh queued.", { podcastId: a.podcastId, queued: true });
+  },
+});
+
 const unfollowPodcast = defineTool({
   name: "unfollow_podcast",
   title: "Unfollow a podcast",
@@ -1340,6 +1578,10 @@ export const MEMBER_TOOLS: ToolDef[] = [
   previewSmartPlaylist,
   booksInProgress,
   listPodcasts,
+  getPodcast,
+  getEpisode,
+  listSermons,
+  getSermon,
   createPlaylist,
   addToPlaylist,
   reorderPlaylist,
@@ -1355,6 +1597,7 @@ export const MEMBER_TOOLS: ToolDef[] = [
   unlikeTracks,
   followPodcast,
   unfollowPodcast,
+  refreshPodcast,
   markFinished,
   searchAlbumToRequest,
   requestAlbum,

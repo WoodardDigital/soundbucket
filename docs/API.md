@@ -2973,22 +2973,27 @@ existing users, recovery codes, any credential, Drive libraries and connections,
 
 ### Tools by scope
 
-`library:read` (15; `list_podcasts` only when podcasts are enabled):
+`library:read` (19; `list_podcasts`, `get_podcast` and `get_episode` only when podcasts are enabled):
 `whoami`, `search` (kinds: tracks, albums, artists, genres, books, podcasts, playlists; a cursor works with one
 kind), `get_album`, `get_artist`, `get_genre`, `browse_music` (`recent`, `years`, `genres`), `list_playlists`,
 `get_playlist` (id or `liked`), `listening_stats` (7d, 30d, 90d, 365d, all), `recently_played`, `list_liked`,
-`suggest_tracks` (radio engine, up to 100), `preview_smart_playlist`, `books_in_progress`, `list_podcasts`.
+`suggest_tracks` (radio engine, up to 100), `preview_smart_playlist`, `books_in_progress`, `list_podcasts`,
+`get_podcast` (show detail with its description as plain text, `canRefresh`, and a page of episodes; `sort`
+`newest`/`oldest`, `unplayedOnly`), `get_episode` (show notes as plain text, capped at 6,000 characters),
+`list_sermons` (filters `preacherId`, `seriesId`, `query`, `status`, `sort`; the first page adds `preachers` and
+`series` with ids and counts, the same facets as `GET /api/sermons`), `get_sermon`.
 `search` takes the kinds `tracks`, `albums`, `artists`, `genres`, `books`, `sermons`, `podcasts`, `playlists`; `sermons`
 returns `{ id, title, preacher, series, preachedOn, durationMs, progress, url }` (`url` is `<SB_PUBLIC_URL>/sermons/<id>`) from
 the sermons libraries the member can reach. `books` and `books_in_progress` never return sermons.
 
-`library:write` (16; the podcast three only when podcasts are enabled): `create_playlist`, `add_to_playlist`,
+`library:write` (17; the podcast four only when podcasts are enabled): `create_playlist`, `add_to_playlist`,
 `reorder_playlist` (must list exactly the current tracks), `remove_from_playlist` (up to 500 track ids from a
 manual playlist; answers `removed` and `notInPlaylist`), `delete_playlist` (manual or smart, never `liked`;
 `confirmName` must equal the current name), `rename_playlist`, `set_playlist_cover`,
 `create_smart_playlist`, `update_smart_playlist`, `freeze_smart_playlist`, `save_suggestions_as_playlist`,
 `like_tracks`, `unlike_tracks` (up to 200 ids), `follow_podcast` (a podcast id, or a new feed URL through the
-guarded fetcher), `unfollow_podcast`, `mark_finished` (`kind` `book`, `sermon` or `episode`; a sermon id is refused as a book and the other way round).
+guarded fetcher), `unfollow_podcast`, `refresh_podcast` (polls the feed now; only the member who added the show or a library admin,
+same rule as `POST /api/podcasts/:id/refresh`, and never re-queues failed copies), `mark_finished` (`kind` `book`, `sermon` or `episode`; a sermon id is refused as a book and the other way round).
 
 `requests` (4; only for members who may request, same caps and approval rules as the Requests page):
 `search_album_to_request`, `request_album`, `list_my_requests`, `cancel_request`.

@@ -20,6 +20,10 @@ const READ = [
   "preview_smart_playlist",
   "books_in_progress",
   "list_podcasts",
+  "get_podcast",
+  "get_episode",
+  "list_sermons",
+  "get_sermon",
 ];
 const WRITE = [
   "create_playlist",
@@ -37,6 +41,7 @@ const WRITE = [
   "unlike_tracks",
   "follow_podcast",
   "unfollow_podcast",
+  "refresh_podcast",
   "mark_finished",
 ];
 /** The only tools that delete anything, both limited to the member's own playlists. */
@@ -70,7 +75,15 @@ const ADMIN_WRITE = [
   "admin_retry_request",
 ];
 /** Need services this test server does not have (podcasts, uploads and quotas). */
-const PODCAST = ["list_podcasts", "follow_podcast", "unfollow_podcast", "admin_set_quota"];
+const PODCAST = [
+  "list_podcasts",
+  "get_podcast",
+  "get_episode",
+  "follow_podcast",
+  "unfollow_podcast",
+  "refresh_podcast",
+  "admin_set_quota",
+];
 const without = (a: string[], b: string[]) => a.filter((x) => !b.includes(x));
 const sorted = (a: string[]) => [...a].sort();
 

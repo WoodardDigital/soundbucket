@@ -116,4 +116,53 @@ describe("MCP sermons", () => {
       .get(sermonId) as { is_finished: number };
     expect(row.is_finished).toBe(1);
   });
+
+  it("list_sermons browses with preacher and series facets, filters and links", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read"]);
+    const r = await t.call(client, "list_sermons");
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toBe("1 sermon.");
+    expect(r.data.sermons).toEqual([
+      expect.objectContaining({
+        id: sermonId,
+        title: "Book One of Grace",
+        preacher: "Pastor Example",
+        series: "Romans",
+        preachedOn: "1985-03-10",
+        url: `${t.e.publicUrl}/sermons/${sermonId}`,
+      }),
+    ]);
+    expect(r.data.preachers).toEqual([
+      expect.objectContaining({ name: "Pastor Example", count: 1 }),
+    ]);
+    expect(r.data.series).toEqual([expect.objectContaining({ name: "Romans", count: 1 })]);
+    expect(JSON.stringify(r.data)).not.toContain("Hidden Preacher");
+
+    const preacherId = r.data.preachers[0].id as string;
+    const byPreacher = await t.call(client, "list_sermons", { preacherId });
+    expect(byPreacher.data.sermons.map((x: { id: string }) => x.id)).toEqual([sermonId]);
+    // an earlier test marked it finished: the status filter follows progress
+    const played = await t.call(client, "list_sermons", { status: "played" });
+    expect(played.data.sermons.map((x: { id: string }) => x.id)).toEqual([sermonId]);
+    const unplayed = await t.call(client, "list_sermons", { status: "unplayed" });
+    expect(unplayed.data.sermons).toEqual([]);
+    const words = await t.call(client, "list_sermons", { query: "Grace" });
+    expect(words.data.total).toBe(1);
+    const bad = await t.call(client, "list_sermons", { query: "!!!" });
+    expect(bad.data.error.code).toBe("invalid_request");
+  });
+
+  it("get_sermon returns one sermon the member can reach, and not_found otherwise", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read"]);
+    const r = await t.call(client, "get_sermon", { sermonId });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.data.sermon).toMatchObject({
+      id: sermonId,
+      preacher: "Pastor Example",
+      durationMs: 600_000,
+      files: 1,
+    });
+    const hidden = await t.call(client, "get_sermon", { sermonId: hiddenSermonId });
+    expect(hidden.data.error.code).toBe("not_found");
+  });
 });

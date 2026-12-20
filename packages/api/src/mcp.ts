@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { RadioSeed, SmartRules } from "./music.js";
+import { SERMON_SORTS, SERMON_STATUSES } from "./sermons.js";
 
 const id = z.string().min(1).max(100);
 const idsOf = (max: number) => z.array(id).min(1).max(max);
@@ -79,6 +80,24 @@ export const McpListPodcastsInput = z.object({
   includeNewEpisodes: z.boolean().default(true),
   ...page,
 });
+
+export const McpListSermonsInput = z.object({
+  preacherId: id.optional().describe("A preacher id from this tool's preachers list"),
+  seriesId: id.optional().describe("A series id from this tool's series list"),
+  query: z.string().min(1).max(200).optional().describe("Words in the title, preacher or series"),
+  status: z.enum(SERMON_STATUSES).default("all"),
+  sort: z.enum(SERMON_SORTS).default("newest"),
+  ...page,
+});
+export const McpGetSermonInput = z.object({ sermonId: id });
+export const McpGetPodcastInput = z.object({
+  podcastId: id,
+  sort: z.enum(["newest", "oldest"]).default("newest"),
+  unplayedOnly: z.boolean().default(false),
+  ...page,
+});
+export const McpGetEpisodeInput = z.object({ episodeId: id });
+export const McpRefreshPodcastInput = z.object({ podcastId: id });
 
 // --- member writes (library:write) ---------------------------------------------------------------
 
