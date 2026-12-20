@@ -20,7 +20,7 @@ const INFO: Record<string, ScopeInfo> = {
   "library:write": {
     title: "Change your playlists and likes",
     detail:
-      "Create and edit playlists, like songs, follow podcasts, mark things finished. It never deletes anything.",
+      "Create and edit playlists, like songs, follow podcasts, mark things finished. The only things it can delete are songs in your playlists and your own playlists.",
     chip: "Edit playlists",
   },
   requests: {
@@ -53,6 +53,6 @@ export function scopeWarning(scopes: readonly string[]): string | null {
     return "This app will be able to change things on this server as an admin. You can disconnect it at any time.";
   }
   if (write)
-    return "It can change your playlists and likes, and make requests for you. It can't delete anything.";
+    return "It can change your playlists and likes, and make requests for you. It can take songs out of your playlists and delete your playlists, but nothing else.";
   return null;
 }

@@ -63,7 +63,8 @@ async function copy(key: string, text: string) {
   <h2 class="section-title sec">What it can and can't do</h2>
   <p class="p">
     It can search your library, build and tidy playlists, like songs, follow podcasts and request
-    albums. It can't delete anything, and it can't play audio. Admins can also let it do everyday
+    albums. The only things it can delete are songs in your playlists and your own playlists, and
+    your AI app should ask you first. It can't play audio. Admins can also let it do everyday
     admin jobs, after a two-factor check.
   </p>
 </div>

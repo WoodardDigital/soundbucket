@@ -123,6 +123,8 @@ export interface ToolDef {
   scope: OAuthScope;
   kind: ToolKind;
   idempotent?: boolean;
+  /** The tool deletes the member's data (MCP `destructiveHint`, so clients ask first). */
+  destructive?: boolean;
   /** The tool talks to something outside SoundBucket (MusicBrainz via Lidarr, a podcast feed). */
   openWorld?: boolean;
   input: z.ZodType;
@@ -140,6 +142,7 @@ export function defineTool<I extends z.ZodType, O extends z.ZodType>(def: {
   scope: OAuthScope;
   kind: ToolKind;
   idempotent?: boolean;
+  destructive?: boolean;
   openWorld?: boolean;
   input: I;
   output: O;

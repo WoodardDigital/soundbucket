@@ -6,6 +6,7 @@ import {
   McpCancelRequestInput,
   McpCreatePlaylistInput,
   McpCreateSmartPlaylistInput,
+  McpDeletePlaylistInput,
   McpFollowPodcastInput,
   McpFreezeSmartPlaylistInput,
   McpGetAlbumInput,
@@ -23,6 +24,7 @@ import {
   McpPlaylistRef,
   McpPreviewSmartPlaylistInput,
   McpRecentlyPlayedInput,
+  McpRemoveFromPlaylistInput,
   McpRenamePlaylistInput,
   McpReorderPlaylistInput,
   McpRequestAlbumInput,
@@ -868,6 +870,67 @@ const reorderPlaylist = defineTool({
   },
 });
 
+const removeFromPlaylist = defineTool({
+  name: "remove_from_playlist",
+  title: "Remove tracks from a playlist",
+  description:
+    "Take up to 500 tracks out of one of the member's manual playlists. The tracks stay in the library. Smart playlists are refused (change their rules instead). Confirm with the member first.",
+  scope: "library:write",
+  kind: "write",
+  idempotent: true,
+  destructive: true,
+  input: McpRemoveFromPlaylistInput,
+  output: Loose({ playlist: McpPlaylistRef, removed: z.number(), notInPlaylist: z.number() }),
+  available: hasMedia,
+  run(a, ctx) {
+    const m = ctx.media();
+    const scope = ctx.musicScope();
+    const before = m.playlists.get(ctx.user.id, scope, a.playlistId);
+    if (!before) throw notFound("playlist");
+    const ids = [...new Set(a.trackIds)];
+    for (const trackId of ids) {
+      if (!m.playlists.removeTrack(ctx.user.id, a.playlistId, trackId)) throw notFound("playlist");
+    }
+    const after = m.playlists.get(ctx.user.id, scope, a.playlistId);
+    if (!after) throw notFound("playlist");
+    const removed =
+      before.trackCount + before.unavailableCount - (after.trackCount + after.unavailableCount);
+    ctx.audit("mcp.write", {
+      details: { tool: "remove_from_playlist", playlistId: after.id, removed },
+    });
+    return result(`Removed ${removed} track${removed === 1 ? "" : "s"}.`, {
+      playlist: trimPlaylist(ctx, after),
+      removed,
+      notInPlaylist: ids.length - removed,
+    });
+  },
+});
+
+const deletePlaylist = defineTool({
+  name: "delete_playlist",
+  title: "Delete a playlist",
+  description:
+    "Delete one of the member's own playlists (manual or smart). The tracks stay in the library; Liked Songs can't be deleted. This can't be undone, so confirm with the member first. confirmName must be the playlist's exact current name.",
+  scope: "library:write",
+  kind: "write",
+  destructive: true,
+  input: McpDeletePlaylistInput,
+  output: Loose({ deleted: Loose({ id: z.string(), name: z.string() }) }),
+  available: hasMedia,
+  run(a, ctx) {
+    const m = ctx.media();
+    if (a.playlistId === "liked") throw refuse("invalid_request", "Liked Songs can't be deleted");
+    const p = m.playlists.get(ctx.user.id, ctx.musicScope(), a.playlistId);
+    if (!p) throw notFound("playlist");
+    if (p.name !== a.confirmName) {
+      throw refuse("invalid_request", "confirmName does not match the playlist's current name");
+    }
+    m.playlists.delete(ctx.user.id, p.id);
+    ctx.audit("mcp.write", { details: { tool: "delete_playlist", playlistId: p.id } });
+    return result("Playlist deleted.", { deleted: { id: p.id, name: p.name } });
+  },
+});
+
 const renamePlaylist = defineTool({
   name: "rename_playlist",
   title: "Rename a playlist",
@@ -1280,6 +1343,8 @@ export const MEMBER_TOOLS: ToolDef[] = [
   createPlaylist,
   addToPlaylist,
   reorderPlaylist,
+  removeFromPlaylist,
+  deletePlaylist,
   renamePlaylist,
   setPlaylistCover,
   createSmartPlaylist,

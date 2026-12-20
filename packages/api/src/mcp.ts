@@ -101,6 +101,16 @@ export const McpReorderPlaylistInput = z.object({
     .describe("Exactly the playlist's current tracks, in the new order. No track can be dropped."),
 });
 export const McpRenamePlaylistInput = z.object({ playlistId: id, name });
+export const McpRemoveFromPlaylistInput = z.object({
+  playlistId: id,
+  trackIds: z.array(id).min(1).max(500).describe("Tracks to take out of the playlist"),
+});
+export const McpDeletePlaylistInput = z.object({
+  playlistId: id,
+  confirmName: name.describe(
+    "The playlist's exact current name, as a check that the right playlist is being deleted",
+  ),
+});
 export const McpSetPlaylistCoverInput = z.object({
   playlistId: id,
   albumId: id.nullable().describe("An album id, or null to clear the cover"),

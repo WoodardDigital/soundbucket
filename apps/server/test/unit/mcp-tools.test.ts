@@ -25,6 +25,8 @@ const WRITE = [
   "create_playlist",
   "add_to_playlist",
   "reorder_playlist",
+  "remove_from_playlist",
+  "delete_playlist",
   "rename_playlist",
   "set_playlist_cover",
   "create_smart_playlist",
@@ -37,6 +39,8 @@ const WRITE = [
   "unfollow_podcast",
   "mark_finished",
 ];
+/** The only tools that delete anything, both limited to the member's own playlists. */
+const DESTRUCTIVE = ["delete_playlist", "remove_from_playlist"];
 const REQUESTS = ["search_album_to_request", "request_album", "list_my_requests", "cancel_request"];
 const ADMIN_READ = [
   "admin_list_users",
@@ -77,16 +81,16 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe("the tool registry", () => {
-  it("is exactly the allow-list, and nothing in it can delete, remove or purge", () => {
+  it("is exactly the allow-list, and the only deletes are the member's own playlist tools", () => {
     const names = ALL_TOOLS.map((x) => x.name);
     expect(sorted(names)).toEqual(
       sorted([...READ, ...WRITE, ...REQUESTS, ...ADMIN_READ, ...ADMIN_WRITE]),
     );
-    expect(names.filter((n) => /delet|remov|purg/i.test(n))).toEqual([]);
+    expect(names.filter((n) => /delet|remov|purg/i.test(n)).sort()).toEqual(DESTRUCTIVE);
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("is what an admin with every scope sees, annotated read-only or not, never destructive", async () => {
+  it("is what an admin with every scope sees, annotated read-only and destructive or not", async () => {
     const all = ["library:read", "library:write", "requests", "admin:read", "admin:write"];
     const admin = await t.as(t.e.admin.id, all);
     const listed = (await admin.client.listTools()).tools;
@@ -95,7 +99,7 @@ describe("the tool registry", () => {
     );
     const kinds = new Map(ALL_TOOLS.map((x) => [x.name, x.kind]));
     for (const tool of listed) {
-      expect(tool.annotations?.destructiveHint).toBe(false);
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.includes(tool.name));
       expect(tool.annotations?.readOnlyHint).toBe(kinds.get(tool.name) === "read");
       expect(tool.outputSchema?.type).toBe("object");
       expect(tool.inputSchema.type).toBe("object");
@@ -141,7 +145,7 @@ describe("scope failures keep the connection up and name the scope", () => {
 
   it("answers an unknown tool as an error, not a crash", async () => {
     const ro = await t.as(t.mem.id, ["library:read"]);
-    const r = await t.call(ro.client, "delete_playlist", { playlistId: "x" });
+    const r = await t.call(ro.client, "purge_everything", { playlistId: "x" });
     expect(r.isError).toBe(true);
     expect(r.data.error.code).toBe("unknown_tool");
   });
@@ -440,6 +444,93 @@ describe("member write tools", () => {
     else expect(r.isError).toBe(true);
     const skipped = await t.call(client, "like_tracks", { trackIds: ["nope"] });
     expect(skipped.data).toMatchObject({ changed: 0, skipped: 1 });
+  });
+});
+
+describe("removing tracks and deleting playlists", () => {
+  it("removes tracks from the member's own manual playlist and counts what wasn't there", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
+    const [one, two, three] = t.alpha.trackIds as [string, string, string];
+    const made = await t.call(client, "create_playlist", {
+      name: "Trim me",
+      trackIds: [one, two, three],
+    });
+    const id = made.data.playlist.id as string;
+    const r = await t.call(client, "remove_from_playlist", {
+      playlistId: id,
+      trackIds: [two, two, t.beta.albumId],
+    });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.data).toMatchObject({ removed: 1, notInPlaylist: 1 });
+    expect(r.data.playlist.trackCount).toBe(2);
+    const got = await t.call(client, "get_playlist", { playlistId: id });
+    expect(got.data.tracks.map((x: { id: string }) => x.id)).toEqual([one, three]);
+  });
+
+  it("refuses smart playlists for removal", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
+    const smart = await t.call(client, "create_smart_playlist", {
+      name: "Smart trim",
+      rules: {
+        match: "all",
+        rules: [{ field: "genre", op: "is", value: "Rock" }],
+        sort: { field: "title", order: "asc" },
+        limit: 50,
+      },
+    });
+    expect(smart.isError, smart.text).toBe(false);
+    const r = await t.call(client, "remove_from_playlist", {
+      playlistId: smart.data.playlist.id,
+      trackIds: [t.alpha.trackIds[0]],
+    });
+    expect(r.isError).toBe(true);
+  });
+
+  it("deletes a playlist only when confirmName matches, and never Liked Songs", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
+    const made = await t.call(client, "create_playlist", { name: "Doomed" });
+    const id = made.data.playlist.id as string;
+    const wrong = await t.call(client, "delete_playlist", {
+      playlistId: id,
+      confirmName: "doomed",
+    });
+    expect(wrong.data.error.code).toBe("invalid_request");
+    expect((await t.call(client, "get_playlist", { playlistId: id })).isError).toBe(false);
+
+    const ok = await t.call(client, "delete_playlist", { playlistId: id, confirmName: "Doomed" });
+    expect(ok.isError, ok.text).toBe(false);
+    expect(ok.data.deleted).toEqual({ id, name: "Doomed" });
+    expect((await t.call(client, "get_playlist", { playlistId: id })).data.error.code).toBe(
+      "not_found",
+    );
+
+    const liked = await t.call(client, "delete_playlist", {
+      playlistId: "liked",
+      confirmName: "Liked Songs",
+    });
+    expect(liked.data.error.code).toBe("invalid_request");
+  });
+
+  it("treats another member's playlist as not found for both tools", async () => {
+    const o = await t.as(t.other.id, ["library:read", "library:write"]);
+    const m = await t.as(t.mem.id, ["library:read", "library:write"]);
+    const theirs = await t.call(o.client, "create_playlist", { name: "Keep out" });
+    const id = theirs.data.playlist.id as string;
+    expect(
+      (await t.call(m.client, "remove_from_playlist", { playlistId: id, trackIds: ["x"] })).data
+        .error.code,
+    ).toBe("not_found");
+    expect(
+      (await t.call(m.client, "delete_playlist", { playlistId: id, confirmName: "Keep out" })).data
+        .error.code,
+    ).toBe("not_found");
+    expect((await t.call(o.client, "get_playlist", { playlistId: id })).isError).toBe(false);
+  });
+
+  it("needs library:write", async () => {
+    const ro = await t.as(t.mem.id, ["library:read"]);
+    const r = await t.call(ro.client, "delete_playlist", { playlistId: "x", confirmName: "x" });
+    expect(r.data.error.code).toBe("insufficient_scope");
   });
 });
 

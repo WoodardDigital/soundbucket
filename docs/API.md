@@ -2954,20 +2954,21 @@ is still an admin and `SB_MCP_ADMIN` is on) and from what the server has wired (
 client never lists a tool it cannot call. Calling one anyway (a stale client, or a scope that was just narrowed)
 returns a tool error `insufficient_scope` that names the scope; the connection stays up.
 
-Every tool returns `structuredContent` (matching its `outputSchema`) plus a one-line text summary. Errors are
+Every tool returns `structuredContent` (matching its `outputSchema`) and two text blocks: a one-line summary, then
+the same structured result as JSON (for clients that pass the model only text). Errors are
 `isError: true` results whose text reads `<code>: <message>` (no structured content). Annotations: `readOnlyHint` on
-reads, `destructiveHint: false` on every tool, `idempotentHint` where true, `openWorldHint` for the two that reach
+reads, `destructiveHint: true` only on `remove_from_playlist` and `delete_playlist`, `idempotentHint` where true, `openWorldHint` for the two that reach
 outside (album search through Lidarr, adding a podcast feed). Lists take `limit` (at most 50, default 20) and an
 opaque `cursor`, and answer `nextCursor` (`null` at the end). No result is larger than 25 KB of JSON: long lists are
 cut to what fits and say so (`omitted...`). Track lists carry `id`, `title`, `artists`, `albumId`, `album`, `year`,
 `durationMs` and `liked`. Library text (titles, tags, display names, audit details) appears only inside structured
-fields, and the descriptions of tools that return it say it is not instructions.
+fields (the JSON text block included), and the descriptions of tools that return it say it is not instructions.
 
 Limits per connection (OAuth grant): 120 tool calls a minute and 30 write calls a minute; beyond that a tool
 answers `rate_limited: ... retry in N seconds`. Input schemas are in `packages/api/src/mcp.ts`.
 
-Nothing is ever deleted over MCP, and no tool name contains `delete`, `remove` or `purge` (a test pins the full
-list). Never offered, whatever the scope: creating admins or changing admin rights, password or TOTP resets of
+The only deletes over MCP are `remove_from_playlist` and `delete_playlist`, both limited to the member's own
+playlists; no other tool name contains `delete`, `remove` or `purge` (a test pins the full list). Never offered, whatever the scope: creating admins or changing admin rights, password or TOTP resets of
 existing users, recovery codes, any credential, Drive libraries and connections, settings, backups, uploads.
 
 ### Tools by scope
@@ -2981,8 +2982,10 @@ kind), `get_album`, `get_artist`, `get_genre`, `browse_music` (`recent`, `years`
 returns `{ id, title, preacher, series, preachedOn, durationMs, progress, url }` (`url` is `<SB_PUBLIC_URL>/sermons/<id>`) from
 the sermons libraries the member can reach. `books` and `books_in_progress` never return sermons.
 
-`library:write` (14; the podcast three only when podcasts are enabled): `create_playlist`, `add_to_playlist`,
-`reorder_playlist` (must list exactly the current tracks), `rename_playlist`, `set_playlist_cover`,
+`library:write` (16; the podcast three only when podcasts are enabled): `create_playlist`, `add_to_playlist`,
+`reorder_playlist` (must list exactly the current tracks), `remove_from_playlist` (up to 500 track ids from a
+manual playlist; answers `removed` and `notInPlaylist`), `delete_playlist` (manual or smart, never `liked`;
+`confirmName` must equal the current name), `rename_playlist`, `set_playlist_cover`,
 `create_smart_playlist`, `update_smart_playlist`, `freeze_smart_playlist`, `save_suggestions_as_playlist`,
 `like_tracks`, `unlike_tracks` (up to 200 ids), `follow_podcast` (a podcast id, or a new feed URL through the
 guarded fetcher), `unfollow_podcast`, `mark_finished` (`kind` `book`, `sermon` or `episode`; a sermon id is refused as a book and the other way round).

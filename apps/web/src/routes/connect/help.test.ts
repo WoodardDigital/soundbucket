@@ -25,7 +25,9 @@ describe("Connect help page", () => {
 
   it("says what it can and can't do", () => {
     render(Help);
-    expect(screen.getByText(/can't delete anything/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/only things it can delete are songs in your playlists/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/two-factor check/)).toBeInTheDocument();
   });
 
