@@ -250,7 +250,12 @@ export function buildMcpServer(rt: McpRuntime, auth: McpAuth, ip: string | null)
         });
       }
       return finish("ok", {
-        content: [{ type: "text", text: r.text }],
+        // The spec asks for the structured result as JSON text too: many clients only pass the
+        // model the text blocks, so without it the model sees just the one-line summary.
+        content: [
+          { type: "text", text: r.text },
+          { type: "text", text: body },
+        ],
         structuredContent: r.data,
       });
     } catch (err) {

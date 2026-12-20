@@ -147,6 +147,32 @@ describe("scope failures keep the connection up and name the scope", () => {
   });
 });
 
+describe("results reach clients that only read text", () => {
+  it("sends the summary line, then the full structured result as JSON text", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
+    for (const [name, args] of [
+      ["search", { query: "Alpha" }],
+      ["browse_music", { view: "recent" }],
+      ["list_playlists", {}],
+    ] as const) {
+      const r = await client.callTool({ name, arguments: args });
+      expect(r.isError, name).not.toBe(true);
+      const blocks = r.content as { type: string; text: string }[];
+      expect(blocks.map((b) => b.type)).toEqual(["text", "text"]);
+      expect(JSON.parse(blocks[1]?.text ?? ""), name).toEqual(r.structuredContent);
+    }
+    const s = await client.callTool({ name: "search", arguments: { query: "Alpha" } });
+    expect((s.content as { text: string }[])[1]?.text).toContain(t.alpha.albumId);
+  });
+
+  it("keeps errors to one '<code>: <message>' line", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read"]);
+    const r = await client.callTool({ name: "get_album", arguments: { albumId: "nope" } });
+    expect(r.isError).toBe(true);
+    expect((r.content as unknown[]).length).toBe(1);
+  });
+});
+
 describe("member read tools", () => {
   it("whoami, search, albums, artists, genres and browsing", async () => {
     const { client } = await t.as(t.mem.id, ["library:read"]);
