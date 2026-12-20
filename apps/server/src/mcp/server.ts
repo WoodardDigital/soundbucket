@@ -238,7 +238,7 @@ export function buildMcpServer(rt: McpRuntime, auth: McpAuth, ip: string | null)
     try {
       const r = await known.run(parsed.data as never, ctx);
       const body = JSON.stringify(r.data);
-      if (body.length > MAX_RESULT_BYTES) {
+      if (Buffer.byteLength(body, "utf8") > MAX_RESULT_BYTES) {
         return finish(
           "error",
           errorResult("result_too_large", "the result is too large; ask for fewer items"),

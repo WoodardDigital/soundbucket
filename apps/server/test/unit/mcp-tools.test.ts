@@ -480,6 +480,43 @@ describe("removing tracks and deleting playlists", () => {
     expect(got.data.tracks.map((x: { id: string }) => x.id)).toEqual([one, three]);
   });
 
+  it("points Liked Songs at unlike_tracks", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
+    const r = await t.call(client, "remove_from_playlist", {
+      playlistId: "liked",
+      trackIds: [t.alpha.trackIds[0]],
+    });
+    expect(r.data.error.code).toBe("invalid_request");
+    expect(r.data.error.message).toContain("unlike_tracks");
+  });
+
+  it("deletes a smart playlist and audits the name and kind", async () => {
+    const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
+    const smart = await t.call(client, "create_smart_playlist", {
+      name: "Smart doomed",
+      rules: {
+        match: "all",
+        rules: [{ field: "genre", op: "is", value: "Rock" }],
+        sort: { field: "title", order: "asc" },
+        limit: 50,
+      },
+    });
+    const id = smart.data.playlist.id as string;
+    const ok = await t.call(client, "delete_playlist", {
+      playlistId: id,
+      confirmName: "Smart doomed",
+    });
+    expect(ok.isError, ok.text).toBe(false);
+    const row = t
+      .audit("mcp.write")
+      .find((r) => r.details?.playlistId === id && r.details?.tool === "delete_playlist");
+    expect(row?.details).toMatchObject({
+      tool: "delete_playlist",
+      name: "Smart doomed",
+      kind: "smart",
+    });
+  });
+
   it("refuses smart playlists for removal", async () => {
     const { client } = await t.as(t.mem.id, ["library:read", "library:write"]);
     const smart = await t.call(client, "create_smart_playlist", {

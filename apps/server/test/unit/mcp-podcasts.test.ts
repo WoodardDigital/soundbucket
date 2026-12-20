@@ -107,7 +107,7 @@ describe("podcast detail, episode notes and refresh", () => {
           title: "Detail Show",
           author: "Bea",
           extra:
-            "<description><![CDATA[<p>A show <b>about</b> things &amp; stuff</p>]]></description>",
+            "<description><![CDATA[<p>A show <b>about</b> things &amp; stuff when x &lt; 5 and y &gt; 3</p>]]></description>",
           items: [1, 2, 3].map((n) => ({
             guid: `d${n}`,
             title: `Part ${n}`,
@@ -133,7 +133,17 @@ describe("podcast detail, episode notes and refresh", () => {
         canRefresh: true,
       });
       expect(got.data.podcast.description).toContain("A show about things & stuff");
-      expect(got.data.podcast.description).not.toContain("<");
+      expect(got.data.podcast.description).not.toContain("<b>");
+      // the stored (already plain) description passes through unchanged, as the app shows it
+      expect(got.data.podcast.description).toBe(
+        e.pods.queries.getPodcast(
+          w.listener.id,
+          { libraryIds: [w.lib.id], grants: new Map() } as never,
+          podcastId,
+        )?.description,
+      );
+      // library text stays out of the one-line summary
+      expect(got.text).toBe("Podcast: 3 episodes.");
       expect(got.data.total).toBe(3);
       expect(got.data.episodes.map((x: { title: string }) => x.title)).toEqual([
         "Part 1",

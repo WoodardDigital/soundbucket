@@ -1,7 +1,8 @@
 /**
  * Phase 9b: input and output schemas of the MCP tools (`POST /mcp`). The server turns these into the
  * tools' JSON Schemas and validates every call with them. Text that comes from the library (titles,
- * tags, podcast descriptions, display names, audit details) only ever appears in structured fields.
+ * tags, podcast descriptions, display names, audit details) only ever appears in structured fields and in
+ * the JSON text copy of them, never in a tool's one-line summary.
  */
 import { z } from "zod";
 import { RadioSeed, SmartRules } from "./music.js";

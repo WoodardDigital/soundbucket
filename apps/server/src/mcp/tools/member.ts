@@ -798,22 +798,13 @@ const listPodcasts = defineTool({
   },
 });
 
-/** Show notes and descriptions arrive as feed HTML: plain text, capped, for the assistant. */
-function plainText(html: string | null, max: number): string | null {
-  if (!html) return null;
-  const text = html
-    .replace(/<(br|\/p|\/li|\/div)\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n\s*\n+/g, "\n\n")
-    .trim();
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+/** Descriptions are already plain text (`htmlToText` at feed ingest, capped there); only shorten. */
+function capText(text: string | null, max: number): string | null {
+  if (!text) return null;
+  if (text.length <= max) return text;
+  // Never cut a surrogate pair in half.
+  const end = /[\uD800-\uDBFF]/.test(text.charAt(max - 1)) ? max - 1 : max;
+  return `${text.slice(0, end)}…`;
 }
 
 const sermonOut = (ctx: ToolCtx, s: SermonSummary) => ({
@@ -832,7 +823,7 @@ const sermonOut = (ctx: ToolCtx, s: SermonSummary) => ({
 const listSermons = defineTool({
   name: "list_sermons",
   title: "Sermons",
-  description: `Browse sermons, newest first by default. Filter by preacherId, seriesId, words (query) or status (unplayed, inprogress, played). The first page also lists every preacher and series with ids and counts. Sermons are their own section: books tools never return them.${UNTRUSTED}`,
+  description: `Browse sermons, newest first by default. Filter by preacherId, seriesId, words (query) or status (unplayed, inprogress, played). The first page also lists the preachers and series with ids and counts (preachersTotal/seriesTotal appear when the lists are cut short; use query to narrow). Sermons are their own section: books tools never return them.${UNTRUSTED}`,
   scope: "library:read",
   kind: "read",
   idempotent: true,
@@ -867,8 +858,12 @@ const listSermons = defineTool({
     };
     if (offset === 0) {
       const f = m.sermons.facets(libraryIds, a.preacherId);
-      out.preachers = withinBudget(f.preachers, 3_000).items;
-      out.series = withinBudget(f.series, 3_000).items;
+      const preachers = withinBudget(f.preachers, 3_000);
+      const series = withinBudget(f.series, 3_000);
+      out.preachers = preachers.items;
+      out.series = series.items;
+      if (preachers.items.length < f.preachers.length) out.preachersTotal = f.preachers.length;
+      if (series.items.length < f.series.length) out.seriesTotal = f.series.length;
     }
     return result(`${r.total} sermon${r.total === 1 ? "" : "s"}.`, out);
   },
@@ -940,12 +935,12 @@ const getPodcast = defineTool({
       })),
       16_000,
     );
-    return result(`${p.title}: ${eps.total} episodes.`, {
+    return result(`Podcast: ${eps.total} episodes.`, {
       podcast: {
         id: p.id,
         title: p.title,
         author: p.author,
-        description: plainText(p.description, 1_500),
+        description: capText(p.description, 1_500),
         siteUrl: p.siteUrl,
         episodeCount: p.episodeCount,
         unplayedCount: p.unplayedCount,
@@ -966,7 +961,7 @@ const getPodcast = defineTool({
 const getEpisode = defineTool({
   name: "get_episode",
   title: "Get a podcast episode",
-  description: `One podcast episode with its show notes (as plain text, shortened when long), length and the member's progress.${UNTRUSTED}`,
+  description: `One podcast episode with its show notes (plain text, up to 4,000 characters), length and the member's progress.${UNTRUSTED}`,
   scope: "library:read",
   kind: "read",
   idempotent: true,
@@ -990,7 +985,7 @@ const getEpisode = defineTool({
         number: e.number,
         type: e.type,
         progress: e.progress,
-        notes: plainText(e.description, 6_000),
+        notes: capText(e.description, 4_000),
         url: ctx.link(`/podcasts/${encodeURIComponent(e.podcastId)}`),
       },
     });
@@ -1089,10 +1084,14 @@ const removeFromPlaylist = defineTool({
   available: hasMedia,
   run(a, ctx) {
     const m = ctx.media();
+    if (a.playlistId === "liked") {
+      throw refuse("invalid_request", "to take tracks out of Liked Songs, use unlike_tracks");
+    }
     const scope = ctx.musicScope();
     const before = m.playlists.get(ctx.user.id, scope, a.playlistId);
     if (!before) throw notFound("playlist");
     const ids = [...new Set(a.trackIds)];
+    // run() is synchronous on one process, so nothing interleaves between the counts and removals.
     for (const trackId of ids) {
       if (!m.playlists.removeTrack(ctx.user.id, a.playlistId, trackId)) throw notFound("playlist");
     }
@@ -1101,7 +1100,12 @@ const removeFromPlaylist = defineTool({
     const removed =
       before.trackCount + before.unavailableCount - (after.trackCount + after.unavailableCount);
     ctx.audit("mcp.write", {
-      details: { tool: "remove_from_playlist", playlistId: after.id, removed },
+      details: {
+        tool: "remove_from_playlist",
+        playlistId: after.id,
+        removed,
+        trackIds: ids.slice(0, 50),
+      },
     });
     return result(`Removed ${removed} track${removed === 1 ? "" : "s"}.`, {
       playlist: trimPlaylist(ctx, after),
@@ -1125,13 +1129,15 @@ const deletePlaylist = defineTool({
   run(a, ctx) {
     const m = ctx.media();
     if (a.playlistId === "liked") throw refuse("invalid_request", "Liked Songs can't be deleted");
-    const p = m.playlists.get(ctx.user.id, ctx.musicScope(), a.playlistId);
+    const p = m.playlists.ownedRef(ctx.user.id, a.playlistId);
     if (!p) throw notFound("playlist");
     if (p.name !== a.confirmName) {
       throw refuse("invalid_request", "confirmName does not match the playlist's current name");
     }
     m.playlists.delete(ctx.user.id, p.id);
-    ctx.audit("mcp.write", { details: { tool: "delete_playlist", playlistId: p.id } });
+    ctx.audit("mcp.write", {
+      details: { tool: "delete_playlist", playlistId: p.id, name: p.name, kind: p.kind },
+    });
     return result("Playlist deleted.", { deleted: { id: p.id, name: p.name } });
   },
 });
@@ -1360,7 +1366,6 @@ const refreshPodcast = defineTool({
     "Ask the server to fetch a podcast's feed now instead of waiting for its schedule. Only for shows the member added, or in libraries they administer (get_podcast says canRefresh). New episodes appear a little later.",
   scope: "library:write",
   kind: "write",
-  idempotent: true,
   openWorld: true,
   input: McpRefreshPodcastInput,
   output: Loose({ podcastId: z.string(), queued: z.literal(true) }),
@@ -1376,7 +1381,6 @@ const refreshPodcast = defineTool({
         "only the member who added this show or a library admin can refresh it; it refreshes on its own schedule",
       );
     }
-    p.service.requireEnabled();
     const lim = ctx.env.h.svc.rateLimiters.feedWrite.hit(ctx.auth.grant.id);
     if (!lim.allowed) throw refuse("rate_limited", `retry in ${lim.retryAfterSec}s`);
     // Only poll the feed: re-queueing failed copies is a storage write left to the app.

@@ -433,6 +433,12 @@ export function createPlaylistService(deps: {
       return this.update(userId, scope, id, { name });
     },
 
+    /** The caller's playlist row without evaluating smart rules (deleting must work even when they are broken). */
+    ownedRef(userId: string, id: string): { id: string; name: string; kind: string } | null {
+      const row = owned(userId, id);
+      return row ? { id: row.id, name: row.name, kind: row.kind } : null;
+    },
+
     delete(userId: string, id: string): void {
       db.run(sql`DELETE FROM playlists WHERE id = ${id} AND user_id = ${userId}`);
     },
