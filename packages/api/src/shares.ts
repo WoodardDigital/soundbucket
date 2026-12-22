@@ -1,0 +1,101 @@
+import { z } from "zod";
+
+/**
+ * Snippet sharing: a member shares a short range of a song, episode, audiobook or sermon as a link
+ * anyone can open (`/s/<token>`). The server cuts the clip itself. `kind` is what people see:
+ * `book` and `sermon` are both items, told apart by `items.kind`.
+ */
+
+export const SHARE_KINDS = ["track", "episode", "book", "sermon"] as const;
+export const ShareKind = z.enum(SHARE_KINDS);
+export type ShareKind = z.infer<typeof ShareKind>;
+
+/** Derived, not stored: `preparing` until the clip file exists (it is rebuilt on demand), or `failed`. */
+export const SHARE_STATES = ["preparing", "ready", "failed"] as const;
+export const ShareState = z.enum(SHARE_STATES);
+export type ShareState = z.infer<typeof ShareState>;
+
+export const SHARE_FAILURES = [
+  "source_unavailable",
+  "unsupported_audio",
+  "too_large",
+  "build_failed",
+] as const;
+export const ShareFailure = z.enum(SHARE_FAILURES);
+export type ShareFailure = z.infer<typeof ShareFailure>;
+
+/** Server settings a client needs to draw the share sheet. */
+export const ShareLimits = z.object({
+  /** False: no new links; clients hide the Share button. */
+  enabled: z.boolean(),
+  /** Shortest clip, fixed (5 s). */
+  minMs: z.number(),
+  maxMusicMs: z.number(),
+  /** Episodes, audiobooks and sermons. */
+  maxSpokenMs: z.number(),
+  ttlDays: z.number(),
+  /** Active (not expired, not revoked) links per member. */
+  maxActive: z.number(),
+});
+export type ShareLimits = z.infer<typeof ShareLimits>;
+
+export const ShareOut = z.object({
+  id: z.string(),
+  kind: ShareKind,
+  /** Track id, episode id or item id. */
+  targetId: z.string(),
+  title: z.string(),
+  /** Artist, podcast name, author or preacher (a snapshot from creation). */
+  subtitle: z.string().nullable(),
+  /** The range actually used (item-level for books and sermons). */
+  startMs: z.number(),
+  endMs: z.number(),
+  createdAt: z.number(),
+  expiresAt: z.number(),
+  state: ShareState,
+  failure: ShareFailure.nullable(),
+  /** Absolute link (`SB_PUBLIC_URL` or the request's origin). */
+  url: z.string(),
+  /** `/s/<token>` */
+  path: z.string(),
+  playCount: z.number(),
+  lastPlayedAt: z.number().nullable(),
+});
+export type ShareOut = z.infer<typeof ShareOut>;
+
+/** `POST /api/shares` */
+export const ShareCreate = z.object({
+  kind: ShareKind,
+  id: z.string().min(1).max(100),
+  /** Integers, milliseconds from the start of the item (the track, episode or whole book). */
+  startMs: z.number(),
+  endMs: z.number(),
+});
+export type ShareCreate = z.infer<typeof ShareCreate>;
+
+/** `GET /api/shares` */
+export const SharesResponse = z.object({
+  limits: ShareLimits,
+  shares: z.array(ShareOut),
+});
+export type SharesResponse = z.infer<typeof SharesResponse>;
+
+export const AdminShareOut = ShareOut.extend({
+  userId: z.string(),
+  username: z.string(),
+});
+export type AdminShareOut = z.infer<typeof AdminShareOut>;
+
+/** `GET /api/admin/shares` */
+export const AdminSharesQuery = z.object({
+  userId: z.string().min(1).max(100).optional(),
+  cursor: z.string().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type AdminSharesQuery = z.infer<typeof AdminSharesQuery>;
+
+export const AdminSharesResponse = z.object({
+  shares: z.array(AdminShareOut),
+  nextCursor: z.string().nullable(),
+});
+export type AdminSharesResponse = z.infer<typeof AdminSharesResponse>;

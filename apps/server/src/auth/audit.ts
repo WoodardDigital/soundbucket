@@ -80,6 +80,8 @@ export const AUDIT_ACTIONS = [
   "oauth.denied",
   "oauth.revoked",
   "oauth.refresh_reuse",
+  "share.create",
+  "share.revoke",
   "mcp.write",
   "mcp.admin_read",
   "rate_limit",

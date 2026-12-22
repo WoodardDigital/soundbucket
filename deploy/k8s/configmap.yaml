@@ -60,6 +60,12 @@ data:
   # SB_DRIVE_MAX_FILES: "50000"                  # a full run above this many audio/image files fails
   # SB_DRIVE_MAX_STREAMS_PER_USER: "6"           # playback limits; per library "4", global "16"
   # SB_DRIVE_RPS_PER_CREDENTIAL: "8"             # Google calls per second per credential
+  # Snippet sharing: public links to short clips. Clips live in /data/shares (a cache, not backed up).
+  # SB_SHARES_ENABLED: "true"
+  # SB_SHARE_MAX_MUSIC_SECONDS: "60"             # 5 to 600
+  # SB_SHARE_MAX_SPOKEN_SECONDS: "300"           # episodes, audiobooks, sermons; 5 to 1800
+  # SB_SHARE_TTL_DAYS: "30"
+  # SB_SHARE_MAX_ACTIVE_PER_USER: "100"
   # Lidarr album requests and pickup (phase 7). Off unless SB_LIDARR_URL is set; the API key and webhook
   # password go in the Secret. Needs the Tailscale egress Service: see docs/KUBERNETES.md "Lidarr (phase 7)".
   # SB_LIDARR_URL: "http://lidarr-ts.soundbucket.svc.cluster.local:8686"

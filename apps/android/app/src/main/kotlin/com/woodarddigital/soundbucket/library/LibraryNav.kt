@@ -11,6 +11,7 @@ import com.woodarddigital.soundbucket.nav.Account
 import com.woodarddigital.soundbucket.nav.AdminRequests
 import com.woodarddigital.soundbucket.nav.Drive
 import com.woodarddigital.soundbucket.nav.Music
+import com.woodarddigital.soundbucket.nav.MyShares
 import com.woodarddigital.soundbucket.nav.MusicRequests
 import com.woodarddigital.soundbucket.nav.Upload
 import com.woodarddigital.soundbucket.requests.requestsDestination
@@ -53,7 +54,8 @@ fun NavGraphBuilder.libraryDestination(nav: NavHostController, onSignOut: () -> 
             },
         )
     }
-    composable<Account> { AccountScreen(onBack = { nav.popBackStack() }, onSignOut = onSignOut) }
+    composable<Account> { AccountScreen(onBack = { nav.popBackStack() }, onSignOut = onSignOut, onMyShares = { nav.navigate(MyShares) }) }
+    composable<MyShares> { com.woodarddigital.soundbucket.shares.MySharesScreen(onBack = { nav.popBackStack() }) }
     uploadDestination(nav)
     driveDestination(nav)
     requestsDestination(nav)

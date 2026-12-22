@@ -170,11 +170,25 @@ fun PodcastDetailContent(
                 if (sheet != null) {
                     val ep = sheet.episode
                     val canPin = PodcastGating.canPin(state.show, account)
+                    val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
+                    val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
+                    val shareDuration = ep.durationMs ?: ep.progress?.durationMs
                     EpisodeSheet(
                         sheet, now, onDismiss = onCloseEpisode,
                         onPlay = { onCloseEpisode(); player.playEpisode(ep.id) },
                         played = isPlayed(ep),
                         onTogglePlayed = { player.client.markEpisodePlayed(ep.id, ep.durationMs ?: ep.progress?.durationMs ?: 0, !isPlayed(ep)); onCloseEpisode() },
+                        onShare = if (sharing) {
+                            {
+                                onCloseEpisode()
+                                shareUi.open(
+                                    com.woodarddigital.soundbucket.shares.ShareTarget(
+                                        com.woodarddigital.soundbucket.shares.ShareKind.Episode, ep.id, ep.title, ep.podcastTitle.ifBlank { state.show.title },
+                                        shareDuration ?: 0L, ep.podcastId, ep.coverHash,
+                                    ),
+                                )
+                            }
+                        } else null,
                         pin = if (canPin) {
                             PinAction(
                                 pinned = ep.pinned,
@@ -459,10 +473,11 @@ fun EpisodeSheet(
     played: Boolean = false,
     onTogglePlayed: (() -> Unit)? = null,
     pin: PinAction? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     val c = SbTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface2, contentColor = c.text) {
-        EpisodeSheetContent(sheet, now, onPlay, played = played, onTogglePlayed = onTogglePlayed, pin = pin)
+        EpisodeSheetContent(sheet, now, onPlay, played = played, onTogglePlayed = onTogglePlayed, pin = pin, onShare = onShare)
     }
 }
 
@@ -479,6 +494,8 @@ fun EpisodeSheetContent(
     played: Boolean = false,
     onTogglePlayed: (() -> Unit)? = null,
     pin: PinAction? = null,
+    /** "Share a clip"; null (sharing off, or no known length) hides it. */
+    onShare: (() -> Unit)? = null,
 ) {
     val c = SbTheme.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("episode_sheet")) {
@@ -519,6 +536,17 @@ fun EpisodeSheetContent(
                     .testTag("sheet_toggle_played"),
                 contentAlignment = Alignment.Center,
             ) { Text(if (played) "Mark as unplayed" else "Mark as played", color = c.accentText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        }
+        if (onShare != null) {
+            Box(
+                Modifier
+                    .padding(top = 4.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onShare)
+                    .testTag("sheet_share"),
+                contentAlignment = Alignment.Center,
+            ) { Text(com.woodarddigital.soundbucket.shares.ShareActionLabel, color = c.accentText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         }
         if (pin != null) {
             Box(

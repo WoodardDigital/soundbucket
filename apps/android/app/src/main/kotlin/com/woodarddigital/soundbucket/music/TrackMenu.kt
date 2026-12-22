@@ -115,6 +115,8 @@ fun trackMenuEntries(
     val nav = LocalMusicNav.current
     val downloads = LocalDownloadUi.current
     val offline = ui.collectOffline()
+    val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
+    val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
     return buildList {
         if (playlist != null) {
             add(MenuEntry("Remove from playlist", SbIcon.Trash, destructive = true, tag = "menu_remove", onClick = playlist.onRemove))
@@ -138,6 +140,11 @@ fun trackMenuEntries(
         )
         add(MenuEntry("Go to album", SbIcon.Album, tag = "menu_album") { nav.onAlbum(track.albumId) })
         add(MenuEntry("Go to artist", SbIcon.User, tag = "menu_artist") { nav.onArtist(track.albumArtist.id) })
+        if (sharing) {
+            com.woodarddigital.soundbucket.shares.trackShareTarget(track)?.let { target ->
+                add(MenuEntry(com.woodarddigital.soundbucket.shares.ShareActionLabel, SbIcon.Share, tag = "menu_share") { shareUi.open(target) })
+            }
+        }
         if (track.canDownload) {
             add(MenuEntry("Download album", SbIcon.Download, tag = "menu_download") { downloads.start(DownloadKind.ALBUM, track.albumId) })
         }

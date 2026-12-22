@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class AdminTab(val label: String) { Users("Users"), Invites("Invites"), Libraries("Libraries"), Bandwidth("Bandwidth"), Requests("Requests"), Audit("Audit") }
+enum class AdminTab(val label: String) { Users("Users"), Invites("Invites"), Libraries("Libraries"), Bandwidth("Bandwidth"), Requests("Requests"), Shares("Shares"), Audit("Audit") }
 
 /** What a link dialog shows after "Reset password" or "Create invite". */
 data class LinkDialog(val title: String, val note: String, val link: ShareLink)

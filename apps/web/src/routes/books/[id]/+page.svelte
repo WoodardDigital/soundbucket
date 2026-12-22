@@ -23,6 +23,8 @@ import { player } from "$lib/player/engine.svelte";
 import { chapterIndexAt } from "$lib/player/position";
 import { progressStore } from "$lib/progress.svelte";
 import { isSermonLibrary } from "$lib/sermons";
+import { sharesStore } from "$lib/shares/store.svelte";
+import { itemShareTarget } from "$lib/shares/targets";
 import { bookmarkStore, syncRuntime } from "$lib/sync-runtime.svelte";
 import ChapterList from "$lib/ui/ChapterList.svelte";
 import Cover from "$lib/ui/Cover.svelte";
@@ -345,6 +347,12 @@ function tabKey(e: KeyboardEvent): void {
           </button>
         {/if}
         <PinToHome class="btn-secondary fin" pin={{ type: "book", id: detail.id }} />
+        {#if sharesStore.enabled}
+          <button class="btn-secondary fin" disabled={session.offline} onclick={() => detail && sharesStore.open(itemShareTarget(detail))}>
+            <Icon name="share" size={20} />
+            Share a clip
+          </button>
+        {/if}
       </div>
 
       {#if showDownload}

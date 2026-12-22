@@ -45,6 +45,8 @@ import { LibraryScanner } from "./scan/scanner.js";
 import { ScanService } from "./scan/service.js";
 import { MusicScanner } from "./scan/strategy-music.js";
 import { createSermonsService } from "./sermons/service.js";
+import { createShares } from "./shares/service.js";
+import { shareStoreFor } from "./shares/store.js";
 import { s3LibraryPrefixes } from "./storage/write-scope.js";
 import { createUploads, type UploadsService } from "./uploads/index.js";
 import { prefixReserved, stagingOverlaps } from "./uploads/sessions.js";
@@ -526,6 +528,28 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       metrics,
       version,
     });
+    // Snippet sharing: clips are cut on demand into a local cache (not part of backups).
+    const shares = createShares({
+      db: opened.db,
+      config: config.shares,
+      tmpDir: config.tmpDir,
+      now: Date.now,
+      logger,
+      metrics,
+      libraries: auth.libraries,
+      music,
+      items,
+      podcasts,
+      storeFor: shareStoreFor(auth.libraries, registry),
+      tools: { ffmpegPath: config.scan.ffmpegPath, ffprobePath: config.scan.ffprobePath },
+      version,
+    });
+    cleanups.push(async () => {
+      await Promise.race([
+        shares.idle(),
+        new Promise((r) => setTimeout(r, opts.shutdownTimeoutMs ?? 20_000).unref()),
+      ]);
+    });
     const recovered = podcasts.recoverInterrupted();
     if (recovered > 0)
       logger.info({ recovered }, "re-queued podcast copies interrupted by shutdown");
@@ -638,6 +662,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
         radio: personal.radio,
         scans,
         podcasts,
+        shares,
         registry,
         limiter: new DownloadLimiter(config.downloads.maxPerUser, config.downloads.maxBgPerUser),
         driveLimiter: driveRuntime?.limiter,
@@ -691,6 +716,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       podcasts: config.podcasts.enabled
         ? { cron: config.podcasts.pollCron, run: () => podcasts.runPass() }
         : undefined,
+      shares: { cron: "23 * * * *", run: () => shares.purge() },
       scan: { cron: config.scan.cron, run: () => startScans("schedule") },
       enrich: enricher
         ? { cron: config.musicbrainz.cron, run: () => (enricher as MusicBrainzEnricher).runPass() }
@@ -732,6 +758,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       );
     }
     if (config.scan.onStart) startScans("startup");
+    void scheduler.runSharesJob(); // clip files of links that ended while the server was down
     scheduler.runHousekeepingJob(); // also at every start, in case the process rarely stays up for a day
     cleanups.push(() => scheduler.stop());
 

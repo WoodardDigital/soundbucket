@@ -346,6 +346,12 @@ export interface PodcastEnvOptions {
   downloads?: { maxPerUser: number; maxBgPerUser: number };
   /** Phase 9b: mount the OAuth and MCP endpoints. */
   mcp?: { admin?: boolean };
+  /** Snippet sharing: mounts the share routes (see `MediaEnvOptions.shares`). */
+  shares?: Parameters<typeof makeMediaEnv>[0] extends infer M
+    ? M extends { shares?: infer S }
+      ? S
+      : never
+    : never;
 }
 
 // --- an in-memory network: names resolve to chosen addresses, requests are answered by hand -----
@@ -419,6 +425,7 @@ export function makePodcastEnv(o: PodcastEnvOptions = {}) {
   const store = (o.store ?? new FakePodcastStore(o.readOnly)) as FakePodcastStore;
   const env = makeMediaEnv({
     mcp: o.mcp,
+    shares: o.shares,
     store,
     artDir: config.artDir,
     downloads: o.downloads,

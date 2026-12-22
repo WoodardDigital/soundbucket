@@ -17,6 +17,7 @@ import type { PodcastScope } from "../podcasts/query.js";
 import type { ProgressService } from "../progress/service.js";
 import type { ScanService } from "../scan/service.js";
 import type { SermonsService } from "../sermons/service.js";
+import type { SharesApi } from "../shares/service.js";
 import type { LibraryRef, StoreRegistry } from "../storage/registry.js";
 import type { MaybeCapable, PresignCapable, Storage } from "../storage/storage.js";
 import type { UsageService } from "../usage/service.js";
@@ -39,6 +40,8 @@ export interface MediaHttpDeps {
   home: HomeService;
   radio: RadioService;
   scans: ScanService;
+  /** Snippet sharing. Absent in bare test servers; the share routes are then not registered. */
+  shares?: SharesApi;
   /** Phase 4: podcasts. Absent in bare test servers; the podcast routes are then not registered. */
   podcasts?: PodcastsApi;
   /** One store for every library (tests, single bucket). Give this or `registry`. */

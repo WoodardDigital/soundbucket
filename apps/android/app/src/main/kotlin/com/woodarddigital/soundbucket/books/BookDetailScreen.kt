@@ -332,6 +332,9 @@ private fun Info(detail: ItemDetail, view: BookProgressView, actions: BookDetail
         canDownload = detail.canDownload,
         modifier = Modifier.padding(top = 12.dp),
     )
+    com.woodarddigital.soundbucket.shares.ShareClipAction(
+        com.woodarddigital.soundbucket.shares.bookShareTarget(detail), Modifier.padding(top = 4.dp),
+    )
 }
 
 @Composable

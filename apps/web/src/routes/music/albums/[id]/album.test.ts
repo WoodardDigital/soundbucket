@@ -88,6 +88,7 @@ vi.mock(
   async () => (await import("$lib/testing/likes-mock")).likesModule,
 );
 
+import { sharesStore } from "$lib/shares/store.svelte";
 import { fakeLikes } from "$lib/testing/likes-mock";
 import Page from "./+page.svelte";
 
@@ -144,6 +145,40 @@ beforeEach(() => {
   h.mp.current = null;
   h.mp.isCurrentContext = () => false;
   fakeLikes.reset();
+});
+
+describe("Album track menu: Share a clip", () => {
+  it("has no Share entry while sharing is off", async () => {
+    sharesStore.reset();
+    render(Page);
+    await fireEvent.click(await screen.findByRole("button", { name: "More options for Song 1-2" }));
+    const menu = within(screen.getByRole("dialog"));
+    expect(menu.getByRole("button", { name: "Add to playlist" })).toBeInTheDocument();
+    expect(menu.queryByRole("button", { name: /Share a clip/ })).toBeNull();
+  });
+
+  it("opens the Share sheet for that track when sharing is on", async () => {
+    sharesStore.limits = {
+      enabled: true,
+      minMs: 5000,
+      maxMusicMs: 60_000,
+      maxSpokenMs: 300_000,
+      ttlDays: 30,
+      maxActive: 100,
+    };
+    render(Page);
+    await fireEvent.click(await screen.findByRole("button", { name: "More options for Song 1-2" }));
+    await fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: /Share a clip/ }),
+    );
+    expect(sharesStore.target).toMatchObject({
+      kind: "track",
+      id: "t12",
+      title: "Song 1-2",
+      subtitle: "Bach",
+    });
+    sharesStore.reset();
+  });
 });
 
 describe("Album radio", () => {
@@ -228,7 +263,7 @@ describe("Album detail", () => {
     await waitFor(() => expect(h.playContext).toHaveBeenCalled());
     expect(h.playContext.mock.calls[0]?.[1]).toBeNull();
     expect(h.openFull).toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: /Song 1-2/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /^\d+\s*Song 1-2/ }));
     expect(h.playContext.mock.calls[1]?.[1]).toBe("t12");
     expect(h.playContext.mock.calls[1]?.[0]).toMatchObject({ type: "album", id: "a1" });
   });
@@ -239,7 +274,9 @@ describe("Album detail", () => {
     render(Page);
     const row = await screen.findByRole("button", { name: /Song 1-2 · playing/ });
     expect(row).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("button", { name: /Song 1-1/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: /^\d+\s*Song 1-1/ })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 
   it("download states: none, in flight, complete", async () => {
@@ -275,8 +312,8 @@ describe("Album detail", () => {
     render(Page);
     expect(await screen.findByRole("heading", { name: "Goldberg" })).toBeInTheDocument();
     expect(h.album).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: /Song 1-2/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Song 1-1/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^\d+\s*Song 1-2/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^\d+\s*Song 1-1/ })).toBeEnabled();
   });
 
   it("offline and not downloaded says You're offline", async () => {

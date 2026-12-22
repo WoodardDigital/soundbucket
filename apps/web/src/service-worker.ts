@@ -99,8 +99,12 @@ async function dropPrecache(): Promise<void> {
   }
 }
 
-/** Paths the server answers itself; the worker never serves the app shell for them. */
-const SERVER_PATHS = /^\/(?:api\/|healthz|readyz|metrics|oauth\/|mcp(?:\/|$)|\.well-known\/)/;
+/**
+ * Paths the server answers itself; the worker never serves the app shell for them. `/s/` is a shared
+ * clip's public page (snippet sharing): the server renders it, and the link is opened by people who
+ * may never have used the app.
+ */
+const SERVER_PATHS = /^\/(?:api\/|healthz|readyz|metrics|oauth\/|mcp(?:\/|$)|\.well-known\/|s\/)/;
 
 const isShellRequest = (url: URL, request: Request): boolean =>
   request.method === "GET" &&
@@ -189,6 +193,7 @@ registerRoute(
       /^\/oauth\//,
       /^\/mcp(?:\/|$)/,
       /^\/\.well-known\//,
+      /^\/s\//,
     ],
   }),
 );

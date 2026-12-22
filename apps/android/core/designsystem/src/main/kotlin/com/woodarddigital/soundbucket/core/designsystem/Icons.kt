@@ -38,6 +38,7 @@ enum class SbIcon(internal val paths: List<String>, internal val filled: Boolean
     Shield(listOf("M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z", "M9 12l2.2 2.2L15.5 10")),
     Copy(listOf("M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", "M5 15V6a2 2 0 0 1 2-2h8")),
     Check(listOf("M5 12.5l4.5 4.5L19 7.5")),
+    Share(listOf(circle(18, 5, 3), circle(6, 12, 3), circle(18, 19, 3), "M8.6 13.5l6.8 4M15.4 6.5l-6.8 4")),
 
     // Main destinations
     Home(listOf("M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z")),

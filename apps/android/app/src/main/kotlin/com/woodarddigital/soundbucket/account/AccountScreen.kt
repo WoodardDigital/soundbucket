@@ -62,6 +62,7 @@ object AccountTags {
     const val DisableTotp = "account_disable_totp"
     const val Regenerate = "account_regenerate"
     const val SignOut = "account_sign_out"
+    const val MyShares = "account_my_shares"
     fun revoke(id: String) = "account_revoke_$id"
 }
 
@@ -77,15 +78,16 @@ class AccountActions(
     val onRevoke: (String) -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onMessageShown: () -> Unit = {},
+    val onMyShares: () -> Unit = {},
 )
 
 @Composable
-fun AccountScreen(onBack: () -> Unit, onSignOut: () -> Unit, vm: AccountViewModel = hiltViewModel(), aboutVm: AboutViewModel = hiltViewModel()) {
+fun AccountScreen(onBack: () -> Unit, onSignOut: () -> Unit, onMyShares: () -> Unit = {}, vm: AccountViewModel = hiltViewModel(), aboutVm: AboutViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val actions = remember(vm, onBack, onSignOut) {
+    val actions = remember(vm, onBack, onSignOut, onMyShares) {
         AccountActions(
             onBack, { vm.setPreferences(*it) }, vm::changePassword, vm::openSheet, vm::beginTotp, vm::confirmTotp,
-            vm::disableTotp, vm::regenerateCodes, vm::revokeSession, onSignOut, vm::messageShown,
+            vm::disableTotp, vm::regenerateCodes, vm::revokeSession, onSignOut, vm::messageShown, onMyShares,
         )
     }
     val about by aboutVm.state.collectAsStateWithLifecycle()
@@ -122,6 +124,15 @@ fun AccountContent(state: AccountUiState, actions: AccountActions, modifier: Mod
                 }
             }
             if (me.podcastLibraries.isNotEmpty()) com.woodarddigital.soundbucket.podcasts.SkipDefaultsSection()
+            if (com.woodarddigital.soundbucket.shares.shareEnabled()) {
+                KitSection("Sharing") {
+                    com.woodarddigital.soundbucket.common.KitLinkRow(
+                        "My shares", "Clips you shared by link. Copy, share again or revoke them.", actions.onMyShares,
+                        trailing = { com.woodarddigital.soundbucket.core.designsystem.SbIconView(com.woodarddigital.soundbucket.core.designsystem.SbIcon.Chevron, SbTheme.colors.muted, size = 20.dp) },
+                        tag = AccountTags.MyShares,
+                    )
+                }
+            }
             PasswordSection(state, actions)
             TwoFactorSection(state, actions)
             QuotaSection(state)

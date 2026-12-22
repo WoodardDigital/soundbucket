@@ -20,6 +20,8 @@ export interface SchedulerDeps {
   enrich?: { cron: string; run(): Promise<unknown> };
   /** Phase 4: poll due podcast feeds, then retention and the preserve queue (`SB_PODCAST_POLL_CRON`). */
   podcasts?: { cron: string; run(): Promise<unknown> };
+  /** Snippet sharing: hourly purge of ended links' clip files and old rows. */
+  shares?: { cron: string; run(): Promise<unknown> };
   /** Delay of the first podcast pass after startup. Default 30 s. */
   podcastStartDelayMs?: number;
   cron: string;
@@ -92,6 +94,11 @@ export class Scheduler {
         this.deps.podcastStartDelayMs ?? 30_000,
       );
     }
+    if (this.deps.shares) {
+      this.jobs.push(
+        new Cron(this.deps.shares.cron, { ...opts, name: "shares" }, () => this.runSharesJob()),
+      );
+    }
     const delay = this.deps.catchUpDelayMs ?? 60_000;
     if (this.deps.maxAgeHours > 0) {
       this.timer = set(() => void this.runCatchUp(), delay);
@@ -147,6 +154,18 @@ export class Scheduler {
     } catch (err) {
       this.deps.metrics.backupFailures.inc({ kind: "podcasts" });
       this.deps.logger.error({ err: msg(err) }, "podcast pass failed");
+    }
+  }
+
+  /** Never throws: a failure is logged and counted. */
+  async runSharesJob(): Promise<void> {
+    if (this.stopped || !this.deps.shares) return;
+    try {
+      const res = await this.deps.shares.run();
+      this.deps.logger.info({ removed: res }, "share purge done");
+    } catch (err) {
+      this.deps.metrics.housekeepingFailures?.inc();
+      this.deps.logger.error({ err: msg(err) }, "share purge failed");
     }
   }
 

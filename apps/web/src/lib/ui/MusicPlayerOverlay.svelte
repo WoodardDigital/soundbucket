@@ -9,6 +9,8 @@ import { radioMenuItem, trackSeed } from "$lib/music/radio-menu";
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
+import { shareMenuItems } from "$lib/shares/menu";
+import { trackShareTarget } from "$lib/shares/targets";
 import Cover from "./Cover.svelte";
 import Icon from "./Icon.svelte";
 
@@ -79,6 +81,7 @@ const menuItems = $derived(
         { label: "Add to playlist", icon: "playlist-add", onselect: () => (addOpen = true) },
         likeMenuItem(track.id),
         radioMenuItem(trackSeed(track.id)),
+        ...shareMenuItems(trackShareTarget(track)),
         {
           label: "Go to album",
           icon: "album",

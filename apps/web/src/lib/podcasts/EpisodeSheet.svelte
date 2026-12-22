@@ -5,6 +5,8 @@ import { session } from "$lib/auth/session.svelte";
 import { episodeDownloads } from "$lib/offline/episode-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { watchAvailability } from "$lib/player/watch";
+import { sharesStore } from "$lib/shares/store.svelte";
+import { episodeShareTarget } from "$lib/shares/targets";
 import Sheet from "$lib/ui/Sheet.svelte";
 import { toast } from "$lib/ui/toast.svelte";
 import {
@@ -113,6 +115,12 @@ async function playIt() {
   onclose();
   await playEpisode(current);
 }
+function shareIt() {
+  if (!current) return;
+  const target = episodeShareTarget(current);
+  onclose();
+  sharesStore.open(target);
+}
 async function watchIt() {
   if (!current) return;
   onclose();
@@ -150,6 +158,10 @@ async function watchIt() {
       <button class="btn-secondary" onclick={() => void markPlayed(!played)}>
         {played ? "Mark as unplayed" : "Mark as played"}
       </button>
+      {#if sharesStore.enabled}
+        <button class="btn-secondary" disabled={session.offline} onclick={shareIt}>Share a clip</button>
+        {#if session.offline}<p class="why">Sharing needs a connection.</p>{/if}
+      {/if}
       {#if onremovehome}
         <button class="btn-secondary" disabled={session.offline} onclick={removeHome}>Remove from Home</button>
         {#if session.offline}<p class="why">You're offline.</p>{/if}

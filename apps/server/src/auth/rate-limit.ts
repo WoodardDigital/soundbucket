@@ -146,6 +146,10 @@ export interface AuthRateLimiters {
   clientErrors: RateLimiter;
   /** Failed fetch-worker token checks per clientIp: 30 per 15 min. */
   workerAuthFail: RateLimiter;
+  /** Public share pages, clips and covers (`/s/...`) per clientIp: 120 per minute. */
+  sharePublic: RateLimiter;
+  /** Share links created per user: 20 per hour. */
+  shareCreate: RateLimiter;
   /** Phase 9a: OAuth dynamic client registrations per IP: 10 per hour. */
   oauthRegister: RateLimiter;
   /** OAuth client metadata document fetches (unauthenticated `/oauth/authorize`) per IP: 20 per hour. */
@@ -185,6 +189,8 @@ export function createAuthRateLimiters(now?: () => number): AuthRateLimiters {
     drivePicker: new RateLimiter({ limit: 30, windowMs: 3_600_000, now }),
     clientErrors: new RateLimiter({ limit: 30, windowMs: 10 * 60_000, now }),
     workerAuthFail: new RateLimiter({ limit: 30, windowMs: FIFTEEN_MIN, now }),
+    sharePublic: new RateLimiter({ limit: 120, windowMs: 60_000, now }),
+    shareCreate: new RateLimiter({ limit: 20, windowMs: 3_600_000, now }),
     oauthRegister: new RateLimiter({ limit: 10, windowMs: 3_600_000, now }),
     oauthMetadata: new RateLimiter({ limit: 20, windowMs: 3_600_000, now }),
   };

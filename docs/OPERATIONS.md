@@ -183,6 +183,44 @@ See [Music libraries](#music-libraries). The MusicBrainz limit of one request pe
 
 Both enrichment URLs must be `https`, except for `localhost` or a loopback address (used by tests).
 
+### Snippet sharing
+
+A member can share a short clip of a song, podcast episode, audiobook or sermon as a link anyone can open (`/s/<token>`, no
+account). The server cuts the clip itself with `ffmpeg` (AAC-LC 128 kbit/s stereo `.m4a`, tags and cover removed), so a link
+never reaches the full file. See [API.md](API.md#sharing-routessharests-routesshares-publicts).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SB_SHARES_ENABLED` | `true` | `false`: no new links (`403 sharing_disabled`) and every public link answers "ended". Clients hide the Share button. |
+| `SB_SHARE_MAX_MUSIC_SECONDS` | `60` | Longest clip of a track, 5 to 600. |
+| `SB_SHARE_MAX_SPOKEN_SECONDS` | `300` | Longest clip of an episode, audiobook or sermon, 5 to 1800. The shortest clip is 5 seconds, fixed. |
+| `SB_SHARE_TTL_DAYS` | `30` | How long a link works, 1 to 365. |
+| `SB_SHARE_MAX_ACTIVE_PER_USER` | `100` | Active (not expired, not revoked) links per member, 1 to 10000. More gives `409 too_many_shares`. |
+| `SB_SHARES_DIR` | `<SB_DATA_DIR>/shares` | Where the clips are kept. |
+
+- **The clips are a cache.** A missing clip is rebuilt on the first request, so the folder can be deleted at any time and
+  is **not part of backups**. A clip is about 1 MB per minute. An hourly job deletes the clips of revoked and expired links
+  and any file with no row, deletes rows 30 days after the link ended (a link whose first build failed, after a day), and
+  removes leftover temporary files. A rebuild that fails later does not affect the link; it is retried on the next public
+  request (permanent causes never, others with a back-off from 1 minute to 1 hour), and a clip finished after its link was
+  revoked is deleted at once.
+- **Who can open a link.** Anyone who has it, until it expires or is revoked. A link stops working at once, whatever its
+  expiry, when the sharer is disabled or loses access to the library, when the item is removed, and when sharing is switched
+  off. The public page never shows who shared it, the library name or anything else on the server. Admins can list and revoke
+  everyone's links (Admin, `GET /api/admin/shares`).
+- **How the clip is cut.** `ffmpeg` gets the same care as scanning: a pinned demuxer, a protocol whitelist, no shell, a
+  timeout (120 seconds) and only an input this server chose: the store's own read URL, or a file it wrote itself. A podcast
+  episode that is not stored is downloaded through the same guarded fetch as every podcast download (address policy,
+  `SB_PODCAST_MAX_EPISODE_MB`, a free-space check) into a private folder under `<SB_DATA_DIR>/tmp/shares`, cut, and deleted;
+  `ffmpeg` is never given a publisher URL, and nothing is fetched when `SB_PODCASTS_ENABLED=false`. At most two clips are cut at
+  once and twenty wait (`503 share_busy` beyond that); only one enclosure download runs at a time, so a slot is always
+  free for clips from stored files. A stored copy that is a video (`.mp4`, `.m4v`) is cut like any other (its sound only).
+- **Public limits.** The three public routes share one per-address limit of 120 requests a minute, apart from the invite
+  limit. Behind a proxy or Cloudflare, set `SB_TRUSTED_PROXIES` and `SB_CLIENT_IP_HEADER` so it sees the real address, and
+  leave `/s/*` cacheable only as the responses say (the audio is `private, no-store`).
+- **Metrics:** `sb_shares_created_total`, `sb_share_plays_total`, `sb_share_clip_builds_total{result}`
+  (`ok`, `source_unavailable`, `unsupported_audio`, `too_large`, `build_failed`, `busy`).
+
 ### Podcasts
 
 Podcast libraries (phase 4a). The server polls RSS feeds, plays episodes from the publisher or from a copy in
@@ -1575,6 +1613,9 @@ The compose file runs a health check against `/readyz`. Docker marks the contain
 | `sb_musicbrainz_genres_total{source}` | counter | Genre lookups: `release_group`, `artist`, `none` (neither had genres) or `error` (retried by a later pass). |
 | `sb_musicbrainz_pending` | gauge | Albums waiting for enrichment. Read at scrape time. It counts pending albums even while enrichment is off. |
 | `sb_plays_total` | counter | Track plays recorded in the play history. A replayed play is not counted. |
+| `sb_shares_created_total` | counter | Snippet share links created. |
+| `sb_share_plays_total` | counter | Plays of shared clips (a request from byte 0, once per link and address per 10 minutes). |
+| `sb_share_clip_builds_total{result}` | counter | Clip builds by result: `ok`, `source_unavailable`, `unsupported_audio`, `too_large`, `build_failed`, and `busy` (refused, the queue was full). |
 | `sb_playlists` | gauge | Playlists, all users. Read at scrape time. |
 | `sb_files_missing{library}` | gauge | Files with `missing_since` set. Read at scrape time. |
 | `sb_stream_urls_issued_total` | counter | Presigned stream URLs handed out. |

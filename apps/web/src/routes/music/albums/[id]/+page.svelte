@@ -16,11 +16,11 @@ import PinToHome from "$lib/home/PinToHome.svelte";
 import AddToPlaylistSheet from "$lib/music/AddToPlaylistSheet.svelte";
 import DownloadButton from "$lib/music/detail/DownloadButton.svelte";
 import DownloadNote from "$lib/music/detail/DownloadNote.svelte";
-import { likeAllMenuItem } from "$lib/music/like-menu";
+import { likeAllMenuItem, likeMenuItem } from "$lib/music/like-menu";
 import { longpress } from "$lib/music/longpress";
 import { playTracks } from "$lib/music/play";
 import RowMenu from "$lib/music/RowMenu.svelte";
-import { radioMenuItem } from "$lib/music/radio-menu";
+import { radioMenuItem, trackSeed } from "$lib/music/radio-menu";
 import SelectButton from "$lib/music/SelectButton.svelte";
 import SelectionBar from "$lib/music/SelectionBar.svelte";
 import SelectMark from "$lib/music/SelectMark.svelte";
@@ -28,6 +28,8 @@ import { Selection } from "$lib/music/selection.svelte";
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
+import { shareMenuItems } from "$lib/shares/menu";
+import { trackShareTarget } from "$lib/shares/targets";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import { toast } from "$lib/ui/toast.svelte";
@@ -40,6 +42,9 @@ let loading = $state(true);
 let failure = $state<"offline" | "notfound" | "error" | null>(null);
 let menu = $state(false);
 let addOpen = $state(false);
+let trackMenu = $state(false);
+let menuTrack = $state<TrackSummary | null>(null);
+let addTrackOpen = $state(false);
 let token = 0;
 
 async function load(albumId: string): Promise<void> {
@@ -120,6 +125,27 @@ function tap(t: TrackSummary, e: MouseEvent): void {
   if (sel.active) sel.click(order, t.id, e.shiftKey);
   else void playFrom(t);
 }
+
+function openTrackMenu(t: TrackSummary): void {
+  menuTrack = t;
+  trackMenu = true;
+}
+
+const trackItems = $derived.by(() => {
+  const t = menuTrack;
+  if (!t) return [];
+  return [
+    {
+      label: "Add to playlist",
+      icon: "playlist-add",
+      disabled: offline,
+      onselect: () => (addTrackOpen = true),
+    },
+    likeMenuItem(t.id),
+    radioMenuItem(trackSeed(t.id)),
+    ...shareMenuItems(trackShareTarget(t)),
+  ];
+});
 
 function available(t: TrackSummary): boolean {
   return !offline || musicDownloads.isTrackDownloaded(t.id);
@@ -268,6 +294,11 @@ const idle = "Streams from the server · tap the download icon to keep it offlin
             <span class="name">{r.track.title}{cur ? " · playing" : ""}</span>
             <span class="len">{ok ? formatTrackTime(r.track.durationMs) : "Unavailable"}</span>
           </button>
+          {#if !sel.active}
+            <button class="more" aria-label="More options for {r.track.title}" onclick={() => openTrackMenu(r.track)}>
+              <Icon name="more" size={20} />
+            </button>
+          {/if}
         </li>
       {/each}
     </ol>
@@ -311,6 +342,10 @@ const idle = "Streams from the server · tap the download icon to keep it offlin
     bind:open={addOpen}
     target={{ kind: "album", id: detail.id, title: detail.title }}
   />
+  <RowMenu bind:open={trackMenu} title={menuTrack?.title ?? "More"} items={trackItems} />
+  {#if menuTrack}
+    <AddToPlaylistSheet bind:open={addTrackOpen} target={{ kind: "track", track: menuTrack }} />
+  {/if}
 {/if}
 
 <style>
@@ -447,7 +482,22 @@ const idle = "Streams from the server · tap the download icon to keep it offlin
     text-transform: uppercase;
     color: var(--muted);
   }
+  .tracks li:not(.disc) {
+    display: flex;
+    align-items: center;
+  }
+  .more {
+    width: 48px;
+    height: 48px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
   .row {
+    flex: 1;
+    min-width: 0;
     width: 100%;
     display: flex;
     align-items: center;

@@ -55,6 +55,7 @@ fun ShellHost(onEnrol: () -> Unit, onSignedOut: () -> Unit, vm: ShellViewModel =
     val downloads: DownloadUiViewModel = hiltViewModel()
     val library: LibraryUiViewModel = hiltViewModel()
     val homePins: com.woodarddigital.soundbucket.home.HomePinsViewModel = hiltViewModel()
+    val share: com.woodarddigital.soundbucket.shares.ShareViewModel = hiltViewModel()
     var expanded by rememberSaveable { mutableStateOf(false) }
     val ui = remember(player) { PlayerUi(player.client) { expanded = true } }
     // Start the player service connection once signed in; it restores the last item paused.
@@ -66,6 +67,7 @@ fun ShellHost(onEnrol: () -> Unit, onSignedOut: () -> Unit, vm: ShellViewModel =
     CompositionLocalProvider(
         LocalPlayerUi provides ui, LocalDownloadUi provides downloads.ui,
         LocalLibraryUi provides library.ui, LocalMusicNav provides musicNav,
+        com.woodarddigital.soundbucket.shares.LocalShareUi provides share,
         com.woodarddigital.soundbucket.home.LocalHomePins provides homePins.pins,
     ) {
         MainShell(
@@ -78,7 +80,7 @@ fun ShellHost(onEnrol: () -> Unit, onSignedOut: () -> Unit, vm: ShellViewModel =
                     onArtist = { nav.navigate(Artist(it)) },
                 )
             },
-            overlay = { LibraryMessages(library.ui) },
+            overlay = { LibraryMessages(library.ui); com.woodarddigital.soundbucket.shares.ShareSheetHost(share) },
             // Any tab closes the full player and goes to that tab.
             onTabTap = { expanded = false },
         ) {

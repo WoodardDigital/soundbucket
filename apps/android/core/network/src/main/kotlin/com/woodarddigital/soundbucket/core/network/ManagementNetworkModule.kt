@@ -38,4 +38,7 @@ object ManagementNetworkModule {
 
     @Provides @Singleton
     fun requestsManageApi(client: OkHttpClient, json: Json): RequestsManageApi = buildRequestsManageApi(client, json)
+
+    @Provides @Singleton
+    fun sharesApi(client: OkHttpClient, json: Json): SharesApi = buildSharesApi(client, json)
 }

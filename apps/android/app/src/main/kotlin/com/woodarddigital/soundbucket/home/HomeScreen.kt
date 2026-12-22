@@ -186,6 +186,18 @@ fun HomeScreen(
 /** An episode whose More menu is open on Home. */
 private data class EpisodeMenu(val id: String, val title: String)
 
+/** The share target for an episode on Home; its length is not in the list data, so the sheet reads it. */
+private fun homeEpisodeShareTarget(state: HomeUiState, id: String): com.woodarddigital.soundbucket.shares.ShareTarget? {
+    val rows = state.rows?.flatMap { it.episodes } ?: state.newEpisodes
+    rows.firstOrNull { it.key == id }?.let {
+        return com.woodarddigital.soundbucket.shares.ShareTarget(com.woodarddigital.soundbucket.shares.ShareKind.Episode, id, it.title, it.showTitle, 0, it.podcastId, it.coverHash)
+    }
+    val cards = state.rows?.flatMap { it.continueCards } ?: state.continueCards
+    return cards.firstOrNull { it.episodeId == id }?.let {
+        com.woodarddigital.soundbucket.shares.ShareTarget(com.woodarddigital.soundbucket.shares.ShareKind.Episode, id, it.title, it.coverTitle, 0, it.targetId, it.coverHash)
+    }
+}
+
 /** Home, drawn from [state] alone: no ViewModel, no Hilt. */
 @Composable
 fun HomeContent(
@@ -237,11 +249,15 @@ fun HomeContent(
                     HomeFeedList(state, actions, selection, onMore = { id, title -> menu = EpisodeMenu(id, title) })
                 }
                 menu?.let { m ->
+                    val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
+                    val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
+                    val shareTarget = homeEpisodeShareTarget(state, m.id)
                     SbMenuSheet(
-                        listOf(
+                        listOfNotNull(
                             SbMenuItem(EpisodeSelectionText.MarkPlayed, SbIcon.Check) { actions.onMarkPlayed(listOf(m.id), true) },
                             SbMenuItem(EpisodeSelectionText.RemoveFromHome, SbIcon.EyeOff) { actions.onRemoveFromHome(listOf(m.id)) },
                             SbMenuItem(EpisodeSelectionText.Select, SbIcon.Check) { selection.value = setOf(m.id) },
+                            if (sharing && shareTarget != null) SbMenuItem(com.woodarddigital.soundbucket.shares.ShareActionLabel, SbIcon.Share) { shareUi.open(shareTarget) } else null,
                         ),
                         onDismiss = { menu = null },
                         title = m.title,

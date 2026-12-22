@@ -106,6 +106,16 @@ export interface Config {
   plays: { minSeconds: number };
   playlists: { maxPerUser: number; maxTracks: number };
   likes: { max: number };
+  /** Snippet sharing (SHARES-SPEC): clip lengths in seconds, link lifetime, per-member cap, clip cache. */
+  shares: {
+    enabled: boolean;
+    maxMusicSeconds: number;
+    maxSpokenSeconds: number;
+    ttlDays: number;
+    maxActivePerUser: number;
+    /** `SB_SHARES_DIR`, default `<dataDir>/shares`. */
+    dir: string;
+  };
   /** Phase 4: podcasts (feeds, discovery, preserve, extraction). */
   podcasts: {
     enabled: boolean;
@@ -570,6 +580,12 @@ const envSchema = z.object({
   SB_PLAYLIST_MAX_PER_USER: int(200, 1, 10_000),
   SB_PLAYLIST_MAX_TRACKS: int(5000, 1, 100_000),
   SB_LIKES_MAX: int(10_000, 100, 100_000),
+  SB_SHARES_ENABLED: bool(true),
+  SB_SHARE_MAX_MUSIC_SECONDS: int(60, 5, 600),
+  SB_SHARE_MAX_SPOKEN_SECONDS: int(300, 5, 1800),
+  SB_SHARE_TTL_DAYS: int(30, 1, 365),
+  SB_SHARE_MAX_ACTIVE_PER_USER: int(100, 1, 10_000),
+  SB_SHARES_DIR: optionalStr,
   SB_PODCASTS_ENABLED: bool(true),
   SB_PODCAST_POLL_CRON: cron("*/10 * * * *"),
   SB_PODCAST_POLL_MINUTES: int(60, 15, 1440),
@@ -1097,6 +1113,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     plays: { minSeconds: e.SB_PLAY_MIN_SECONDS },
     likes: { max: e.SB_LIKES_MAX },
+    shares: {
+      enabled: e.SB_SHARES_ENABLED,
+      maxMusicSeconds: e.SB_SHARE_MAX_MUSIC_SECONDS,
+      maxSpokenSeconds: e.SB_SHARE_MAX_SPOKEN_SECONDS,
+      ttlDays: e.SB_SHARE_TTL_DAYS,
+      maxActivePerUser: e.SB_SHARE_MAX_ACTIVE_PER_USER,
+      dir: e.SB_SHARES_DIR ?? join(dataDir, "shares"),
+    },
     playlists: { maxPerUser: e.SB_PLAYLIST_MAX_PER_USER, maxTracks: e.SB_PLAYLIST_MAX_TRACKS },
     podcasts: {
       enabled: e.SB_PODCASTS_ENABLED,

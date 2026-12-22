@@ -575,6 +575,9 @@ listed in `docs/OPERATIONS.md`; the defaults need no change. What the cluster mu
   before it starts one, and the cache can hold `SB_PODCAST_CACHE_MB` (default 2 GiB). The default 5 Gi claim is enough only
   for light use: if you preserve or use video episodes, enlarge `pvc.yaml` (and the storage class must allow expansion),
   or lower those two settings. Leftover temporary files are removed at startup, and the cache can be deleted at any time.
+- **Snippet sharing** keeps its clips in `/data/shares` (about 1 MB per minute of clip, rebuilt on demand, not backed up) and
+  downloads a stream-only episode into `/data/tmp/shares` while it cuts a clip, which needs the same egress as podcasts. Set
+  `SB_SHARES_ENABLED: "false"` to turn it off. The public pages are `/s/*`: route them to the same service as the app.
 - **In-cluster hosts are unreachable on purpose.** The address policy refuses the cluster's own ranges (pod, service and
   node networks, `*.svc.cluster.local`, `*.internal`, and CGNAT space such as Tailscale). A feed served from another
   service in the cluster works only if its host is listed in `SB_PODCAST_ALLOW_HOSTS`. That is the only way, and it is a

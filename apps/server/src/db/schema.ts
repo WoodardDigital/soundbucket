@@ -1646,3 +1646,54 @@ export const fetchWorkers = sqliteTable("fetch_workers", {
   ytdlpVersion: text("ytdlp_version"),
   revokedAt: integer("revoked_at"),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Snippet sharing (SHARES-SPEC): a link to a short, server-cut clip of a track, episode or book.
+// ---------------------------------------------------------------------------------------------
+
+export const SHARE_TARGET_TYPES = ["track", "episode", "book"] as const;
+export type ShareTargetType = (typeof SHARE_TARGET_TYPES)[number];
+export const SHARE_ITEM_KINDS = ["track", "episode", "book", "sermon"] as const;
+
+export const shares = sqliteTable(
+  "shares",
+  {
+    id: text("id").primaryKey(),
+    /**
+     * 128 random bits, base64url. Stored in clear on purpose: the link is a public address the sharer
+     * hands out, and "My shares" must be able to show it again.
+     */
+    token: text("token").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    libraryId: text("library_id")
+      .notNull()
+      .references(() => libraries.id, { onDelete: "cascade" }),
+    /** `book` covers audiobooks and sermons, as in progress. No foreign key: three tables. */
+    targetType: text("target_type", { enum: SHARE_TARGET_TYPES }).notNull(),
+    targetId: text("target_id").notNull(),
+    /** What people see; from `items.kind` for books and sermons. */
+    kind: text("kind", { enum: SHARE_ITEM_KINDS }).notNull(),
+    startMs: integer("start_ms").notNull(),
+    endMs: integer("end_ms").notNull(),
+    /** Snapshots at creation. */
+    title: text("title").notNull(),
+    subtitle: text("subtitle"),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    revokedAt: integer("revoked_at"),
+    playCount: integer("play_count").notNull().default(0),
+    lastPlayedAt: integer("last_played_at"),
+    /** When a clip was first built. A link never built (still being built, or failed) is not yet a real one. */
+    builtAt: integer("built_at"),
+    /** Failure code of the first build (create time). Later rebuild failures are not stored. */
+    buildError: text("build_error"),
+  },
+  (t) => [
+    index("shares_user_created_idx").on(t.userId, t.createdAt),
+    index("shares_expires_idx").on(t.expiresAt),
+  ],
+);
+
+export type Share = typeof shares.$inferSelect;

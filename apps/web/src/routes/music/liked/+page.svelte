@@ -21,6 +21,8 @@ import { RADIO_OFFLINE_HINT, radioMenuItem, startRadio, trackSeed } from "$lib/m
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
+import { shareMenuItems } from "$lib/shares/menu";
+import { trackShareTarget } from "$lib/shares/targets";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 
@@ -139,6 +141,7 @@ const items = $derived.by(() => {
     },
     likeMenuItem(t.id),
     radioMenuItem(trackSeed(t.id)),
+    ...shareMenuItems(trackShareTarget(t)),
     {
       label: "Go to album",
       icon: "album",

@@ -17,6 +17,8 @@ import {
   seriesLine,
   sermonAsItem,
 } from "$lib/sermons";
+import { sharesStore } from "$lib/shares/store.svelte";
+import { sermonShareTarget } from "$lib/shares/targets";
 import { syncRuntime } from "$lib/sync-runtime.svelte";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
@@ -236,6 +238,12 @@ function back(): void {
           <Icon name="check" size={20} />
           {played ? "Mark unplayed" : "Mark played"}
         </button>
+        {#if sharesStore.enabled}
+          <button class="btn-secondary fin" disabled={session.offline} onclick={() => detail && sharesStore.open(sermonShareTarget(detail))}>
+            <Icon name="share" size={20} />
+            Share a clip
+          </button>
+        {/if}
       </div>
 
       {#if showDownload}

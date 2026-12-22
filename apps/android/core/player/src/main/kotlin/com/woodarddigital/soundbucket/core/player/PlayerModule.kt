@@ -32,6 +32,7 @@ abstract class PlayerBindsModule {
     @Binds abstract fun spokenSource(impl: RepositorySpokenSource): SpokenSource
     @Binds abstract fun segmentSource(impl: RepositorySegmentSource): SegmentSource
     @Binds abstract fun playerClient(impl: MediaControllerPlayerClient): PlayerClient
+    @Binds abstract fun snippetPreview(impl: ExoSnippetPreview): SnippetPreview
     @Binds @IntoSet abstract fun streamCacheWiper(impl: StreamCacheWiper): LocalWiper
 }
 

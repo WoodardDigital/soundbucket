@@ -21,6 +21,8 @@ import { createProgressService } from "../../src/progress/service.js";
 import type { LibraryScanner } from "../../src/scan/scanner.js";
 import { ScanService } from "../../src/scan/service.js";
 import { createSermonsService } from "../../src/sermons/service.js";
+import type { BuildFn } from "../../src/shares/clip.js";
+import { createShares, type SharesApi } from "../../src/shares/service.js";
 import { UsageEstimator } from "../../src/usage/estimate.js";
 import { UsageService } from "../../src/usage/service.js";
 import type { AuthEnv } from "./auth-env.js";
@@ -206,6 +208,15 @@ export interface MediaEnvOptions extends Omit<HttpEnvOptions, "mediaDeps" | "lib
   rng?: Random;
   /** Phase 4: build the podcast services over the env's database (podcast tests only). */
   makePodcasts?: (env: AuthEnv, ctx: { metrics: Metrics; artDir: string }) => PodcastsApi;
+  /** Snippet sharing: mounts the share routes (`config` overrides the defaults, `build` fakes ffmpeg). */
+  shares?: {
+    config?: Partial<Config["shares"]>;
+    build?: BuildFn;
+    /** The clip store of a library (default: the env's store). */
+    storeFor?: (libraryId: string) => unknown;
+    headroomBytes?: number;
+    waitMs?: number;
+  };
   /** A real object store instead of the fake one. */
   store?: unknown;
   /** A `StoreRegistry` instead of one store (phase 5: a store per library bucket). */
@@ -236,6 +247,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
   let personal!: ReturnType<typeof createPersonalMusic>;
   let usage!: UsageService;
   let podcasts: PodcastsApi | undefined;
+  let shares: SharesApi | undefined;
   const clock = { t: 0 };
   const env = makeHttpEnv({
     ...opts,
@@ -302,6 +314,35 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
       }));
       podcasts = opts.makePodcasts?.(e, { metrics, artDir });
       clock.t = e.clock.t;
+      if (opts.shares) {
+        const so = opts.shares;
+        shares = createShares({
+          db: e.opened.db,
+          config: {
+            enabled: true,
+            maxMusicSeconds: 60,
+            maxSpokenSeconds: 300,
+            ttlDays: 30,
+            maxActivePerUser: 100,
+            dir: join(artDir, "..", `sb-shares-${randomUUID()}`),
+            ...so.config,
+          },
+          tmpDir: mkdtempSync(join(tmpdir(), "sb-share-tmp-")),
+          now: () => e.clock.t,
+          logger: createSilentLogger(),
+          metrics,
+          libraries: e.svc.libraries,
+          music,
+          items,
+          podcasts,
+          storeFor: (id) => (so.storeFor?.(id) ?? opts.store ?? store) as never,
+          tools: { ffmpegPath: "ffmpeg", ffprobePath: "ffprobe" },
+          version: "test",
+          build: so.build,
+          headroomBytes: so.headroomBytes,
+          waitMs: so.waitMs,
+        });
+      }
       const bookScanner = opts.makeScanner?.(e, { artDir, metrics }) ??
         opts.scanner ?? {
           scan: async () => ({ ok: true as const, counts: emptyCounts(), warnings: [] }),
@@ -327,6 +368,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
         radio: personal.radio,
         scans,
         podcasts,
+        shares,
         store: (opts.registry ? undefined : (opts.store ?? store)) as never,
         registry: opts.registry as never,
         driveLimiter: opts.driveLimiter as never,
@@ -372,6 +414,9 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
     metrics,
     artDir,
     podcasts,
+    get shares() {
+      return shares as SharesApi;
+    },
     world,
     cookieFor,
     seed: (b: SeedBook) => seedBook(env, b),

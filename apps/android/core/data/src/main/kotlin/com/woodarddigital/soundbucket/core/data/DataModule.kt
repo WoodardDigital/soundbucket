@@ -29,6 +29,7 @@ abstract class DataBindsModule {
     @Binds abstract fun accountGuard(impl: IdentityAccountGuard): AccountGuard
     @Binds abstract fun homeLayout(impl: NetworkHomeLayoutRepository): HomeLayoutRepository
     @Binds @IntoSet abstract fun homeLayoutWiper(impl: NetworkHomeLayoutRepository): LocalWiper
+    @Binds abstract fun shares(impl: NetworkSharesRepository): SharesRepository
     @Binds abstract fun requestsSeen(impl: RoomRequestsSeen): RequestsSeen
 
     /** Contributed by the modules that keep per-account files or work (downloads, stream cache). */

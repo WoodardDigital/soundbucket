@@ -16,6 +16,8 @@ import { playerMode } from "$lib/player/mode.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
 import VideoOverlay from "$lib/podcasts/VideoOverlay.svelte";
 import { progressStore } from "$lib/progress.svelte";
+import ShareSheet from "$lib/shares/ShareSheet.svelte";
+import { sharesStore } from "$lib/shares/store.svelte";
 import { swUpdate } from "$lib/sw-update.svelte";
 import { bookmarkStore, syncRuntime } from "$lib/sync-runtime.svelte";
 import { startTheme, theme } from "$lib/theme.svelte";
@@ -116,8 +118,15 @@ $effect(() => {
       downloads.reset();
       musicDownloads.reset();
       episodeDownloads.reset();
+      sharesStore.reset();
     });
   }
+});
+
+// Snippet sharing: whether the server allows it decides if any Share entry point shows. Retried when
+// the connection comes back, because a failed read leaves them hidden.
+$effect(() => {
+  if (session.status === "signed-in" && !session.offline) untrack(() => void sharesStore.load());
 });
 
 // Uploads paused by a mid-use 401 continue once the user is signed in again.
@@ -257,6 +266,7 @@ $effect(() => {
   {#if player.watching}
     <VideoOverlay />
   {/if}
+  <ShareSheet />
   <Toast />
 </div>
 

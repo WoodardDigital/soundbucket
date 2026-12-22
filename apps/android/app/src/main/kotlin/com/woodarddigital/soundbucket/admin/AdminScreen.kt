@@ -121,6 +121,7 @@ fun AdminContent(state: AdminUiState, vm: AdminCommands, onOpenQueue: () -> Unit
                     AdminTab.Libraries -> LibrariesTab(state, vm)
                     AdminTab.Bandwidth -> BandwidthTab()
                     AdminTab.Requests -> RequestsTab(state, onOpenQueue)
+                    AdminTab.Shares -> com.woodarddigital.soundbucket.shares.AdminSharesTab()
                     AdminTab.Audit -> AuditTab()
                 }
             }

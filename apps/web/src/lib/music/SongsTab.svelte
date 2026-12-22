@@ -6,6 +6,8 @@ import { api } from "../api/client";
 import { session } from "../auth/session.svelte";
 import { artistsLine, formatTrackTime, songCount } from "../format";
 import { musicDownloads } from "../offline/music-downloads.svelte";
+import { shareMenuItems } from "../shares/menu";
+import { trackShareTarget } from "../shares/targets";
 import Cover from "../ui/Cover.svelte";
 import Icon from "../ui/Icon.svelte";
 import { toast } from "../ui/toast.svelte";
@@ -117,6 +119,7 @@ const items = $derived.by(() => {
     },
     likeMenuItem(t.id),
     radioMenuItem(trackSeed(t.id)),
+    ...shareMenuItems(trackShareTarget(t)),
     {
       label: "Go to album",
       icon: "album",

@@ -232,6 +232,15 @@ private fun Info(data: SermonDetailData, view: SermonProgressView, actions: Serm
             modifier = Modifier.padding(top = 12.dp),
         )
     }
+    sermon.durationMs?.takeIf { it > 0 }?.let { duration ->
+        com.woodarddigital.soundbucket.shares.ShareClipAction(
+            com.woodarddigital.soundbucket.shares.ShareTarget(
+                com.woodarddigital.soundbucket.shares.ShareKind.Sermon, sermon.id, sermon.title,
+                sermon.preacher?.name.orEmpty(), duration, sermon.id, sermon.coverKey,
+            ),
+            Modifier.padding(top = 4.dp),
+        )
+    }
 }
 
 @Composable

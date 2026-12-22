@@ -263,7 +263,13 @@ export function serveLocalFile(
   req: FastifyRequest,
   reply: FastifyReply,
   f: LocalFile,
-  opts: { attachment: boolean; release: () => void; meter?: () => Transform },
+  opts: {
+    attachment: boolean;
+    release: () => void;
+    meter?: () => Transform;
+    /** Default `no-store`. */
+    cacheControl?: string;
+  },
 ): FastifyReply {
   let released = false;
   const release = () => {
@@ -280,7 +286,7 @@ export function serveLocalFile(
     .header("content-type", f.mime)
     .header("etag", `"${f.etag}"`)
     .header("x-content-type-options", "nosniff")
-    .header("cache-control", "no-store")
+    .header("cache-control", opts.cacheControl ?? "no-store")
     .header(
       "content-disposition",
       `${opts.attachment ? "attachment" : "inline"}; filename*=UTF-8''${encodeFilename(f.name)}`,

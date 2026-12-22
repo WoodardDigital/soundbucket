@@ -20,6 +20,9 @@ class ApiException(
     /** `youtube_not_ready` carries the episode's [state] (`downloading`, `not_downloaded`, `failed`) and a failure [reason]. */
     val state: String? = null,
     val reason: String? = null,
+    /** `invalid_range` (sharing) carries the clip length limits for the kind. */
+    val maxMs: Long? = null,
+    val minMs: Long? = null,
 ) : IOException(message, cause) {
     companion object {
         const val NETWORK = "network_error"
@@ -34,7 +37,7 @@ class ApiException(
                 ?.let { runCatching { json.decodeFromString(ApiErrorEnvelope.serializer(), it).error }.getOrNull() }
             val code = parsed?.code ?: defaultCode(status)
             val retry = retryAfterHeader?.trim()?.toIntOrNull()?.coerceAtLeast(1)
-            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason)
+            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason, maxMs = parsed?.maxMs, minMs = parsed?.minMs)
         }
 
         private fun defaultCode(status: Int): String = when (status) {

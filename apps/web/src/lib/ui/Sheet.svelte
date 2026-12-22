@@ -37,7 +37,9 @@ function onkeydown(e: KeyboardEvent) {
   }
   if (e.key !== "Tab" || !panel) return;
   const items = [
-    ...panel.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href]"),
+    ...panel.querySelectorAll<HTMLElement>(
+      "button, input, select, textarea, a[href], [role='slider'], [tabindex]:not([tabindex='-1'])",
+    ),
   ].filter((el) => !el.hasAttribute("disabled"));
   if (items.length === 0) return;
   const first = items[0] as HTMLElement;

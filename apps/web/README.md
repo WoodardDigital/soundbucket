@@ -135,3 +135,15 @@ API; this list has not been run on a phone against a real Google account.
 - [ ] Admin: the invite form shows the Can connect Google Drive switch (and the cap field when on); the user detail
   shows the switch and "Google Drive libraries" with the cap; a save that leaves them alone sends no Drive fields.
 - [ ] The service worker does not intercept `/api/drive/**` (DevTools → Network: the OAuth return is a plain navigation).
+
+### Snippet sharing
+
+Run on a phone and a desktop browser against a server with sharing on (the default) and one with `SB_SHARES_ENABLED=false`.
+
+- [ ] Sharing off: no "Share a clip" anywhere (song and episode menus, album rows, book and sermon pages, both full-screen players), no My shares row, no Shares tab in Admin.
+- [ ] Song menu, "Share a clip": the sheet opens with 30 s selected; the two handles move with arrows (1 s) and PageUp/PageDown (10 s) and by touch; the nudge buttons work; Tab stays inside the sheet.
+- [ ] Preview pauses the main player, plays only the selection, stops at its end, and leaves the queue and the saved position alone.
+- [ ] An item longer than 10 minutes (an episode, an audiobook): the overview bar appears and dragging it moves the selection with the span.
+- [ ] A multi-file audiobook: starting a clip near the end of a file says the clip stops there, and the link plays only that.
+- [ ] Create link: "Preparing your clip…", then the link with Copy (and Share… on phones). Open the link in a private window with no sign-in: the page plays the clip. Opening `/s/...` with the app installed still gets the server's page, not the app.
+- [ ] Library, My shares: Copy and Revoke (with confirmation); a revoked link then shows the "ended" page.

@@ -21,8 +21,9 @@ export interface Web {
   fallback(req: FastifyRequest, reply: FastifyReply): boolean;
 }
 
+// `/s/` is the public share page: server-rendered with its own CSP, never the app shell.
 const API_LIKE =
-  /^\/(?:api(?:\/|$)|oauth(?:\/|$)|mcp(?:\/|$)|\.well-known(?:\/|$)|healthz$|readyz$|metrics$)/;
+  /^\/(?:api(?:\/|$)|s(?:\/|$)|oauth(?:\/|$)|mcp(?:\/|$)|\.well-known(?:\/|$)|healthz$|readyz$|metrics$)/;
 const NO_CACHE_FILES = new Set([
   "index.html",
   "service-worker.js",
@@ -112,7 +113,14 @@ export function registerWeb(app: HttpApp, opts: WebOptions): Web | null {
 
   app.addHook("onSend", async (req, reply) => {
     const route = req.routeOptions.url ?? "";
-    if (route.startsWith("/api/") || API_LIKE.test(req.url.split("?", 1)[0] ?? "")) return;
+    // The route pattern too (as in server.ts): the router decodes `/%73/...` to a share route.
+    if (
+      route.startsWith("/api/") ||
+      route.startsWith("/s/") ||
+      API_LIKE.test(req.url.split("?", 1)[0] ?? "")
+    ) {
+      return;
+    }
     reply.header("x-content-type-options", "nosniff");
     const type = String(reply.getHeader("content-type") ?? "");
     if (type.startsWith("text/html")) {

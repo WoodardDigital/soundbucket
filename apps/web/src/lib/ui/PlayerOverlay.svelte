@@ -1,9 +1,12 @@
 <script lang="ts">
+import { session } from "$lib/auth/session.svelte";
 import { authorsLine, coverColors, formatClock, formatLeft, formatSpoken } from "$lib/format";
 import { downloads } from "$lib/offline/downloads.svelte";
 import { SKIP_BACK_MS, SKIP_FORWARD_MS, sleepLabel, speedLabel } from "$lib/player/controls";
 import { player } from "$lib/player/engine.svelte";
 import { isSermonLibrary } from "$lib/sermons";
+import { sharesStore } from "$lib/shares/store.svelte";
+import { spokenShareTarget } from "$lib/shares/targets";
 import ChapterList from "./ChapterList.svelte";
 import Cover from "./Cover.svelte";
 import Icon from "./Icon.svelte";
@@ -169,6 +172,11 @@ function pickChapter(startMs: number) {
         <button class="ex" aria-label="Chapters" onclick={() => (sheetOpen = true)}>
           <Icon name="list" /><span class="cap">Chapters</span>
         </button>
+        {#if sharesStore.enabled && player.target}
+          <button class="ex" disabled={session.offline} aria-label="Share a clip" onclick={() => player.target && sharesStore.open(spokenShareTarget(player.target))}>
+            <Icon name="share" /><span class="cap">Share</span>
+          </button>
+        {/if}
       </div>
     </div>
   </div>

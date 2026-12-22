@@ -126,6 +126,8 @@ class SpokenExtras(
     val onChapters: () -> Unit = {},
     /** Opens the flag menu for the segment the Skip button is showing. */
     val onSkipMenu: () -> Unit = {},
+    /** Opens the share sheet for the loaded item; null (sharing off) hides the button. */
+    val onShare: (() -> Unit)? = null,
 )
 
 /**
@@ -213,6 +215,7 @@ fun BookPlayerContent(
             }
             ExtraButton("Add bookmark", extras.onBookmark, Modifier.weight(1f)) { SbIconView(SbIcon.Bookmark, it) }
             ExtraButton("Bookmarks", extras.onBookmarks, Modifier.weight(1f)) { SbIconView(SbIcon.Chapters, it) }
+            extras.onShare?.let { share -> ExtraButton("Share", share, Modifier.weight(1f).testTag("player_share"), description = "Share a clip") { SbIconView(SbIcon.Share, it) } }
         }
     }
 }
@@ -259,6 +262,7 @@ fun EpisodePlayerContent(
             ExtraButton(sleepCaption(state.sleep), extras.onSleep, Modifier.weight(1f), active = state.sleep.mode != SleepMode.Off) {
                 SbIconView(SbIcon.Moon, it)
             }
+            extras.onShare?.let { share -> ExtraButton("Share", share, Modifier.weight(1f).testTag("player_share"), description = "Share a clip") { SbIconView(SbIcon.Share, it) } }
         }
     }
 }

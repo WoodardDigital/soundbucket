@@ -34,6 +34,8 @@ import { publicRoutes } from "./routes/public.js";
 import { type LidarrHttpDeps, requestRoutes } from "./routes/requests.js";
 import { scanRoutes } from "./routes/scan.js";
 import { sermonRoutes } from "./routes/sermons.js";
+import { shareRoutes } from "./routes/shares.js";
+import { sharePublicRoutes } from "./routes/shares-public.js";
 import { skipRoutes } from "./routes/skip.js";
 import { storageRoutes } from "./routes/storage.js";
 import { uploadRoutes } from "./routes/uploads.js";
@@ -248,6 +250,11 @@ export function buildServer(deps: ServerDeps) {
       personalMusicRoutes(app, h, deps.media);
       progressRoutes(app, h, deps.media, deps.media.db);
       scanRoutes(app, h, deps.media);
+      if (deps.media.shares) {
+        const withShares = { ...deps.media, shares: deps.media.shares };
+        shareRoutes(app, h, withShares);
+        sharePublicRoutes(app, h, withShares);
+      }
       storageRoutes(app, h, deps.media.db, deps.media);
       if (deps.media.podcasts) {
         const withPodcasts = { ...deps.media, podcasts: deps.media.podcasts };

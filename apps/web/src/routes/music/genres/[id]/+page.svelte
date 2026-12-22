@@ -21,6 +21,8 @@ import SelectButton from "$lib/music/SelectButton.svelte";
 import SelectionBar from "$lib/music/SelectionBar.svelte";
 import SelectMark from "$lib/music/SelectMark.svelte";
 import { Selection } from "$lib/music/selection.svelte";
+import { shareMenuItems } from "$lib/shares/menu";
+import { trackShareTarget } from "$lib/shares/targets";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import { toast } from "$lib/ui/toast.svelte";
@@ -125,6 +127,7 @@ const items = $derived.by(() => {
     },
     likeMenuItem(t.id),
     radioMenuItem(trackSeed(t.id)),
+    ...shareMenuItems(trackShareTarget(t)),
     {
       label: "Go to album",
       icon: "album",

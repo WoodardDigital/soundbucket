@@ -51,6 +51,10 @@ export interface Metrics {
   musicbrainzAlbums: Counter<"result">;
   musicbrainzGenres: Counter<"source">;
   playsTotal: Counter;
+  /** Snippet sharing: links created, plays of public clips, clip builds by result. */
+  sharesCreated: Counter;
+  sharePlays: Counter;
+  shareClipBuilds: Counter<"result">;
   /** Phase 8: likes and unlikes (`sb_like_writes_total{op}`). */
   likeWrites: Counter<"op">;
   /** Phase 8: seconds one smart-playlist evaluation took. */
@@ -379,6 +383,22 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
   const playsTotal = new Counter({
     name: "sb_plays_total",
     help: "Track plays recorded (replays are not counted)",
+    registers: [registry],
+  });
+  const sharesCreated = new Counter({
+    name: "sb_shares_created_total",
+    help: "Snippet share links created",
+    registers: [registry],
+  });
+  const sharePlays = new Counter({
+    name: "sb_share_plays_total",
+    help: "Plays of shared clips (a request from byte 0, once per token and address per 10 minutes)",
+    registers: [registry],
+  });
+  const shareClipBuilds = new Counter({
+    name: "sb_share_clip_builds_total",
+    help: "Shared clip builds by result (ok, source_unavailable, unsupported_audio, too_large, build_failed, busy)",
+    labelNames: ["result"],
     registers: [registry],
   });
   const likeWrites = new Counter({
@@ -880,6 +900,9 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     musicbrainzAlbums,
     musicbrainzGenres,
     playsTotal,
+    sharesCreated,
+    sharePlays,
+    shareClipBuilds,
     likeWrites,
     smartEvalSeconds,
     radioRequests,

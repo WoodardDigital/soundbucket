@@ -81,6 +81,8 @@ fun BoxScope.PlayerOverlay(
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf(Sheet.None) }
     var editing by remember { mutableStateOf<Bookmark?>(null) }
+    val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
+    val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
 
     BackHandler(enabled = expanded) { onCollapse() }
     // A closed player has no sheet and nothing to read the position for.
@@ -131,6 +133,7 @@ fun BoxScope.PlayerOverlay(
                 onBookmarks = { sheet = Sheet.Bookmarks },
                 onChapters = { sheet = Sheet.Chapters },
                 onSkipMenu = { sheet = Sheet.SkipMenu },
+                onShare = if (sharing) ({ shareUi.openLoaded(state) }) else null,
             )
             val backSeconds = (skip.first / 1000).toInt()
             val forwardSeconds = (skip.second / 1000).toInt()
@@ -289,6 +292,8 @@ private fun MoreMenu(
     val liked = ui.collectLiked()
     val offline = ui.collectOffline()
     val autoplay by ui.autoplay.collectAsState()
+    val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
+    val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
     val track = state.trackId
     val isLiked = track != null && track in liked
     val entries = buildList {
@@ -304,6 +309,9 @@ private fun MoreMenu(
                     client.startRadio(RadioSeed("track", track))
                 },
             )
+        }
+        if (sharing && track != null) {
+            add(MenuEntry(com.woodarddigital.soundbucket.shares.ShareActionLabel, SbIcon.Share, tag = "more_share") { shareUi.openLoaded(state) })
         }
         state.albumId?.takeIf { it.isNotEmpty() }?.let { add(MenuEntry("Go to album", SbIcon.Album, tag = "more_album") { onCollapse(); onAlbum(it) }) }
         state.artistId?.let { add(MenuEntry("Go to artist", SbIcon.User, tag = "more_artist") { onCollapse(); onArtist(it) }) }

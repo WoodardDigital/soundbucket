@@ -325,6 +325,7 @@ fun buildAccountApi(client: OkHttpClient, json: Json = SoundBucketJson): Account
 fun buildAdminApi(client: OkHttpClient, json: Json = SoundBucketJson): AdminApi = retrofitFor(client, json).create(AdminApi::class.java)
 fun buildUploadsApi(client: OkHttpClient, json: Json = SoundBucketJson): UploadsApi = retrofitFor(client, json).create(UploadsApi::class.java)
 fun buildDriveApi(client: OkHttpClient, json: Json = SoundBucketJson): DriveApi = retrofitFor(client, json).create(DriveApi::class.java)
+fun buildSharesApi(client: OkHttpClient, json: Json = SoundBucketJson): SharesApi = retrofitFor(client, json).create(SharesApi::class.java)
 fun buildRequestsManageApi(client: OkHttpClient, json: Json = SoundBucketJson): RequestsManageApi =
     retrofitFor(client, json).create(RequestsManageApi::class.java)
 

@@ -32,6 +32,8 @@ import { Selection } from "$lib/music/selection.svelte";
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
+import { shareMenuItems } from "$lib/shares/menu";
+import { trackShareTarget } from "$lib/shares/targets";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import Sheet from "$lib/ui/Sheet.svelte";
@@ -418,6 +420,7 @@ const rowItems = $derived.by(() => {
   });
   items.push(likeMenuItem(t.id));
   items.push(radioMenuItem(trackSeed(t.id)));
+  items.push(...shareMenuItems(trackShareTarget(t)));
   items.push({
     label: "Go to album",
     icon: "album",

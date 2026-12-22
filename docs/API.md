@@ -118,6 +118,8 @@ All limits are per process and in memory. A restart clears them. Each limit uses
 | `sensitive` | 10 failed password checks per 15 min | client IP and user | password and TOTP checks of a signed-in user |
 | `totp_account` | 10 wrong TOTP codes per 15 min | user, any IP | TOTP checks at login and in `/api/me/totp/*`. Recovery codes do not count here. |
 | `radio` | 30 requests per minute | user | `POST /api/music/radio` (phase 8) |
+| `share_create` | 20 per hour | user | `POST /api/shares` |
+| `share_public` | 120 requests per minute | client IP | `GET /s/:token`, `/s/:token/audio`, `/s/:token/cover` (not the same limit as `public_ip`) |
 
 When a limit is hit, the server returns:
 
@@ -1819,6 +1821,108 @@ a video episode can be downloaded for offline listening, also when the bucket is
 
 ---
 
+## Sharing (`routes/shares.ts`, `routes/shares-public.ts`)
+
+Snippet sharing: a member picks a short range of a song, podcast episode, audiobook or sermon and gets a link. Anyone with the
+link hears that clip on a small public page; no account is needed. The server cuts the clip itself (AAC-LC, 128 kbit/s, stereo,
+44.1 kHz, `.m4a`, a short fade in and out), so a link never reaches the full file. Links last `SB_SHARE_TTL_DAYS` (30) and can be
+revoked by the sharer or an admin. Wire types: `packages/api/src/shares.ts`. Settings: [OPERATIONS.md](OPERATIONS.md#snippet-sharing).
+
+```json
+ShareKind  = "track" | "episode" | "book" | "sermon"        // "book" is an audiobook; sermons are told apart by items.kind
+ShareState = "preparing" | "ready" | "failed"               // derived, not stored
+ShareLimits = { "enabled": true, "minMs": 5000, "maxMusicMs": 60000, "maxSpokenMs": 300000, "ttlDays": 30, "maxActive": 100 }
+ShareOut = { "id": "...", "kind": ShareKind, "targetId": "...", "title": "...", "subtitle": "..." | null,
+  "startMs": 0, "endMs": 0, "createdAt": 0, "expiresAt": 0,
+  "state": ShareState, "failure": "source_unavailable" | "unsupported_audio" | "too_large" | "build_failed" | null,
+  "url": "https://.../s/<token>", "path": "/s/<token>", "playCount": 0, "lastPlayedAt": 0 | null }
+```
+
+`url` is `SB_PUBLIC_URL` plus `path`; with no public URL it is built from the request's own origin (and is just `path` when the
+`Host` header is not a plain host name). `title` and `subtitle` (artist, podcast name, author or preacher) are snapshots from
+creation. `startMs` and `endMs` are positions in the whole item (the track, the episode, the whole audiobook or sermon) and are
+the range actually used. `state` is `ready` when the clip file exists, `preparing` while it is being cut (or will be cut on the
+first request, because the clip files are a cache), `failed` after a failed build; `failure` then says why.
+
+### GET /api/shares
+
+- Access: any session.
+- Response: `{ "limits": ShareLimits, "shares": [ShareOut] }`: the caller's active links (not expired, not revoked, not failed),
+  newest first. With sharing off (`SB_SHARES_ENABLED=false`) it still answers, with `limits.enabled: false` and an empty
+  list, so a client can hide its Share button.
+
+### POST /api/shares
+
+- Access: any session.
+- Body: `{ "kind": ShareKind, "id": "<track, episode or item id>", "startMs": 0, "endMs": 30000 }`.
+- Response `201`: `ShareOut`. The call waits up to 20 seconds for the clip: `state` is `ready`, or `preparing` when the
+  build is still running (the link already works; the public page waits too). Poll `GET /api/shares/:id` once a second.
+  A failed first build still answers `201` with `state: "failed"` and a `failure` code; that row is hidden from the lists,
+  does not count against the active limit and is removed after a day. Only the first build can do this: once a clip has
+  been built, a link stays listed, working and revocable even if a later rebuild (the clip files are a cache) fails.
+- The caller needs the `listener` role on the target's library, through the same library scopes as the stream routes. A
+  hidden or foreign target, an unknown id, or a `kind` that does not match the target (`sermon` against a book, `book`
+  against a sermon, a track id as an episode) is `404 not_found`, never `403`.
+- Range rules: whole milliseconds, `0 <= startMs < endMs`; `endMs` is clamped to the item's duration; at least 5 seconds; at
+  most `maxMusicMs` for a track and `maxSpokenMs` for an episode, audiobook or sermon.
+- Audiobooks and sermons that are split over several files: the clip comes from the file that holds `startMs`. A range that
+  runs into the next file is cut at the end of that file (the response shows the end actually used). With less than 5
+  seconds left in that file the answer is `400 range_too_short`.
+- Limits: 20 creates per hour per member (`429 rate_limited`, `Retry-After`), and `SB_SHARE_MAX_ACTIVE_PER_USER` active links
+  (`409 too_many_shares`).
+- Errors:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | A malformed body (missing field, a number sent as text). |
+| 400 | `invalid_range` | The range breaks a rule above. The error object also carries `maxMs` (the cap for this kind) and `minMs` (5000). |
+| 400 | `range_too_short` | A book or sermon range that starts less than 5 seconds before the end of its file. Move the start earlier. |
+| 403 | `sharing_disabled` | `SB_SHARES_ENABLED=false`. |
+| 404 | `not_found` | Unknown, hidden or foreign target, or a wrong `kind`. |
+| 409 | `too_many_shares` | The member already has `SB_SHARE_MAX_ACTIVE_PER_USER` active links. |
+| 429 | `rate_limited` | More than 20 creates in an hour. |
+| 503 | `share_busy` | Too many clips are waiting to be cut (2 at a time, 20 waiting). `Retry-After: 5`. |
+
+### GET /api/shares/:id
+
+- Access: any session. Response: `ShareOut`. Only the caller's own, not-revoked links; anything else is `404 not_found`.
+
+### DELETE /api/shares/:id
+
+- Access: any session; the owner, or an admin for any link. Response `204`. Sets the revocation time and deletes the clip
+  file; the public link answers `410` at once. Revoking twice is harmless. Someone else's link is `404` for a non-admin.
+  Writes the audit event `share.revoke` (`details.by` is `owner` or `admin`).
+
+### GET /api/admin/shares?userId=&cursor=&limit=
+
+- Access: admin. Query: `userId` (optional), `cursor` (the `nextCursor` of the previous page), `limit` (1 to 200, default 50).
+- Response: `{ "shares": [ShareOut + { "userId": "...", "username": "..." }], "nextCursor": "..." | null }`: the active links of
+  everyone, newest first.
+
+### Public routes
+
+No session, no cookie, `config.public`. All three share one per-address limiter, `share_public`: 120 requests a minute
+(separate from the invite and reset limiter; `429 rate_limited` with `Retry-After`). A link works when sharing is on, the
+row exists, is not revoked or expired, the sharer is not disabled and still has the `listener` role on the library, and the
+target still exists and is playable. Otherwise the answer is the same "This link has ended" page, `404` for a token that
+was never issued (or is not 22 base64url characters, which is answered without a database query) and `410` for one that
+has ended. These paths are never the web app: the app's service worker and SPA fallback leave `/s/...` alone.
+
+| Route | Answers |
+| --- | --- |
+| `GET /s/:token` | A server-rendered HTML page with no JavaScript: cover, title, subtitle, kind (Song, Podcast episode, Audiobook, Sermon), clip length, "Shared with SoundBucket" and `<audio controls preload="metadata">`. Open Graph tags (`og:title`, `og:description`, `og:image`, `og:audio`, `og:audio:type`, `og:type`) and `twitter:card=summary`. It never shows who shared it, the library or anything else on the server. Library text is HTML-escaped. |
+| `GET /s/:token/audio` | The clip: `audio/mp4`, `Accept-Ranges`, `Range` and `If-Range`, `Content-Disposition: inline`, `Cache-Control: private, no-store`. A missing file is rebuilt: the request waits up to 20 seconds, else `503 share_preparing` with `Retry-After: 5` (`503 share_busy` when the queue is full). A rebuild that failed is not retried by public requests when the cause is permanent (not audio, too large) and otherwise only after 1 minute, doubling to 1 hour. A link revoked while the request waited answers `410`. Counts a play when a request starts at byte 0, at most once per token and address per 10 minutes. |
+| `GET /s/:token/cover` | The target's cover (thumbnail size) or a placeholder image. `Cache-Control: private, max-age=300`. |
+
+The page is sent with `Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+`X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+
+Audit events: `share.create` (`details`: `shareId`, `kind`, `targetId`, `title`, `startMs`, `endMs`) and `share.revoke`.
+Every response under `/s/`, errors included, carries `Cache-Control: no-store` (or its own, see above), `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+Metrics: `sb_shares_created_total`, `sb_share_plays_total`, `sb_share_clip_builds_total{result}`.
+
+---
+
 ## Admin
 
 Every route under `/api/admin/` is admin only, checked before the body is read. A non-admin gets
@@ -2196,7 +2300,7 @@ Action names:
 `password.reset.create`, `totp.begin`, `totp.enrol`, `totp.disable`, `totp.reset`, `recovery.use`,
 `recovery.regenerate`, `session.revoke`, `user.create`, `user.update`, `user.disable`, `user.enable`,
 `invite.create`, `invite.accept`, `invite.revoke`, `library.create`, `library.update`, `library.delete`,
-`grant.set`, `grant.remove`, `rate_limit`, `podcast.add`, `podcast.update`, `podcast.remove`, `episode.pin`. The podcast
+`grant.set`, `grant.remove`, `rate_limit`, `podcast.add`, `podcast.update`, `podcast.remove`, `episode.pin`, `share.create`, `share.revoke`. The podcast
 events carry the library id, podcast id and the feed host in `details`, never the feed URL.
 
 - Errors: `400 invalid_request` (for example, `limit` out of range or an unknown `action`).

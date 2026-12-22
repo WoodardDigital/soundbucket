@@ -8,6 +8,9 @@ import {
   AdminLidarrStatus as AdminLidarrStatusSchema,
   type AdminOAuthConnectionsResponse,
   AdminOAuthConnectionsResponse as AdminOAuthConnectionsResponseSchema,
+  type AdminSharesQuery,
+  type AdminSharesResponse,
+  AdminSharesResponse as AdminSharesResponseSchema,
   type AdminUploadsResponse,
   AdminUploadsResponse as AdminUploadsResponseSchema,
   type AdminUsageResponse,
@@ -148,6 +151,11 @@ import {
   SessionResponse as SessionResponseSchema,
   type SetupStatus,
   SetupStatus as SetupStatusSchema,
+  type ShareCreate,
+  type ShareOut,
+  ShareOut as ShareOutSchema,
+  type SharesResponse,
+  SharesResponse as SharesResponseSchema,
   type SkipPrefsPut,
   type SkipPrefsResponse,
   SkipPrefsResponse as SkipPrefsResponseSchema,
@@ -194,6 +202,9 @@ export class ApiError extends Error {
   podcastId?: string;
   /** The server's `error.details` (for example the caller's numbers on `quota_exceeded`). */
   details?: unknown;
+  /** Set on `invalid_range` (snippet sharing): the cap for the kind and the shortest clip, in ms. */
+  maxMs?: number;
+  minMs?: number;
   /** Set on `already_in_library`: the album that is already there. */
   itemId?: string;
   /** Set on `youtube_not_ready`: `downloading`, `not_downloaded` or `failed`. */
@@ -316,6 +327,8 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     let itemId: string | undefined;
     let state: string | undefined;
     let reason: string | null | undefined;
+    let maxMs: number | undefined;
+    let minMs: number | undefined;
     try {
       const data = (await res.json()) as Partial<ErrorBody> & { podcastId?: string };
       if (data?.error) {
@@ -328,6 +341,10 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
         if (typeof inState === "string") state = inState;
         const inReason = (data.error as { reason?: unknown }).reason;
         if (typeof inReason === "string" || inReason === null) reason = inReason;
+        const inMax = (data.error as { maxMs?: unknown }).maxMs;
+        if (typeof inMax === "number") maxMs = inMax;
+        const inMin = (data.error as { minMs?: unknown }).minMs;
+        if (typeof inMin === "number") minMs = inMin;
         // `already_subscribed` carries the existing show's id (top level or inside `error`)
         const inner = (data.error as { podcastId?: unknown }).podcastId;
         const id = typeof inner === "string" ? inner : data.podcastId;
@@ -348,6 +365,8 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     if (itemId) err.itemId = itemId;
     if (state) err.state = state;
     if (reason !== undefined) err.reason = reason;
+    if (maxMs !== undefined) err.maxMs = maxMs;
+    if (minMs !== undefined) err.minMs = minMs;
     if (res.status === 401 && !opts.public && code === "unauthorized") hooks.onUnauthorized?.();
     throw err;
   }
@@ -674,6 +693,19 @@ export const api = {
       method: "POST",
       body,
       schema: CreateLibraryResponseSchema,
+    }),
+
+  // ---- snippet sharing ----
+  /** Works with sharing off (`limits.enabled: false`, no shares): the Share entry points hide on it. */
+  shares: () => request<SharesResponse>("/api/shares", { schema: SharesResponseSchema }),
+  createShare: (body: ShareCreate) =>
+    request<ShareOut>("/api/shares", { method: "POST", body, schema: ShareOutSchema }),
+  share: (id: string) => request<ShareOut>(`/api/shares/${enc(id)}`, { schema: ShareOutSchema }),
+  revokeShare: (id: string) => request<undefined>(`/api/shares/${enc(id)}`, { method: "DELETE" }),
+  adminShares: (q: Partial<AdminSharesQuery> = {}) =>
+    request<AdminSharesResponse>("/api/admin/shares", {
+      query: q as Record<string, string | number | undefined>,
+      schema: AdminSharesResponseSchema,
     }),
 
   // ---- album requests (phase 7) ----

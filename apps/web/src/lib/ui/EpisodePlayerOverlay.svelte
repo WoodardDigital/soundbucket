@@ -7,6 +7,8 @@ import { player } from "$lib/player/engine.svelte";
 import { CATEGORY_COLOR, SKIP_BUTTON_LABEL } from "$lib/player/skip";
 import { watchAvailability } from "$lib/player/watch";
 import { toggleDownload } from "$lib/podcasts/actions";
+import { sharesStore } from "$lib/shares/store.svelte";
+import { spokenShareTarget } from "$lib/shares/targets";
 import Cover from "./Cover.svelte";
 import Icon from "./Icon.svelte";
 import SegmentsSheet from "./SegmentsSheet.svelte";
@@ -163,6 +165,11 @@ function onchange(e: Event) {
             onclick={() => t.episode && void toggleDownload(t.episode)}
           >
             <Icon name={dlState === "complete" ? "check-circle" : "download"} /><span class="cap">{dlState === "complete" ? "Downloaded" : "Download"}</span>
+          </button>
+        {/if}
+        {#if sharesStore.enabled}
+          <button class="ex" disabled={session.offline} aria-label="Share a clip" onclick={() => sharesStore.open(spokenShareTarget(t))}>
+            <Icon name="share" /><span class="cap">Share</span>
           </button>
         {/if}
         {#if watch.shown}

@@ -6,6 +6,7 @@ import LibrariesAdmin from "$lib/admin/LibrariesAdmin.svelte";
 import LidarrStatusCard from "$lib/admin/LidarrStatusCard.svelte";
 import { shownName } from "$lib/admin/names";
 import ReportedSegmentsAdmin from "$lib/admin/ReportedSegmentsAdmin.svelte";
+import SharesAdmin from "$lib/admin/SharesAdmin.svelte";
 import YouTubeAdmin from "$lib/admin/YouTubeAdmin.svelte";
 import {
   type AdminGrant,
@@ -18,11 +19,12 @@ import {
 } from "$lib/api/client";
 import { session } from "$lib/auth/session.svelte";
 import { requestsStore } from "$lib/requests/store.svelte";
+import { sharesStore } from "$lib/shares/store.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import QuotaBar from "$lib/ui/QuotaBar.svelte";
 import { compactBytes, parseSize, type SizeUnit, toField } from "$lib/upload/format";
 
-type Tab = "users" | "invites" | "bandwidth" | "requests" | "connections" | "youtube";
+type Tab = "users" | "invites" | "bandwidth" | "requests" | "connections" | "youtube" | "shares";
 type Level = "none" | GrantRole | "listener_upload";
 
 const BASE_TABS: { id: Tab; label: string }[] = [
@@ -33,9 +35,12 @@ const BASE_TABS: { id: Tab; label: string }[] = [
   { id: "youtube", label: "YouTube" },
 ];
 // Album requests exist only when Lidarr is set up on the server.
-const TABS = $derived(
-  requestsStore.enabled ? [...BASE_TABS, { id: "requests" as Tab, label: "Requests" }] : BASE_TABS,
-);
+const TABS = $derived([
+  ...BASE_TABS,
+  // Shared clips exist only while sharing is on.
+  ...(sharesStore.enabled ? [{ id: "shares" as Tab, label: "Shares" }] : []),
+  ...(requestsStore.enabled ? [{ id: "requests" as Tab, label: "Requests" }] : []),
+]);
 const MODES: { id: MusicRequestMode; label: string }[] = [
   { id: "off", label: "Off" },
   { id: "approval", label: "Needs approval" },
@@ -671,6 +676,8 @@ function tabKey(e: KeyboardEvent): void {
       </section>
     {:else if tab === "connections"}
       <ConnectionsAdmin />
+    {:else if tab === "shares"}
+      <SharesAdmin />
     {:else if tab === "youtube"}
       <YouTubeAdmin />
       <ReportedSegmentsAdmin />

@@ -10,6 +10,7 @@ import { episodeDownloads } from "$lib/offline/episode-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
 import { badgeText, requestsStore } from "$lib/requests/store.svelte";
+import { sharesStore } from "$lib/shares/store.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import StorageSection from "$lib/ui/StorageSection.svelte";
 
@@ -54,6 +55,7 @@ async function signOut() {
   musicPlayer.unload(); // before session.clear(): it needs the user id to drop the saved session
   session.clear();
   requestsStore.reset();
+  sharesStore.reset();
   player.unload();
   downloads.reset();
   await goto("/login");
@@ -101,6 +103,16 @@ async function signOut() {
             {badgeText(requestsStore.availableCount)}
           </span>
         {/if}
+        <Icon name="chevron" size={18} />
+      </a>
+    {/if}
+    {#if sharesStore.enabled}
+      <a href="/library/shares" class="row" data-testid="shares-row">
+        <span class="ico"><Icon name="share" /></span>
+        <span class="txt">
+          <span class="t">My shares</span>
+          <span class="s">Clips you've shared as links</span>
+        </span>
         <Icon name="chevron" size={18} />
       </a>
     {/if}

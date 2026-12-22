@@ -69,6 +69,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable object Account
 
+/** My shares: the member's snippet links, opened from Account. */
+@Serializable object MyShares
+
 /** The Downloads screen (opened from the Library tab). */
 @Serializable object Downloads
 

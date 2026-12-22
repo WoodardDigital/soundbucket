@@ -11,6 +11,9 @@ data class ApiErrorBody(val code: String, val message: String = "", val podcastI
     /** `youtube_not_ready`: `downloading`, `not_downloaded` or `failed`, with [reason] for a failure. */
     val state: String? = null,
     val reason: String? = null,
+    /** `invalid_range` (sharing): the longest and shortest clip for the kind, in ms. */
+    val maxMs: Long? = null,
+    val minMs: Long? = null,
 )
 
 /** Error codes clients branch on. */
