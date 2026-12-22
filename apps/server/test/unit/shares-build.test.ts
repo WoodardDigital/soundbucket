@@ -477,15 +477,40 @@ describe.skipIf(!hasFfmpeg)("real ffmpeg", () => {
         "-c:a",
         "aac",
         "-shortest",
+        "-movflags",
+        "+faststart",
         mp4,
       ],
       { encoding: "utf8" },
     );
     expect(made.status, made.stderr).toBe(0);
     const body = readFileSync(mp4);
-    const vsrv = createServer((_req, res) => {
-      res.writeHead(200, { "content-type": "video/mp4", "content-length": body.length });
-      res.end(body);
+    // Like a real object store: Range is honoured, so ffmpeg can seek whatever its version does.
+    const vsrv = createServer((req, res) => {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+      if (!m) {
+        res.writeHead(200, {
+          "content-type": "video/mp4",
+          "content-length": body.length,
+          "accept-ranges": "bytes",
+        });
+        res.end(body);
+        return;
+      }
+      const start = Number(m[1]);
+      const end = m[2] ? Math.min(Number(m[2]), body.length - 1) : body.length - 1;
+      if (start >= body.length) {
+        res.writeHead(416, { "content-range": `bytes */${body.length}` });
+        res.end();
+        return;
+      }
+      res.writeHead(206, {
+        "content-type": "video/mp4",
+        "content-length": end - start + 1,
+        "content-range": `bytes ${start}-${end}/${body.length}`,
+        "accept-ranges": "bytes",
+      });
+      res.end(body.subarray(start, end + 1));
     });
     await new Promise<void>((r) => vsrv.listen(0, "127.0.0.1", r));
     const vbase = `http://127.0.0.1:${(vsrv.address() as AddressInfo).port}`;
@@ -508,7 +533,7 @@ describe.skipIf(!hasFfmpeg)("real ffmpeg", () => {
         out,
         tools,
       );
-      expect(r.ok).toBe(true);
+      expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
       const p = probe(out);
       expect(p.streams.map((s) => s.codec_type)).toEqual(["audio"]); // the picture is dropped
       expect(p.streams[0]?.codec_name).toBe("aac");
