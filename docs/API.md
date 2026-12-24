@@ -3096,7 +3096,7 @@ manual playlist; answers `removed` and `notInPlaylist`), `delete_playlist` (manu
 `confirmName` must equal the current name), `rename_playlist`, `set_playlist_cover`,
 `create_smart_playlist`, `update_smart_playlist`, `freeze_smart_playlist`, `save_suggestions_as_playlist`,
 `like_tracks`, `unlike_tracks` (up to 200 ids), `follow_podcast` (a podcast id, or a new feed URL through the
-guarded fetcher), `unfollow_podcast`, `refresh_podcast` (polls the feed now; only the member who added the show or a library admin,
+guarded fetcher; a feed URL is refused with `forbidden` on a connection that holds `admin:write`), `unfollow_podcast`, `refresh_podcast` (polls the feed now; only the member who added the show or a library admin,
 same rule as `POST /api/podcasts/:id/refresh`, and never re-queues failed copies), `mark_finished` (`kind` `book`, `sermon` or `episode`; a sermon id is refused as a book and the other way round).
 
 `requests` (4; only for members who may request, same caps and approval rules as the Requests page):

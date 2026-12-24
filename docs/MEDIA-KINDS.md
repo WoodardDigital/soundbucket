@@ -98,6 +98,11 @@ in most places; the rest are listed here:
 7. **Scanning (if it has its own layout or metadata):** grouping in `scan/group.ts`, metadata
    rules in `scan/metadata.ts`, a migration for new columns (drizzle-kit, so the journal and
    snapshot are included).
+8. **Sharing a clip:** decide whether the kind can be shared. If it can, add it to `ShareKind`
+   (`packages/api/src/shares.ts`), resolve it in `shares/targets.ts` with the kind's own
+   visibility rule, pick its source file in `shares/builder.ts`, and choose its cap (music or
+   spoken) in `shares/service.ts`. If it can't, `POST /api/shares` must refuse its ids; test
+   either way. See "Sharing" in `docs/API.md`.
 
 ## 4. Web checklist
 
@@ -107,6 +112,8 @@ in most places; the rest are listed here:
 4. Home cards, the search page group and the player's back-link route by kind.
 5. Old URLs: if the kind's items were ever reachable under another kind's URL, redirect
    (`/books/<sermon id>` → `/sermons/<id>`).
+6. "Share a clip" on the kind's detail page and in its player, hidden when sharing is off
+   (`lib/shares/`).
 
 ## 5. Android checklist
 
@@ -128,6 +135,8 @@ in most places; the rest are listed here:
    handed this kind's id (a 404 there is a bug, not a dead end).
 7. If player or download code only reads another kind's tables, add a thin adapter and keep it
    out of every list, with more than one guard (the kind's own table, not just a library flag).
+8. "Share a clip" on the kind's detail screen and in its player (`app/shares/ShareEntry.kt`),
+   hidden when sharing is off.
 
 ### Entry-point inventory
 
@@ -140,6 +149,7 @@ new kind:
 - Search: web page, Android, MCP.
 - Player: the "open item" link, offline copies.
 - Android Auto: browse tree, resume and voice requests.
+- Share a clip: detail page, row menus and the full-screen player, on web and Android.
 - Old URLs and stale client caches (redirects, Room rows).
 - Rollout order: which client versions will hit the new server, and what they get.
 

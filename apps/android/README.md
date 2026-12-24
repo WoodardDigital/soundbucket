@@ -194,6 +194,20 @@ Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link
   player's More menu, Add podcast, show menu, mode sheet and episode pin, gated by `PodcastGating`.
 - **Artwork fix**: the session uses `CoilBitmapLoader`, so notification and lock-screen covers go through the app's Coil/OkHttp stack.
 
+## Share a clip (0.5.0)
+
+- **What it does**: "Share a clip" makes a public link to a short part of a song, podcast episode, audiobook or sermon. The server
+  cuts the clip; the app only picks the range. Server contract: "Sharing" in `docs/API.md`.
+- **Where it is** (`shares/`): the song More menu, episode rows, the book and sermon detail screens and both full players
+  (`ShareEntry.kt`). Every entry is hidden when the server has sharing off or the item has no known length.
+- **The sheet** (`ShareSheet.kt`, `ShareRangePicker.kt`, `ShareViewModel.kt`): a two-handle range slider with nudge buttons, limits
+  from `GET /api/shares` (`ShareRange.kt`), and a preview that plays the chosen range on its own player (`core/player/SnippetPreview.kt`)
+  without touching the queue. Create link calls `POST /api/shares` and polls `GET /api/shares/:id` while the clip is `preparing`,
+  then offers Copy and the system share chooser (`ShareIntents.kt`).
+- **Lists** (`ShareLists.kt`, `MySharesViewModel.kt`): Account → My shares (copy, revoke) and a Shares section in Admin.
+- **Needs the server**: creating, listing and revoking are online only; nothing goes through the outbox.
+- `/s/...` links are not app links: they open in the browser, so a friend without the app hears the clip.
+
 ## RELEASING
 
 1. **Keystore (once)**: `keytool -genkeypair -v -keystore release.jks -alias soundbucket -keyalg RSA -keysize 4096 -validity 36500`.

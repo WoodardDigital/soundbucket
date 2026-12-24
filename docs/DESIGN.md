@@ -352,6 +352,7 @@ append-only so a wrong LWW decision is recoverable.
 - Sharing = `library_grants`. Admin sees everything. Every API query is library-scoped at the
   query layer, not filtered afterwards.
 - Trust `X-Forwarded-*` only from configured proxy CIDRs (NPM, Tailscale).
+- The one thing reachable without an account is a shared clip (`/s/<token>`, see "Sharing a clip" in section 8).
 
 ---
 
@@ -522,6 +523,29 @@ admin tabs.
 - **Admin → Connections** (a fifth tab): everyone's connections, filter by person, Disconnect behind a confirm sheet.
 - **Help** `/connect`: the `<origin>/mcp` address with a Copy button, Claude.ai, Claude apps and Claude Code
   how-tos, and what it can and can't do.
+
+### Sharing a clip
+
+Not in the approved mockups: the picker reuses the bottom Sheet, and My shares reuses the Account list rows.
+
+- **What a link is.** A member picks a range of a song, episode, audiobook or sermon. The link plays that range and
+  nothing else, to anyone, with no account. It lasts 30 days and the sharer or an admin can revoke it.
+- **The server cuts the clip.** ffmpeg re-encodes the range to a small AAC `.m4a` with a short fade and no tags, so a
+  link never hands out the original file, a presigned bucket URL or a publisher URL. Clips are a local cache
+  (`<data dir>/shares`), rebuilt on demand and left out of backups.
+- **Caps.** At least 5 seconds; at most 60 seconds of music or 5 minutes of speech; 100 active links per member and 20
+  new links an hour.
+- **The token** is 128 random bits and is stored in clear, so My shares can show the link again. Anyone who can read
+  the database can open the clips, which they could already play.
+- **When a link stops working:** expired, revoked, sharing switched off, the sharer disabled or without access, or the
+  item gone. The public page then says the link has ended.
+- **The public page** `/s/<token>` is server-rendered HTML with no script, a strict CSP, `noindex`, and its own per-IP
+  rate limit. The service worker leaves `/s/` alone.
+- **Screens.** "Share a clip" in song and episode menus, on book and sermon pages and in both full-screen players
+  opens a sheet with a two-handle slider, a preview and Create link. **Library → My shares** lists links with Copy and
+  Revoke; **Admin → Shares** lists everyone's.
+
+Details: [API.md](API.md#sharing-routessharests-routesshares-publicts), [OPERATIONS.md](OPERATIONS.md#snippet-sharing).
 
 ---
 
