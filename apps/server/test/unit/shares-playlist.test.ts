@@ -982,6 +982,26 @@ describe("the clip cache budget", () => {
     expect(existsSync(again)).toBe(true);
   });
 
+  it("deletes a clip nobody has played for the idle days, even with room to spare", async () => {
+    const w = await setup();
+    const s = await w.share(w.mixed.id);
+    const day = 86_400_000;
+    const stale = fileAt(w, s.id, 0, 400, 8 * day);
+    const recent = fileAt(w, s.id, 1, 400, 6 * day);
+    await w.x.shares.purge();
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(recent)).toBe(true);
+    // a longer rule keeps an 8-day-old clip; 0 turns the rule off
+    w.x.shares.config.cacheIdleDays = 30;
+    const kept = fileAt(w, s.id, 0, 400, 8 * day);
+    await w.x.shares.purge();
+    expect(existsSync(kept)).toBe(true);
+    w.x.shares.config.cacheIdleDays = 0;
+    const old = fileAt(w, s.id, 2, 400, 300 * day);
+    await w.x.shares.purge();
+    expect(existsSync(old)).toBe(true);
+  });
+
   it("makes room before a build, and the new clip is there for the request that waited", async () => {
     const w = await setup();
     const s = await w.share(w.mixed.id);

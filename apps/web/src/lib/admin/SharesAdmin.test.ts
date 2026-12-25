@@ -23,10 +23,23 @@ const row = (id: string, userId: string, username: string) => ({
   lastPlayedAt: null,
   userId,
   username,
+  cacheBytes: 0,
+});
+
+const summary = (o: Record<string, unknown> = {}) => ({
+  totalBytes: 1_200_000_000,
+  fileCount: 3,
+  budgetBytes: 4_000_000_000,
+  idleDays: 7,
+  links: [],
+  linkCount: 0,
+  truncated: false,
+  ...o,
 });
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.spyOn(api, "adminShareCache").mockResolvedValue(summary());
   toast.items = [];
 });
 afterEach(cleanup);
@@ -125,5 +138,103 @@ describe("Admin shares", () => {
     });
     render(SharesAdmin);
     expect(await screen.findByTestId("share-row")).toHaveTextContent("Link");
+  });
+
+  it("shows how much audio is cached, and drops the idle part when the rule is off", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({ shares: [], nextCursor: null });
+    render(SharesAdmin);
+    const line = await screen.findByTestId("share-cache-summary");
+    expect(line).toHaveTextContent(
+      "Cached audio: 1.2 GB of 4.0 GB · clips not played for 7 days are removed",
+    );
+    cleanup();
+    vi.spyOn(api, "adminShareCache").mockResolvedValue(summary({ idleDays: 0 }));
+    render(SharesAdmin);
+    const off = await screen.findByTestId("share-cache-summary");
+    expect(off).toHaveTextContent("Cached audio: 1.2 GB of 4.0 GB");
+    expect(off).not.toHaveTextContent("not played");
+  });
+
+  it("still lists the links when the cache cannot be read", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({
+      shares: [row("a", "u1", "ann")],
+      nextCursor: null,
+    });
+    vi.spyOn(api, "adminShareCache").mockRejectedValue(new Error("boom"));
+    render(SharesAdmin);
+    expect(await screen.findByTestId("share-row")).toBeInTheDocument();
+    expect(screen.queryByTestId("share-cache-summary")).toBeNull();
+  });
+
+  it("shows a row's cached size only when there is some", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({
+      shares: [{ ...row("a", "u1", "ann"), cacheBytes: 340_000_000 }, row("b", "u1", "ann")],
+      nextCursor: null,
+    });
+    render(SharesAdmin);
+    const rows = await screen.findAllByTestId("share-row");
+    expect(rows[0]).toHaveTextContent("Cached audio: 340 MB");
+    expect(rows[1]).not.toHaveTextContent("Cached audio");
+    expect(
+      within(rows[1] as HTMLElement).queryByRole("button", { name: /Clear cached audio/ }),
+    ).toBeNull();
+  });
+
+  it("clears everything after confirming, then reloads the list and the line", async () => {
+    const read = vi.spyOn(api, "adminShares").mockResolvedValue({
+      shares: [{ ...row("a", "u1", "ann"), cacheBytes: 5000 }],
+      nextCursor: null,
+    });
+    const cacheRead = vi.spyOn(api, "adminShareCache");
+    const clear = vi
+      .spyOn(api, "clearShareCache")
+      .mockResolvedValue({ files: 2, bytes: 5_000_000, skipped: 1 });
+    render(SharesAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear cache" }));
+    const dlg = await screen.findByRole("dialog", { name: "Clear the cached audio?" });
+    expect(dlg).toHaveTextContent("Links keep working");
+    expect(dlg).toHaveTextContent("rebuilt when a link is next played");
+    expect(clear).not.toHaveBeenCalled();
+    read.mockClear();
+    cacheRead.mockClear();
+    cacheRead.mockResolvedValue(summary({ totalBytes: 0, fileCount: 0 }));
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Clear cache" }));
+    await waitFor(() => expect(clear).toHaveBeenCalledWith(undefined));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await waitFor(() => expect(cacheRead).toHaveBeenCalled());
+    expect(toast.items.at(-1)?.text).toBe("Cleared 2 files (5 MB). 1 in use was kept.");
+    await waitFor(() =>
+      expect(screen.getByTestId("share-cache-summary")).toHaveTextContent("Cached audio: 0 B of"),
+    );
+  });
+
+  it("does nothing when the confirmation is cancelled, and shows a failure in the sheet", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({ shares: [], nextCursor: null });
+    const clear = vi.spyOn(api, "clearShareCache").mockRejectedValue(new Error("nope"));
+    render(SharesAdmin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear cache" }));
+    let dlg = await screen.findByRole("dialog", { name: "Clear the cached audio?" });
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Cancel" }));
+    expect(clear).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Clear cache" }));
+    dlg = await screen.findByRole("dialog", { name: "Clear the cached audio?" });
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Clear cache" }));
+    expect(await within(dlg).findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("clears one link's cached audio from its row", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({
+      shares: [{ ...row("a", "u1", "ann"), cacheBytes: 2_000_000 }],
+      nextCursor: null,
+    });
+    const clear = vi
+      .spyOn(api, "clearShareCache")
+      .mockResolvedValue({ files: 1, bytes: 2_000_000, skipped: 0 });
+    render(SharesAdmin);
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Clear cached audio for Talk a" }),
+    );
+    await waitFor(() => expect(clear).toHaveBeenCalledWith("a"));
+    expect(toast.items.at(-1)?.text).toBe("Cleared 1 file (2 MB).");
   });
 });

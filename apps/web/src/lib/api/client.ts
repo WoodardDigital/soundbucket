@@ -152,6 +152,10 @@ import {
   type SetupStatus,
   SetupStatus as SetupStatusSchema,
   SHARE_KINDS,
+  type ShareCacheClearResponse,
+  ShareCacheClearResponse as ShareCacheClearResponseSchema,
+  type ShareCacheSummary,
+  ShareCacheSummary as ShareCacheSummarySchema,
   type ShareCreate,
   type ShareOut,
   ShareOut as ShareOutSchema,
@@ -742,6 +746,15 @@ export const api = {
     request<AdminSharesResponse>("/api/admin/shares", {
       query: q as Record<string, string | number | undefined>,
       schema: tolerateUnknownKinds(AdminSharesResponseSchema),
+    }),
+  adminShareCache: () =>
+    request<ShareCacheSummary>("/api/admin/shares/cache", { schema: ShareCacheSummarySchema }),
+  /** One link's cached audio, or every link's when `shareId` is left out. Links are not changed. */
+  clearShareCache: (shareId?: string) =>
+    request<ShareCacheClearResponse>("/api/admin/shares/cache/clear", {
+      method: "POST",
+      body: shareId === undefined ? {} : { shareId },
+      schema: ShareCacheClearResponseSchema,
     }),
 
   // ---- album requests (phase 7) ----

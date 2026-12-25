@@ -6,7 +6,7 @@ import { type CoverFetcher, createCoverFetcher } from "../../src/lidarr/covers.j
 import { LidarrService } from "../../src/lidarr/service.js";
 import { emptyCounts } from "../../src/scan/scanner.js";
 import { type FakeAlbum, FakeLidarr } from "../fakes/lidarr.js";
-import { makeMediaEnv } from "./media-env.js";
+import { type MediaEnvOptions, makeMediaEnv } from "./media-env.js";
 import { seedAlbum } from "./music-seed-http.js";
 
 export const WEBHOOK_PASSWORD = "sentinel-webhook-password-0123456789";
@@ -45,6 +45,8 @@ export interface LidarrEnvOptions {
   mcp?: { admin?: boolean };
   /** Replace the real cover fetcher (no network). */
   covers?: CoverFetcher;
+  /** Snippet sharing (see `MediaEnvOptions.shares`). */
+  shares?: MediaEnvOptions["shares"];
 }
 
 /** Media env + fake Lidarr + a real LidarrService, one music library fed by Lidarr. */
@@ -97,6 +99,7 @@ export async function makeLidarrEnv(o: LidarrEnvOptions = {}) {
   const covers = o.covers ?? createCoverFetcher({ userAgent: "test" });
   const env = makeMediaEnv({
     mcp: o.mcp,
+    shares: o.shares,
     scanner: scanner as never,
     makeLidarr: ({ env: e, scans, metrics }) => {
       client = createLidarrClient({

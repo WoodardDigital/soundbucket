@@ -24,6 +24,7 @@ import { MusicError } from "../../music/rng.js";
 import type { MusicScope } from "../../music/service.js";
 import type { PodcastScope } from "../../podcasts/query.js";
 import { ProgressInputError } from "../../progress/lww.js";
+import type { SharesApi } from "../../shares/service.js";
 import type { McpAuth } from "../auth.js";
 
 /** No tool answers with more JSON than this (HARD RULE 6). */
@@ -96,6 +97,8 @@ export interface ToolCtx {
   readonly env: McpEnv;
   /** Music services (only tools registered with `needs: media` call this). */
   media(): MediaDeps;
+  /** Share links and their clip cache (only tools registered with `available: hasShares` call this). */
+  shares(): SharesApi;
   musicScope(): MusicScope;
   podcastScope(): PodcastScope;
   /** Libraries of `kind` the member can reach. */

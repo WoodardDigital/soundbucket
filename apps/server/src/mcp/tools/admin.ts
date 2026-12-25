@@ -1,6 +1,7 @@
 import {
   McpAdminApproveRequestInput,
   McpAdminAuditInput,
+  McpAdminClearShareCacheInput,
   McpAdminCreateInviteInput,
   McpAdminCreateLibraryInput,
   McpAdminCreateUserInput,
@@ -8,6 +9,7 @@ import {
   McpAdminGetUserInput,
   McpAdminLibraryGrantsInput,
   McpAdminListLibrariesInput,
+  McpAdminListSharesInput,
   McpAdminListUsersInput,
   McpAdminRejectRequestInput,
   McpAdminRenameLibraryInput,
@@ -15,12 +17,14 @@ import {
   McpAdminRetryRequestInput,
   McpAdminRevokeGrantInput,
   McpAdminRevokeInviteInput,
+  McpAdminRevokeShareInput,
   McpAdminScanLibraryInput,
   McpAdminScanStatusInput,
   McpAdminServerStatusInput,
   McpAdminSetGrantInput,
   McpAdminSetQuotaInput,
   McpAdminSetUserDisabledInput,
+  McpAdminShareCacheInput,
   McpAdminUsageInput,
   McpNextCursor,
 } from "@soundbucket/api";
@@ -53,6 +57,7 @@ export const NEW_USER_LINK_TTL_MS = 7 * DAY_MS;
 
 const hasLidarr = (env: { lidarr: unknown }) => env.lidarr !== null;
 const hasMedia = (env: { media: unknown }) => env.media !== undefined;
+const hasShares = (env: { media?: { shares?: unknown } }) => env.media?.shares !== undefined;
 
 function mustUser(ctx: ToolCtx, id: string): User {
   const u = ctx.env.h.svc.users.getById(id);
@@ -263,6 +268,78 @@ const adminUsage = defineTool({
       total: users.length,
       nextCursor: nextOffsetCursor(offset, page.items.length, users.length),
     });
+  },
+});
+
+const adminListShares = defineTool({
+  name: "admin_list_shares",
+  title: "List shared links",
+  description: `Everyone's active share links (a clip of a song, episode, audiobook or sermon, or a whole playlist), newest first: id, kind, title, subtitle, username, created and expires (ms), state, playCount, trackCount (playlists), cacheBytes (audio kept on the server for it) and the public url. Filter with userId.${UNTRUSTED}`,
+  scope: "admin:read",
+  kind: "read",
+  idempotent: true,
+  input: McpAdminListSharesInput,
+  output: Loose({ shares: z.array(Loose({ id: z.string() })), ...Page }),
+  available: hasShares,
+  async run(a, ctx) {
+    const sh = ctx.shares();
+    const { rows, nextCursor } = sh.listAdmin({
+      userId: a.userId,
+      cursor: a.cursor,
+      limit: a.limit,
+    });
+    const cached = await sh.cacheBytesByShare();
+    const page = withinBudget(
+      rows.map((r) => {
+        const o = sh.toAdminOut(r, ctx.env.publicUrl.replace(/\/+$/, ""), cached.get(r.id) ?? 0);
+        return {
+          id: o.id,
+          kind: o.kind,
+          title: o.title,
+          subtitle: o.subtitle,
+          username: o.username,
+          createdAt: o.createdAt,
+          expiresAt: o.expiresAt,
+          state: o.state,
+          playCount: o.playCount,
+          trackCount: o.trackCount,
+          cacheBytes: o.cacheBytes,
+          url: o.url,
+        };
+      }),
+    );
+    // A page cut by the size budget continues after its last row, never past rows it left out.
+    const last = rows[page.items.length - 1];
+    const cut = page.items.length < rows.length;
+    return result(`${page.items.length} links.`, {
+      shares: page.items,
+      nextCursor: cut && last ? `${last.createdAt}.${last.id}` : nextCursor,
+    });
+  },
+});
+
+const adminShareCache = defineTool({
+  name: "admin_share_cache",
+  title: "Shared-link audio cache",
+  description: `What the server keeps on disk for share links: totalBytes, fileCount, the budgetBytes (SB_SHARE_CACHE_MAX_MB) and idleDays (0 = off), and per link (largest first, at most 500; truncated says if cut) shareId, bytes, fileCount, lastUsedAt, title, kind, username and active (false: revoked, expired or deleted, so the purge removes it). It is a cache: audio is cut again when a link is played.${UNTRUSTED}`,
+  scope: "admin:read",
+  kind: "read",
+  idempotent: true,
+  input: McpAdminShareCacheInput,
+  output: Loose({
+    totalBytes: z.number(),
+    fileCount: z.number(),
+    budgetBytes: z.number(),
+    idleDays: z.number(),
+    links: z.array(Loose({ shareId: z.string(), bytes: z.number() })),
+    linkCount: z.number(),
+    truncated: z.boolean(),
+  }),
+  available: hasShares,
+  async run(_a, ctx) {
+    const r = await ctx.shares().cacheReport();
+    const mb = Math.round(r.totalBytes / 1_048_576);
+    return result(`${mb} MB cached for ${r.linkCount} links.`, { ...r });
   },
 });
 
@@ -932,6 +1009,69 @@ const adminScanLibrary = defineTool({
   },
 });
 
+const adminRevokeShare = defineTool({
+  name: "admin_revoke_share",
+  title: "Revoke a shared link",
+  description:
+    "Revoke one member's share link: the public link stops working at once and its cached audio is deleted. The member can share again, but this link cannot be restored, so confirm with the admin first. confirmTitle must be the link's exact current title (see admin_list_shares). Revoking an already revoked link is harmless.",
+  scope: "admin:write",
+  kind: "write",
+  destructive: true,
+  idempotent: true,
+  input: McpAdminRevokeShareInput,
+  output: Loose({ shareId: z.string(), revoked: z.literal(true) }),
+  available: hasShares,
+  async run(a, ctx) {
+    const sh = ctx.shares();
+    const row = sh.byId(a.shareId);
+    if (!row) throw notFound("share");
+    if (row.title !== a.confirmTitle) {
+      throw refuse("invalid_request", "confirmTitle does not match the link's current title");
+    }
+    if (row.revokedAt === null) {
+      await sh.revoke(row);
+      ctx.audit("share.revoke", {
+        targetUserId: row.userId,
+        details: {
+          tool: "admin_revoke_share",
+          shareId: row.id,
+          kind: row.kind,
+          title: row.title.slice(0, 120),
+          ...(row.kind === "playlist" ? { trackCount: sh.trackCount(row.id) } : {}),
+          by: "admin",
+        },
+      });
+    }
+    return result("Link revoked.", { shareId: row.id, revoked: true });
+  },
+});
+
+const adminClearShareCache = defineTool({
+  name: "admin_clear_share_cache",
+  title: "Clear shared-link audio cache",
+  description:
+    "Delete the cached audio of one share link (shareId) or of every link. Links are not changed: they keep working and the audio is cut again the next time someone plays them. Files used in the last 5 minutes or being built right now are skipped (answered as skipped). Safe to repeat. Answers files and bytes deleted.",
+  scope: "admin:write",
+  kind: "write",
+  idempotent: true,
+  input: McpAdminClearShareCacheInput,
+  output: Loose({ files: z.number(), bytes: z.number(), skipped: z.number() }),
+  available: hasShares,
+  async run(a, ctx) {
+    const r = await ctx.shares().clearCache(a.shareId);
+    if (!r) throw notFound("share");
+    ctx.audit("share.cache_clear", {
+      details: {
+        tool: "admin_clear_share_cache",
+        scope: a.shareId === undefined ? "all" : "one",
+        shareId: a.shareId,
+        ...r,
+      },
+    });
+    return result(`${r.files} files cleared (${r.bytes} bytes), ${r.skipped} skipped.`, { ...r });
+  },
+});
+
 const adminApproveRequest = defineTool({
   name: "admin_approve_request",
   title: "Approve an album request",
@@ -1005,6 +1145,8 @@ export const ADMIN_TOOLS: ToolDef[] = [
   adminRequestQueue,
   adminAudit,
   adminServerStatus,
+  adminListShares,
+  adminShareCache,
   adminCreateUser,
   adminCreateLibrary,
   adminRenameLibrary,
@@ -1016,6 +1158,8 @@ export const ADMIN_TOOLS: ToolDef[] = [
   adminSetGrant,
   adminRevokeGrant,
   adminScanLibrary,
+  adminRevokeShare,
+  adminClearShareCache,
   adminApproveRequest,
   adminRejectRequest,
   adminRetryRequest,

@@ -1927,8 +1927,32 @@ play every song, in order, with no account.
 ### GET /api/admin/shares?userId=&cursor=&limit=
 
 - Access: admin. Query: `userId` (optional), `cursor` (the `nextCursor` of the previous page), `limit` (1 to 200, default 50).
-- Response: `{ "shares": [ShareOut + { "userId": "...", "username": "..." }], "nextCursor": "..." | null }`: the active links of
-  everyone, newest first.
+- Response: `{ "shares": [ShareOut + { "userId": "...", "username": "...", "cacheBytes": 0 }], "nextCursor": "..." | null }`: the
+  active links of everyone, newest first. `cacheBytes` is the size of the link's audio on the server's disk now (a playlist
+  link: all its songs cut so far); `0` when nothing is cached. Clients that do not know the field ignore it.
+
+### GET /api/admin/shares/cache
+
+- Access: admin (`403 admin_required` otherwise). The clip cache folder (`SB_SHARES_DIR`) as it is on disk.
+- Response `ShareCacheSummary`: `{ "totalBytes", "fileCount", "budgetBytes", "idleDays", "links": [...], "linkCount", "truncated" }`.
+  `budgetBytes` is `SB_SHARE_CACHE_MAX_MB` in bytes, `idleDays` is `SB_SHARE_CACHE_IDLE_DAYS` (`0`: the idle rule is off).
+  Only finished clip files count; temporary files of builds in progress do not. `links` has one entry per link id that has files,
+  largest first (ties by id), at most 500; `linkCount` is how many there are and `truncated` is `true` when `links` was cut.
+  Each entry is `{ "shareId", "bytes", "fileCount", "lastUsedAt", "title", "kind", "userId", "username", "active" }`:
+  `lastUsedAt` is the newest time (ms) a file was written or served, which is what the idle rule counts from; `title`, `kind`,
+  `userId` and `username` are `null` for files with no link row; `active` is `false` for a revoked or expired link or one with
+  no row (the hourly purge deletes those files).
+
+### POST /api/admin/shares/cache/clear
+
+- Access: admin; the same session and CSRF rules as every `/api/admin/*` write. Body: `{ "shareId": "..." }` for one link, or
+  `{}` for every link.
+- Deletes the cached audio files (`<id>.m4a`, and `<id>.<n>.m4a` for the songs of a playlist link). It does **not** revoke or
+  change any link: the next play cuts the audio again. Temporary files of builds in progress are never touched. A file that was
+  written or served in the last 5 minutes (it may be playing) or whose build is running is left alone and counted in `skipped`.
+- Response `200` `ShareCacheClearResponse`: `{ "files": 2, "bytes": 5000000, "skipped": 0 }`. Naming a link that has nothing cached
+  is `200` with zeros; a `shareId` with no link and no files is `404 not_found`; a malformed body is `400 invalid_request`.
+- Audit: `share.cache_clear` with `details` `scope` (`all` or `one`), `shareId` (one only), `files`, `bytes`, `skipped`.
 
 ### Public routes
 
@@ -1963,7 +1987,7 @@ address per 10 minutes.
 The clip page is sent with `Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
 `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 
-Audit events: `share.create` (`details`: `shareId`, `kind`, `targetId`, `title`, `startMs`, `endMs`; for a playlist link `trackCount` instead of the range) and `share.revoke` (`trackCount` too for a playlist link).
+Audit events: `share.create` (`details`: `shareId`, `kind`, `targetId`, `title`, `startMs`, `endMs`; for a playlist link `trackCount` instead of the range) and `share.revoke` (`trackCount` too for a playlist link); `share.cache_clear` for an admin clearing the cache.
 Every response under `/s/`, errors included, carries `Cache-Control: no-store` (or its own, see above), `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
 Metrics: `sb_shares_created_total`, `sb_share_plays_total`, `sb_share_clip_builds_total{result}`.
 
@@ -2346,7 +2370,7 @@ Action names:
 `password.reset.create`, `totp.begin`, `totp.enrol`, `totp.disable`, `totp.reset`, `recovery.use`,
 `recovery.regenerate`, `session.revoke`, `user.create`, `user.update`, `user.disable`, `user.enable`,
 `invite.create`, `invite.accept`, `invite.revoke`, `library.create`, `library.update`, `library.delete`,
-`grant.set`, `grant.remove`, `rate_limit`, `podcast.add`, `podcast.update`, `podcast.remove`, `episode.pin`, `share.create`, `share.revoke`. The podcast
+`grant.set`, `grant.remove`, `rate_limit`, `podcast.add`, `podcast.update`, `podcast.remove`, `episode.pin`, `share.create`, `share.revoke`, `share.cache_clear`. The podcast
 events carry the library id, podcast id and the feed host in `details`, never the feed URL.
 
 - Errors: `400 invalid_request` (for example, `limit` out of range or an unknown `action`).
@@ -2967,7 +2991,7 @@ cookie is read (except by `/oauth/authorize`), no CSRF rule applies, and `/api/*
 | `library:write` | everyone | Playlists, smart playlists, covers, likes, follows, finished marks. No deletes. |
 | `requests` | everyone (needs Lidarr requests on) | Search, request and cancel album requests. |
 | `admin:read` | admins, when `SB_MCP_ADMIN` is `on` or `read` | Read users, bandwidth, libraries, scans, the request queue, the audit log. |
-| `admin:write` | admins, when `SB_MCP_ADMIN=on` | Reversible admin actions. No deletes. |
+| `admin:write` | admins, when `SB_MCP_ADMIN=on` | Admin actions, reversible but for revoking one share link (`admin_revoke_share`, with the title as confirmation). No deletes. |
 
 Unknown scope names are ignored; admin scopes are dropped silently for members. A token's effective scopes are
 computed at every call from the connection and the user: a demoted admin loses admin scopes at once, and so does
@@ -3107,7 +3131,7 @@ returns a tool error `insufficient_scope` that names the scope; the connection s
 Every tool returns `structuredContent` (matching its `outputSchema`) and two text blocks: a one-line summary, then
 the same structured result as JSON (for clients that pass the model only text). Errors are
 `isError: true` results whose text reads `<code>: <message>` (no structured content). Annotations: `readOnlyHint` on
-reads, `destructiveHint: true` only on `remove_from_playlist` and `delete_playlist`, `idempotentHint` where true, `openWorldHint` for the two that reach
+reads, `destructiveHint: true` only on `remove_from_playlist`, `delete_playlist` and `admin_revoke_share`, `idempotentHint` where true, `openWorldHint` for the two that reach
 outside (album search through Lidarr, adding a podcast feed). Lists take `limit` (at most 50, default 20) and an
 opaque `cursor`, and answer `nextCursor` (`null` at the end). No result is larger than 25 KB of JSON: long lists are
 cut to what fits and say so (`omitted...`). Track lists carry `id`, `title`, `artists`, `albumId`, `album`, `year`,
@@ -3118,7 +3142,7 @@ Limits per connection (OAuth grant): 120 tool calls a minute and 30 write calls 
 answers `rate_limited: ... retry in N seconds`. Input schemas are in `packages/api/src/mcp.ts`.
 
 The only deletes over MCP are `remove_from_playlist` and `delete_playlist`, both limited to the member's own
-playlists; no other tool name contains `delete`, `remove` or `purge` (a test pins the full list). Never offered, whatever the scope: creating admins or changing admin rights, password or TOTP resets of
+playlists, and an admin can revoke a share link (`admin_revoke_share`, which needs the link's title back as confirmation); no other tool name contains `delete`, `remove` or `purge` (a test pins the full list). Never offered, whatever the scope: creating admins or changing admin rights, password or TOTP resets of
 existing users, recovery codes, any credential, Drive libraries and connections, settings, backups, uploads.
 
 ### Tools by scope
@@ -3148,12 +3172,14 @@ same rule as `POST /api/podcasts/:id/refresh`, and never re-queues failed copies
 `requests` (4; only for members who may request, same caps and approval rules as the Requests page):
 `search_album_to_request`, `request_album`, `list_my_requests`, `cancel_request`.
 
-`admin:read` (9; the token's scope **and** `users.is_admin` now; every call is audited as `mcp.admin_read`):
+`admin:read` (11; the token's scope **and** `users.is_admin` now; every call is audited as `mcp.admin_read`):
 `admin_list_users` (`inactiveDays`, `disabled`), `admin_get_user`, `admin_usage`, `admin_list_libraries`,
 `admin_library_grants`, `admin_scan_status`, `admin_request_queue`, `admin_audit` (filters `userId`, `action`,
-`since`, `until`), `admin_server_status`.
+`since`, `until`), `admin_server_status`, `admin_list_shares` (everyone's share links, newest first; `userId`, `limit`, `cursor`; each row
+`id`, `kind`, `title`, `subtitle`, `username`, `createdAt`, `expiresAt`, `state`, `playCount`, `trackCount`, `cacheBytes`, `url`),
+`admin_share_cache` (the `ShareCacheSummary` of `GET /api/admin/shares/cache`).
 
-`admin:write` (14, all reversible, each audited): `admin_create_user` (never an admin; an `isAdmin` field is refused;
+`admin:write` (16, each audited; reversible except `admin_revoke_share`): `admin_create_user` (never an admin; an `isAdmin` field is refused;
 the account has no usable password and the answer carries a single-use set-password link valid 7 days),
 `admin_create_library` (bucket libraries only, same validation and read-only bucket probe as `POST
 /api/admin/libraries`, kind `music`, `book`, `sermon` or `podcast` (legacy `bookLayout: "sermons"` on `book` means `sermon`), warnings returned, first scan queued, optional `grantTo`), `admin_rename_library`,
@@ -3161,7 +3187,12 @@ the account has no usable password and the answer carries a single-use set-passw
 yourself; ends sessions and connections), `admin_set_quota`, `admin_end_sessions` (refuses yourself),
 `admin_set_grant` (listener grants only), `admin_revoke_grant` (library-admin grants stay in the app),
 `admin_scan_library` (music, book and sermons libraries, not Drive), `admin_approve_request`, `admin_reject_request`,
-`admin_retry_request`.
+`admin_retry_request`, `admin_revoke_share` (`shareId` and `confirmTitle`, which must equal the link's current title, else
+`invalid_request`; ends the link at once, deletes its cached audio, audited as `share.revoke` with `by: "admin"`, harmless on
+a link already revoked; `destructiveHint`), `admin_clear_share_cache` (optional `shareId`; deletes cached audio only, links keep
+working and audio is cut again on the next play; answers `{ files, bytes, skipped }`, audited as `share.cache_clear`; unknown id
+is `not_found`). The four share tools are listed only when the server has sharing wired (it always does), and like the other
+admin tools never when `SB_MCP_ADMIN` is `off`.
 
 ### Audit and metrics
 
@@ -3169,7 +3200,7 @@ Every write tool and every admin read tool appends an `audit_events` row whose `
 `connectionId` (the OAuth grant id), `clientName` and `tool`. Where an existing action fits it is used
 (`user.create`, `password.reset.create`, `library.create`, `library.update`, `library.scan`, `grant.set`,
 `grant.remove`, `invite.create`, `invite.revoke`, `user.disable`, `user.enable`, `user.update`, `session.revoke`,
-`request.*`, `podcast.add`); the others are `mcp.write` (member writes, and an admin write that was refused, with
+`request.*`, `podcast.add`, `share.revoke`, `share.cache_clear`); the others are `mcp.write` (member writes, and an admin write that was refused, with
 `refused: <code>`) and `mcp.admin_read`. Member reads are counted, not audited.
 
 Metrics: `soundbucket_mcp_tool_calls_total{tool,result}` (`result` is `ok`, `error`, `scope`, `invalid` or

@@ -199,6 +199,7 @@ describe("configuration", () => {
       maxActivePerUser: 100,
       maxPlaylistTracks: 200,
       cacheMaxMb: 4096,
+      cacheIdleDays: 7,
       dir: "/data/shares",
     });
     expect(
@@ -211,6 +212,7 @@ describe("configuration", () => {
         SB_SHARE_MAX_ACTIVE_PER_USER: "5",
         SB_SHARE_PLAYLIST_MAX_TRACKS: "0",
         SB_SHARE_CACHE_MAX_MB: "256",
+        SB_SHARE_CACHE_IDLE_DAYS: "0",
         SB_SHARES_DIR: "/clips",
       }).shares,
     ).toEqual({
@@ -221,6 +223,7 @@ describe("configuration", () => {
       maxActivePerUser: 5,
       maxPlaylistTracks: 0,
       cacheMaxMb: 256,
+      cacheIdleDays: 0,
       dir: "/clips",
     });
     for (const [k, v] of [
@@ -232,6 +235,8 @@ describe("configuration", () => {
       ["SB_SHARE_PLAYLIST_MAX_TRACKS", "-1"],
       ["SB_SHARE_PLAYLIST_MAX_TRACKS", "1001"],
       ["SB_SHARE_CACHE_MAX_MB", "255"],
+      ["SB_SHARE_CACHE_IDLE_DAYS", "-1"],
+      ["SB_SHARE_CACHE_IDLE_DAYS", "366"],
       ["SB_SHARE_CACHE_MAX_MB", "1048577"],
     ] as const) {
       expect(() => loadConfig({ ...base, [k]: v }), `${k}=${v}`).toThrow();

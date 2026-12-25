@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { AdminShareOut, ShareOut } from "@soundbucket/api";
-import { formatClock, songCount, timeAgo } from "../format";
+import { formatBytes, formatClock, songCount, timeAgo } from "../format";
 import Icon from "../ui/Icon.svelte";
 import { seconds } from "./range";
 import { expiresText, failureText, kindLabel } from "./text";
@@ -10,14 +10,18 @@ let {
   share,
   oncopy,
   onrevoke,
+  onclear,
 }: {
   share: ShareOut | AdminShareOut;
   /** Not given for rows that cannot be copied (a clip that failed). */
   oncopy?: (s: ShareOut) => void;
   onrevoke: (s: ShareOut) => void;
+  /** Admin lists only: delete this link's cached audio (it is cut again when played). */
+  onclear?: (s: AdminShareOut) => void;
 } = $props();
 
 const person = $derived("username" in share ? share.username : null);
+const cached = $derived("cacheBytes" in share ? share.cacheBytes : 0);
 const plays = $derived(share.playCount === 1 ? "1 play" : `${share.playCount} plays`);
 </script>
 
@@ -37,12 +41,16 @@ const plays = $derived(share.playCount === 1 ? "1 play" : `${share.playCount} pl
     <span class="meta">
       {#if person}Shared by {person} · {/if}Created {timeAgo(share.createdAt)} · {expiresText(share.expiresAt)} · {plays}
     </span>
+    {#if cached > 0}<span class="meta" data-testid="share-cache">Cached audio: {formatBytes(cached)}</span>{/if}
     {#if share.state === "preparing"}<span class="meta">Preparing the clip. The link already works.</span>{/if}
     {#if share.state === "failed"}<span class="meta err">{failureText(share.failure)}</span>{/if}
   </span>
   <span class="btns">
     {#if oncopy && share.state !== "failed"}
       <button type="button" class="pill" aria-label="Copy link for {share.title}" onclick={() => oncopy(share)}>Copy</button>
+    {/if}
+    {#if onclear && cached > 0 && "cacheBytes" in share}
+      <button type="button" class="pill" aria-label="Clear cached audio for {share.title}" onclick={() => onclear(share)}>Clear audio</button>
     {/if}
     <button type="button" class="pill danger" aria-label="Revoke link for {share.title}" onclick={() => onrevoke(share)}>Revoke</button>
   </span>

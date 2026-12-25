@@ -67,6 +67,7 @@ data:
   # SB_SHARE_TTL_DAYS: "30"
   # SB_SHARE_MAX_ACTIVE_PER_USER: "100"
   # SB_SHARE_PLAYLIST_MAX_TRACKS: "200"          # songs in a shared playlist; 0 turns playlist sharing off
+  # SB_SHARE_CACHE_IDLE_DAYS: "7"               # delete a clip not played for this many days (0 to 365; 0 never)
   # SB_SHARE_CACHE_MAX_MB: "4096"                # clip cache budget (256 to 1048576); least recently served evicted
   # Lidarr album requests and pickup (phase 7). Off unless SB_LIDARR_URL is set; the API key and webhook
   # password go in the Secret. Needs the Tailscale egress Service: see docs/KUBERNETES.md "Lidarr (phase 7)".

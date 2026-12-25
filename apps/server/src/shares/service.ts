@@ -8,7 +8,11 @@ import { readdir, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AdminShareOut,
+  SHARE_CACHE_LINK_LIMIT,
   SHARE_FAILURES,
+  type ShareCacheClearResponse,
+  type ShareCacheLink,
+  type ShareCacheSummary,
   type ShareFailure,
   type ShareLimits,
   type ShareOut,
@@ -123,6 +127,9 @@ export function createShares(deps: SharesDeps) {
    * explicitly on every serve (so it does not depend on mount options) and leaves mtime alone (the
    * ETag uses it). A file used (served or written) in the last EVICT_GRACE_MS is never evicted, so a
    * just-built clip is there for the request that waits for it, and a clip being served is safe.
+   *
+   * The idle rule (SB_SHARE_CACHE_IDLE_DAYS) uses the same recency: a clip nobody has played for that
+   * many days is deleted whatever the budget, and is cut again if someone plays it.
    */
   const budgetBytes = () => config.cacheMaxMb * 1024 * 1024;
   async function evict(needBytes: number): Promise<number> {
@@ -140,14 +147,37 @@ export function createShares(deps: SharesDeps) {
       files.push({ path, size: s.size, used, evictable: clip && t - used > EVICT_GRACE_MS });
     }
     let removed = 0;
+    const idleMs = config.cacheIdleDays * 86_400_000;
     for (const f of files.sort((a, b) => a.used - b.used)) {
-      if (total + needBytes <= budgetBytes()) break;
+      const idle = idleMs > 0 && t - f.used > idleMs;
+      if (!idle && total + needBytes <= budgetBytes()) break;
       if (!f.evictable) continue;
       await rm(f.path, { force: true });
       total -= f.size;
       removed++;
     }
     return removed;
+  }
+  /** The finished clip files in the cache folder (temporary files of builds in progress are left out). */
+  async function cacheFiles(): Promise<
+    { path: string; shareId: string; idx: number | null; size: number; used: number }[]
+  > {
+    const out: Awaited<ReturnType<typeof cacheFiles>> = [];
+    for (const name of await readdir(config.dir).catch(() => [] as string[])) {
+      const m = CLIP_FILE.exec(name);
+      if (!m) continue;
+      const path = join(config.dir, name);
+      const s = await stat(path).catch(() => null);
+      if (!s?.isFile()) continue;
+      out.push({
+        path,
+        shareId: m[1] as string,
+        idx: m[2] === undefined ? null : Number(m[2]),
+        size: s.size,
+        used: Math.max(s.atimeMs, s.mtimeMs),
+      });
+    }
+    return out;
   }
   let evicting: Promise<unknown> = Promise.resolve();
   /** Make room for a clip of about `bytes`, one eviction pass at a time. */
@@ -434,8 +464,97 @@ export function createShares(deps: SharesDeps) {
       };
     },
 
-    toAdminOut(share: Share & { username: string }, base: string): AdminShareOut {
-      return { ...api.toOut(share, base), userId: share.userId, username: share.username };
+    toAdminOut(share: Share & { username: string }, base: string, cacheBytes = 0): AdminShareOut {
+      return {
+        ...api.toOut(share, base),
+        userId: share.userId,
+        username: share.username,
+        cacheBytes,
+      };
+    },
+
+    /** Bytes of cached audio per share id (links with no files are not in the map). */
+    async cacheBytesByShare(): Promise<Map<string, number>> {
+      const bytes = new Map<string, number>();
+      for (const f of await cacheFiles())
+        bytes.set(f.shareId, (bytes.get(f.shareId) ?? 0) + f.size);
+      return bytes;
+    },
+
+    /** What is in the clip cache, per link, largest first (at most SHARE_CACHE_LINK_LIMIT links). */
+    async cacheReport(): Promise<ShareCacheSummary> {
+      const groups = new Map<string, { bytes: number; fileCount: number; lastUsedAt: number }>();
+      let totalBytes = 0;
+      let fileCount = 0;
+      for (const f of await cacheFiles()) {
+        totalBytes += f.size;
+        fileCount++;
+        const g = groups.get(f.shareId) ?? { bytes: 0, fileCount: 0, lastUsedAt: 0 };
+        g.bytes += f.size;
+        g.fileCount++;
+        g.lastUsedAt = Math.max(g.lastUsedAt, Math.round(f.used));
+        groups.set(f.shareId, g);
+      }
+      const sorted = [...groups.entries()].sort(
+        (a, b) => b[1].bytes - a[1].bytes || a[0].localeCompare(b[0]),
+      );
+      const t = now();
+      const links: ShareCacheLink[] = sorted.slice(0, SHARE_CACHE_LINK_LIMIT).map(([id, g]) => {
+        const r = db
+          .select({ share: shares, username: users.username })
+          .from(shares)
+          .leftJoin(users, eq(users.id, shares.userId))
+          .where(eq(shares.id, id))
+          .get();
+        return {
+          shareId: id,
+          ...g,
+          title: r?.share.title ?? null,
+          kind: r?.share.kind ?? null,
+          userId: r?.share.userId ?? null,
+          username: r?.username ?? null,
+          active: r !== undefined && r.share.revokedAt === null && r.share.expiresAt > t,
+        } as ShareCacheLink;
+      });
+      return {
+        totalBytes,
+        fileCount,
+        budgetBytes: budgetBytes(),
+        idleDays: config.cacheIdleDays,
+        links,
+        linkCount: sorted.length,
+        truncated: sorted.length > links.length,
+      };
+    },
+
+    /**
+     * Delete the cached audio of one link, or of all. Links are not changed: a missing file is cut
+     * again when the link is played. A file used in the last EVICT_GRACE_MS (it may be streaming) or
+     * being built right now is left alone and counted in `skipped`. Null: `shareId` is unknown (no
+     * row and no files).
+     */
+    async clearCache(shareId?: string): Promise<ShareCacheClearResponse | null> {
+      let list = await cacheFiles();
+      if (shareId !== undefined) {
+        list = list.filter((f) => f.shareId === shareId);
+        if (list.length === 0 && !api.byId(shareId)) return null;
+      }
+      let files = 0;
+      let bytes = 0;
+      let skipped = 0;
+      const t = Date.now();
+      for (const f of list) {
+        const key = f.idx === null ? f.shareId : trackJobKey(f.shareId, f.idx);
+        // Checked again right before the delete: a build may have started while we walked the folder.
+        if (t - f.used <= EVICT_GRACE_MS || builder.building(key)) {
+          skipped++;
+          continue;
+        }
+        await rm(f.path, { force: true });
+        files++;
+        bytes += f.size;
+      }
+      return { files, bytes, skipped };
     },
 
     /** The `503 share_busy` error, counted as a build result `busy`. */

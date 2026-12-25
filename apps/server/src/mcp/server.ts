@@ -216,6 +216,10 @@ export function buildMcpServer(rt: McpRuntime, auth: McpAuth, ip: string | null)
         if (!env.media) throw refuse("unavailable", "this server has no music or book services");
         return env.media;
       },
+      shares() {
+        if (!env.media?.shares) throw refuse("unavailable", "share links are not available");
+        return env.media.shares;
+      },
       musicScope: () => musicScopeFor(svc.libraries, user.id),
       podcastScope: () => podcastScopeFor(svc.libraries, user.id),
       libraryIds: (kind) =>

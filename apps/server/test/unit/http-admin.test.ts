@@ -1006,9 +1006,10 @@ describe("audit", () => {
       "oauth.denied",
       "oauth.revoked",
       "oauth.refresh_reuse",
-      // Snippet sharing audit rows are written by shares-http.test.ts.
+      // Snippet sharing audit rows are written by shares-http.test.ts and shares-cache-admin.test.ts.
       "share.create",
       "share.revoke",
+      "share.cache_clear",
       // Phase 9b MCP tool audit rows are written by mcp-tools.test.ts and mcp-admin.test.ts.
       "mcp.write",
       "mcp.admin_read",

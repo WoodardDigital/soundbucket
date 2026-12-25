@@ -46,6 +46,8 @@ const WRITE = [
 ];
 /** The only tools that delete anything, both limited to the member's own playlists. */
 const DESTRUCTIVE = ["delete_playlist", "remove_from_playlist"];
+/** Admin tools that end something for good, so clients ask first (a revoked link cannot be restored). */
+const ADMIN_DESTRUCTIVE = ["admin_revoke_share"];
 const REQUESTS = ["search_album_to_request", "request_album", "list_my_requests", "cancel_request"];
 const ADMIN_READ = [
   "admin_list_users",
@@ -57,6 +59,8 @@ const ADMIN_READ = [
   "admin_request_queue",
   "admin_audit",
   "admin_server_status",
+  "admin_list_shares",
+  "admin_share_cache",
 ];
 const ADMIN_WRITE = [
   "admin_create_user",
@@ -70,6 +74,8 @@ const ADMIN_WRITE = [
   "admin_set_grant",
   "admin_revoke_grant",
   "admin_scan_library",
+  "admin_revoke_share",
+  "admin_clear_share_cache",
   "admin_approve_request",
   "admin_reject_request",
   "admin_retry_request",
@@ -112,7 +118,9 @@ describe("the tool registry", () => {
     );
     const kinds = new Map(ALL_TOOLS.map((x) => [x.name, x.kind]));
     for (const tool of listed) {
-      expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.includes(tool.name));
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(
+        [...DESTRUCTIVE, ...ADMIN_DESTRUCTIVE].includes(tool.name),
+      );
       expect(tool.annotations?.readOnlyHint).toBe(kinds.get(tool.name) === "read");
       expect(tool.outputSchema?.type).toBe("object");
       expect(tool.inputSchema.type).toBe("object");

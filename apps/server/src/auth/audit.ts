@@ -82,6 +82,7 @@ export const AUDIT_ACTIONS = [
   "oauth.refresh_reuse",
   "share.create",
   "share.revoke",
+  "share.cache_clear",
   "mcp.write",
   "mcp.admin_read",
   "rate_limit",

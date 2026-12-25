@@ -326,6 +326,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
             maxActivePerUser: 100,
             maxPlaylistTracks: 200,
             cacheMaxMb: 4096,
+            cacheIdleDays: 7,
             dir: join(artDir, "..", `sb-shares-${randomUUID()}`),
             ...so.config,
           },

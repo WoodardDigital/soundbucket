@@ -117,6 +117,8 @@ export interface Config {
     maxPlaylistTracks: number;
     /** `SB_SHARE_CACHE_MAX_MB`: budget of the clip folder; least recently served clips go first. */
     cacheMaxMb: number;
+    /** `SB_SHARE_CACHE_IDLE_DAYS`: a clip not played for this many days is deleted; 0 turns this off. */
+    cacheIdleDays: number;
     /** `SB_SHARES_DIR`, default `<dataDir>/shares`. */
     dir: string;
   };
@@ -591,6 +593,7 @@ const envSchema = z.object({
   SB_SHARE_MAX_ACTIVE_PER_USER: int(100, 1, 10_000),
   SB_SHARE_PLAYLIST_MAX_TRACKS: int(200, 0, 1000),
   SB_SHARE_CACHE_MAX_MB: int(4096, 256, 1_048_576),
+  SB_SHARE_CACHE_IDLE_DAYS: int(7, 0, 365),
   SB_SHARES_DIR: optionalStr,
   SB_PODCASTS_ENABLED: bool(true),
   SB_PODCAST_POLL_CRON: cron("*/10 * * * *"),
@@ -1127,6 +1130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       maxActivePerUser: e.SB_SHARE_MAX_ACTIVE_PER_USER,
       maxPlaylistTracks: e.SB_SHARE_PLAYLIST_MAX_TRACKS,
       cacheMaxMb: e.SB_SHARE_CACHE_MAX_MB,
+      cacheIdleDays: e.SB_SHARE_CACHE_IDLE_DAYS,
       dir: e.SB_SHARES_DIR ?? join(dataDir, "shares"),
     },
     playlists: { maxPerUser: e.SB_PLAYLIST_MAX_PER_USER, maxTracks: e.SB_PLAYLIST_MAX_TRACKS },

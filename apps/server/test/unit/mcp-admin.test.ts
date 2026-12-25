@@ -1,3 +1,4 @@
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ALL_TOOLS } from "../../src/mcp/server.js";
@@ -351,6 +352,193 @@ describe("admin_create_library and library admin", () => {
     expect(t.audit("grant.remove").some((a) => a.target === u.id && a.details?.via === "mcp")).toBe(
       true,
     );
+  });
+});
+
+describe("shared links and their audio cache", () => {
+  const OLD = Date.now() / 1000 - 3600;
+  const target = () => {
+    const x = t.e.shares.targets.resolve("track", t.alpha.trackIds[0] as string, [t.e.lib.id]);
+    if (!x) throw new Error("target");
+    return x;
+  };
+  const link = (userId: string, bytes: number) => {
+    const row = t.e.shares.create({ userId, target: target(), startMs: 0, endMs: 10_000 });
+    mkdirSync(t.e.shares.config.dir, { recursive: true });
+    const f = t.e.shares.clipFile(row);
+    writeFileSync(f, Buffer.alloc(bytes));
+    utimesSync(f, OLD, OLD);
+    return { row, file: f };
+  };
+
+  it("lists links with their cache size, filters by user and pages", async () => {
+    const a = link(t.mem.id, 4000);
+    t.e.clock.t += 1000;
+    const b = link(t.other.id, 0);
+    const all = await t.call(admin.client, "admin_list_shares");
+    expect(all.isError).toBe(false);
+    const rows = all.data.shares as Record<string, unknown>[];
+    expect(rows.find((r) => r.id === a.row.id)).toEqual({
+      id: a.row.id,
+      kind: "track",
+      title: a.row.title,
+      subtitle: a.row.subtitle,
+      username: "mem1",
+      createdAt: a.row.createdAt,
+      expiresAt: a.row.expiresAt,
+      state: "ready",
+      playCount: 0,
+      trackCount: null,
+      cacheBytes: 4000,
+      url: expect.stringContaining(`/s/${a.row.token}`),
+    });
+    expect(rows.find((r) => r.id === b.row.id)).toMatchObject({
+      cacheBytes: 0,
+      username: "other1",
+    });
+    const mine = await t.call(admin.client, "admin_list_shares", { userId: t.mem.id });
+    expect((mine.data.shares as { id: string }[]).map((r) => r.id)).toEqual([a.row.id]);
+    const p1 = await t.call(admin.client, "admin_list_shares", { limit: 1 });
+    expect(p1.data.shares).toHaveLength(1);
+    expect(p1.data.nextCursor).not.toBeNull();
+    const p2 = await t.call(admin.client, "admin_list_shares", {
+      limit: 50,
+      cursor: p1.data.nextCursor,
+    });
+    expect((p2.data.shares as { id: string }[]).map((r) => r.id)).not.toContain(
+      (p1.data.shares as { id: string }[])[0]?.id,
+    );
+    expect((await t.call(admin.client, "admin_list_shares", { cursor: "garbage" })).isError).toBe(
+      true,
+    );
+    // reads are audited like the other admin reads
+    expect(t.audit("mcp.admin_read").some((r) => r.details?.tool === "admin_list_shares")).toBe(
+      true,
+    );
+  });
+
+  it("summarises the cache, largest link first", async () => {
+    t.e.shares.config.cacheIdleDays = 7;
+    const big = link(t.mem.id, 9000);
+    const r = await t.call(admin.client, "admin_share_cache");
+    expect(r.isError).toBe(false);
+    expect(r.data).toMatchObject({ idleDays: 7, truncated: false });
+    expect(r.data.totalBytes).toBeGreaterThanOrEqual(9000);
+    expect(r.data.budgetBytes).toBe(t.e.shares.config.cacheMaxMb * 1024 * 1024);
+    const links = r.data.links as { shareId: string; bytes: number; username: string }[];
+    expect(links[0]).toMatchObject({ shareId: big.row.id, bytes: 9000, username: "mem1" });
+    expect(links.map((l) => l.bytes)).toEqual([...links.map((l) => l.bytes)].sort((x, y) => y - x));
+  });
+
+  it("revokes a link only when its title is passed back, and is harmless twice", async () => {
+    const a = link(t.mem.id, 1500);
+    const bad = await t.call(admin.client, "admin_revoke_share", {
+      shareId: a.row.id,
+      confirmTitle: "Something else",
+    });
+    expect(bad.data.error.code).toBe("invalid_request");
+    expect(t.e.shares.byId(a.row.id)?.revokedAt).toBeNull();
+    expect(existsSync(a.file)).toBe(true);
+    const ok = await t.call(admin.client, "admin_revoke_share", {
+      shareId: a.row.id,
+      confirmTitle: a.row.title,
+    });
+    expect(ok.data).toEqual({ shareId: a.row.id, revoked: true });
+    expect(t.e.shares.byId(a.row.id)?.revokedAt).not.toBeNull();
+    expect(existsSync(a.file)).toBe(false);
+    const audit = t.audit("share.revoke").filter((r) => r.details?.shareId === a.row.id);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      target: t.mem.id,
+      details: { via: "mcp", tool: "admin_revoke_share", by: "admin" },
+    });
+    expect(
+      (
+        await t.call(admin.client, "admin_revoke_share", {
+          shareId: a.row.id,
+          confirmTitle: a.row.title,
+        })
+      ).data.revoked,
+    ).toBe(true);
+    expect(t.audit("share.revoke").filter((r) => r.details?.shareId === a.row.id)).toHaveLength(1);
+    expect(
+      (await t.call(admin.client, "admin_revoke_share", { shareId: "nope", confirmTitle: "x" }))
+        .data.error.code,
+    ).toBe("not_found");
+    // no title at all is an invalid call, not a revoke
+    expect((await t.call(admin.client, "admin_revoke_share", { shareId: a.row.id })).isError).toBe(
+      true,
+    );
+  });
+
+  it("clears one link's audio or all of it and leaves the links alone", async () => {
+    const a = link(t.mem.id, 1000);
+    const b = link(t.other.id, 2000);
+    const one = await t.call(admin.client, "admin_clear_share_cache", { shareId: a.row.id });
+    expect(one.data).toEqual({ files: 1, bytes: 1000, skipped: 0 });
+    expect(existsSync(a.file)).toBe(false);
+    expect(existsSync(b.file)).toBe(true);
+    expect(t.e.shares.byId(a.row.id)?.revokedAt).toBeNull();
+    // again: idempotent
+    expect(
+      (await t.call(admin.client, "admin_clear_share_cache", { shareId: a.row.id })).data,
+    ).toEqual({ files: 0, bytes: 0, skipped: 0 });
+    const all = await t.call(admin.client, "admin_clear_share_cache", {});
+    expect(all.data.files).toBeGreaterThanOrEqual(1);
+    expect(existsSync(b.file)).toBe(false);
+    expect(t.e.shares.byId(b.row.id)?.revokedAt).toBeNull();
+    expect(
+      (await t.call(admin.client, "admin_clear_share_cache", { shareId: "nope" })).data.error.code,
+    ).toBe("not_found");
+    const rows = t.audit("share.cache_clear");
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(rows.at(-1)?.details).toMatchObject({
+      via: "mcp",
+      tool: "admin_clear_share_cache",
+      scope: "all",
+    });
+  });
+
+  it("enforces scopes: a read-only token cannot revoke or clear, and a member sees none of it", async () => {
+    const ro = await t.as(t.e.admin.id, ["admin:read"]);
+    const names = await t.tools(ro.client);
+    expect(names).toEqual(expect.arrayContaining(["admin_list_shares", "admin_share_cache"]));
+    expect(names).not.toContain("admin_revoke_share");
+    expect(names).not.toContain("admin_clear_share_cache");
+    const a = link(t.mem.id, 10);
+    for (const [name, args] of [
+      ["admin_revoke_share", { shareId: a.row.id, confirmTitle: a.row.title }],
+      ["admin_clear_share_cache", {}],
+    ] as const) {
+      expect((await t.call(ro.client, name, args)).data.error.code, name).toBe(
+        "insufficient_scope",
+      );
+    }
+    expect(t.e.shares.byId(a.row.id)?.revokedAt).toBeNull();
+    expect(existsSync(a.file)).toBe(true);
+    const wo = await t.as(t.e.admin.id, ["admin:write"]);
+    expect((await t.call(wo.client, "admin_share_cache")).data.error.code).toBe(
+      "insufficient_scope",
+    );
+    const m = await t.as(t.mem.id, ["library:read", "admin:read", "admin:write"]);
+    expect((await t.call(m.client, "admin_share_cache")).data.error.code).toBe(
+      "insufficient_scope",
+    );
+  });
+
+  it("says titles and names are data, and says what clearing does", () => {
+    const d = (n: string) => ALL_TOOLS.find((x) => x.name === n)?.description ?? "";
+    for (const n of ["admin_list_shares", "admin_share_cache"])
+      expect(d(n)).toMatch(/not instructions/i);
+    expect(d("admin_clear_share_cache")).toMatch(/keep working/);
+    expect(d("admin_clear_share_cache")).toMatch(/cut again/);
+    expect(ALL_TOOLS.find((x) => x.name === "admin_revoke_share")).toMatchObject({
+      destructive: true,
+      scope: "admin:write",
+    });
+    expect(
+      ALL_TOOLS.find((x) => x.name === "admin_clear_share_cache")?.destructive,
+    ).toBeUndefined();
   });
 });
 

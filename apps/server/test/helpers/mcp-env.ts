@@ -131,7 +131,7 @@ export async function makeMcpKit(e: {
  * library) with two albums, a "Hidden" music library nobody is granted, and a book library.
  */
 export async function makeMcpEnv(opts: { admin?: boolean } = {}) {
-  const e: LidarrEnv = await makeLidarrEnv({ mcp: { admin: opts.admin ?? true } });
+  const e: LidarrEnv = await makeLidarrEnv({ mcp: { admin: opts.admin ?? true }, shares: {} });
   const kit = await makeMcpKit(e);
 
   const alpha = seedAlbum(e, {

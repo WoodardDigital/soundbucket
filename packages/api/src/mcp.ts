@@ -294,6 +294,26 @@ export const McpAdminScanLibraryInput = z.strictObject({
   libraryId: id,
   full: z.boolean().default(false),
 });
+export const McpAdminListSharesInput = z.strictObject({
+  userId: id.optional().describe("Only this member's links"),
+  cursor: z.string().min(1).max(200).optional().describe("The nextCursor of the previous page"),
+  limit: z.number().int().min(1).max(50).default(20),
+});
+export const McpAdminShareCacheInput = z.strictObject({});
+export const McpAdminRevokeShareInput = z.strictObject({
+  shareId: id,
+  confirmTitle: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .describe(
+      "The link's exact current title (from admin_list_shares), as a check that the right link is being revoked",
+    ),
+});
+export const McpAdminClearShareCacheInput = z.strictObject({
+  shareId: id.optional().describe("One link's id; leave out to clear every link's cached audio"),
+});
 export const McpAdminApproveRequestInput = z.strictObject({ requestId: id });
 export const McpAdminRejectRequestInput = z.strictObject({
   requestId: id,

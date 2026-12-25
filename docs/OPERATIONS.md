@@ -199,6 +199,7 @@ never reaches the full file. A member can also share a whole playlist as one lin
 | `SB_SHARE_MAX_ACTIVE_PER_USER` | `100` | Active (not expired, not revoked) links per member, 1 to 10000. More gives `409 too_many_shares`. |
 | `SB_SHARE_PLAYLIST_MAX_TRACKS` | `200` | Most songs in a shared playlist, 0 to 1000. A longer playlist gives `400 playlist_too_long` (it is never cut short). `0` turns playlist sharing off (`403 playlist_sharing_disabled`, clients hide "Share playlist") while clip sharing stays on. |
 | `SB_SHARE_CACHE_MAX_MB` | `4096` | Budget of the clip folder in MB, 256 to 1048576. Over it, the least recently served clips are deleted (they are rebuilt on demand). See below. |
+| `SB_SHARE_CACHE_IDLE_DAYS` | `7` | A clip nobody has played for this many days is deleted by the hourly job, 0 to 365. The link keeps working: the clip is cut again on the next play. `0` turns this off. |
 | `SB_SHARES_DIR` | `<SB_DATA_DIR>/shares` | Where the clips are kept. |
 
 - **The clips are a cache.** A missing clip is rebuilt on the first request, so the folder can be deleted at any time and
@@ -216,6 +217,17 @@ never reaches the full file. A member can also share a whole playlist as one lin
   it writes (when the new clip would take the folder over budget), delete the least recently used clips first. A clip written
   or served in the last 5 minutes is never evicted, so a just-built clip is there for the request that waits for it and a clip
   being served is safe; under a burst the folder may briefly exceed the budget. Evicted clips are cut again on demand.
+- **Seeing and clearing the cache (admins).** Admin, Shares starts with a line such as "Cached audio: 1.2 GB of 4.3 GB ·
+  clips not played for 7 days are removed" (the idle part is left out when `SB_SHARE_CACHE_IDLE_DAYS` is `0`), and each link
+  shows the size of its audio when there is some. **Clear cache** deletes the audio of every link, and **Clear audio** on a
+  row that of one link. Nothing else changes: links are not revoked and keep working, and the audio is cut again the next
+  time someone plays them (a clip takes a few seconds, a long one more). A file played or written in the last 5 minutes, or
+  being built right now, is kept and counted as skipped; temporary files of builds in progress are never touched. The same
+  is available as `GET /api/admin/shares/cache` (totals and a per-link list, largest first, at most 500) and
+  `POST /api/admin/shares/cache/clear`, and to an admin's AI assistant over MCP as `admin_list_shares`,
+  `admin_share_cache`, `admin_clear_share_cache` and `admin_revoke_share`. Each clear is audited (`share.cache_clear`). To
+  free space on the server itself, deleting the folder works too, but with the server running the Clear cache button is
+  safer.
 - **Who can open a link.** Anyone who has it, until it expires or is revoked. A link stops working at once, whatever its
   expiry, when the sharer is disabled or loses access to the library, when the item is removed, and when sharing is switched
   off. The public page never shows who shared it, the library name or anything else on the server. Admins can list and revoke
@@ -391,7 +403,8 @@ Known limits:
 - No audio over MCP. The assistant manages the library; playback stays in the app.
 - The assistant sees track titles and other library text, and the client decides whether to ask the member before
   a write tool runs. SoundBucket bounds the damage with scopes, reversible admin actions (nothing is ever deleted:
-  no playlist, user, library, invite, grant or upload) and the audit log (`mcp.write`, `mcp.admin_read` and the
+  no playlist, user, library, invite, grant or upload; the one exception is an admin revoking a share link, which needs the
+  link's title as confirmation) and the audit log (`mcp.write`, `mcp.admin_read` and the
   usual actions, each with `via: "mcp"`, the connection id and the client name).
 - Each connection may make 120 tool calls and 30 writes a minute; the counters are in memory and reset on restart.
   So do pending authorization requests.

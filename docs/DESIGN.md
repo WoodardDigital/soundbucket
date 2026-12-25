@@ -549,7 +549,8 @@ Not in the approved mockups: the picker reuses the bottom Sheet, and My shares r
   CSP hash, plays them in order. An anonymous visitor can start at most 2 song cuts per link and 6 across all links,
   so members' own shares are never blocked.
 - **The clip cache has a budget** (`SB_SHARE_CACHE_MAX_MB`, 4 GB by default): the least recently played clips are
-  deleted first and are cut again if someone plays them.
+  deleted first and are cut again if someone plays them. A clip nobody has played for 7 days
+  (`SB_SHARE_CACHE_IDLE_DAYS`) is deleted too; its link keeps working.
 - **Screens.** "Share a clip" in song and episode menus, on book and sermon pages and in both full-screen players
   opens a sheet with a two-handle slider, a preview and Create link. **Library → My shares** lists links with Copy and
   Revoke; **Admin → Shares** lists everyone's.

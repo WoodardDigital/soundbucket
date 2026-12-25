@@ -94,6 +94,8 @@ export type SharesResponse = z.infer<typeof SharesResponse>;
 export const AdminShareOut = ShareOut.extend({
   userId: z.string(),
   username: z.string(),
+  /** Bytes of this link's audio on the server's disk now (0 when nothing is cached; it is cut again when played). */
+  cacheBytes: z.number(),
 });
 export type AdminShareOut = z.infer<typeof AdminShareOut>;
 
@@ -110,3 +112,54 @@ export const AdminSharesResponse = z.object({
   nextCursor: z.string().nullable(),
 });
 export type AdminSharesResponse = z.infer<typeof AdminSharesResponse>;
+
+/** The most links `GET /api/admin/shares/cache` lists. */
+export const SHARE_CACHE_LINK_LIMIT = 500;
+
+/** One link's cached audio: a clip is one file, a playlist link has one per song played so far. */
+export const ShareCacheLink = z.object({
+  shareId: z.string(),
+  bytes: z.number(),
+  fileCount: z.number(),
+  /** Latest time one of its files was written or served (ms); the idle rule counts from here. */
+  lastUsedAt: z.number(),
+  /** Null for files with no row (a link that was deleted). */
+  title: z.string().nullable(),
+  kind: ShareKind.nullable(),
+  userId: z.string().nullable(),
+  username: z.string().nullable(),
+  /** False when the link is revoked, expired or has no row: its files go at the next hourly purge. */
+  active: z.boolean(),
+});
+export type ShareCacheLink = z.infer<typeof ShareCacheLink>;
+
+/** `GET /api/admin/shares/cache` */
+export const ShareCacheSummary = z.object({
+  /** Bytes of cached audio, all links (files still being built are not counted). */
+  totalBytes: z.number(),
+  fileCount: z.number(),
+  /** `SB_SHARE_CACHE_MAX_MB` in bytes. */
+  budgetBytes: z.number(),
+  /** `SB_SHARE_CACHE_IDLE_DAYS`; 0 means the idle rule is off. */
+  idleDays: z.number(),
+  /** Links with files on disk, largest first, at most `SHARE_CACHE_LINK_LIMIT`. */
+  links: z.array(ShareCacheLink),
+  /** How many links have files (can exceed `links.length`). */
+  linkCount: z.number(),
+  /** True when `links` was cut at the limit. */
+  truncated: z.boolean(),
+});
+export type ShareCacheSummary = z.infer<typeof ShareCacheSummary>;
+
+/** `POST /api/admin/shares/cache/clear`: one link's cache, or every link's when `shareId` is left out. */
+export const ShareCacheClear = z.object({ shareId: z.string().min(1).max(100).optional() });
+export type ShareCacheClear = z.infer<typeof ShareCacheClear>;
+
+export const ShareCacheClearResponse = z.object({
+  /** Files deleted. */
+  files: z.number(),
+  bytes: z.number(),
+  /** Files left alone: used in the last 5 minutes, or being built right now. */
+  skipped: z.number(),
+});
+export type ShareCacheClearResponse = z.infer<typeof ShareCacheClearResponse>;

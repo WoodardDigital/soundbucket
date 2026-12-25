@@ -1,6 +1,9 @@
 import {
   AdminSharesQuery,
   type AdminSharesResponse,
+  ShareCacheClear,
+  type ShareCacheClearResponse,
+  type ShareCacheSummary,
   ShareCreate,
   type ShareOut,
   type SharesResponse,
@@ -261,6 +264,23 @@ export function shareRoutes(
     const q = parse(AdminSharesQuery, req.query);
     const base = shareBase(h, req);
     const { rows, nextCursor } = sh.listAdmin(q);
-    return { shares: rows.map((r) => sh.toAdminOut(r, base)), nextCursor };
+    const cached = await sh.cacheBytesByShare();
+    return {
+      shares: rows.map((r) => sh.toAdminOut(r, base, cached.get(r.id) ?? 0)),
+      nextCursor,
+    };
+  });
+
+  app.get("/api/admin/shares/cache", async (): Promise<ShareCacheSummary> => sh.cacheReport());
+
+  app.post("/api/admin/shares/cache/clear", async (req): Promise<ShareCacheClearResponse> => {
+    const body = parse(ShareCacheClear, req.body ?? {});
+    const res = await sh.clearCache(body.shareId);
+    if (!res) throw notFound("share");
+    h.audit(req, {
+      action: "share.cache_clear",
+      details: { scope: body.shareId === undefined ? "all" : "one", shareId: body.shareId, ...res },
+    });
+    return res;
   });
 }
