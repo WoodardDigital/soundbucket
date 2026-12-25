@@ -115,7 +115,7 @@ const repeatLabel = $derived(
     role="dialog"
     aria-label="Now playing"
     aria-modal="true"
-    aria-busy={musicPlayer.loading}
+    aria-busy={musicPlayer.busy}
     style="background: linear-gradient(color-mix(in srgb, {colors.bg} 55%, var(--bg)) 0, var(--bg) 560px)"
   >
     <div class="top">
@@ -194,7 +194,7 @@ const repeatLabel = $derived(
         </button>
         <button
           class="big"
-          class:busy={musicPlayer.loading}
+          class:waiting={musicPlayer.busy}
           aria-label={musicPlayer.playing ? "Pause" : "Play"}
           onclick={() => musicPlayer.toggle()}
         >
@@ -491,8 +491,10 @@ const repeatLabel = $derived(
     background: var(--accent);
     color: var(--on-accent);
   }
-  .big.busy {
-    opacity: 0.7;
+  /* the ring sits outside the filled button */
+  .big.waiting::after {
+    inset: -6px;
+    color: var(--accent);
   }
   .next {
     margin: 20px 16px 0;

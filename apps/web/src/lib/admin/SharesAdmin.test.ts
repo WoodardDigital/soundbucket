@@ -231,9 +231,16 @@ describe("Admin shares", () => {
       .spyOn(api, "clearShareCache")
       .mockResolvedValue({ files: 1, bytes: 2_000_000, skipped: 0 });
     render(SharesAdmin);
-    await fireEvent.click(
-      await screen.findByRole("button", { name: "Clear cached audio for Talk a" }),
-    );
+    const rowButton = await screen.findByRole("button", { name: "Clear cached audio for Talk a" });
+    // it asks first: cancelling clears nothing
+    await fireEvent.click(rowButton);
+    let dlg = await screen.findByRole("dialog", { name: "Clear this link's audio?" });
+    expect(dlg).toHaveTextContent("Talk a");
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Cancel" }));
+    expect(clear).not.toHaveBeenCalled();
+    await fireEvent.click(rowButton);
+    dlg = await screen.findByRole("dialog", { name: "Clear this link's audio?" });
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Clear audio" }));
     await waitFor(() => expect(clear).toHaveBeenCalledWith("a"));
     expect(toast.items.at(-1)?.text).toBe("Cleared 1 file (2 MB).");
   });

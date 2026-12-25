@@ -202,7 +202,7 @@ fun BookPlayerContent(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             PlayerIconButton(SbIcon.SkipPrev, "Previous chapter", client::previousChapter, enabled = chaptered)
             SkipButton(false, skipBackSeconds, "Back $skipBackSeconds seconds", client::skipBack)
-            PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause))
+            PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause), buffering = state.buffering)
             SkipButton(true, skipForwardSeconds, "Forward $skipForwardSeconds seconds", client::skipForward)
             PlayerIconButton(SbIcon.SkipNext, "Next chapter", client::nextChapter, enabled = chaptered && timeline?.nextChapterTarget(positionMs) != null)
         }
@@ -252,7 +252,7 @@ fun EpisodePlayerContent(
         SkipSegmentRow(skip, client::skipSegment, extras.onSkipMenu)
         Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             SkipButton(false, skipBackSeconds, "Back $skipBackSeconds seconds", client::skipBack)
-            PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause))
+            PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause), buffering = state.buffering)
             SkipButton(true, skipForwardSeconds, "Forward $skipForwardSeconds seconds", client::skipForward)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 14.dp)) {
@@ -345,7 +345,7 @@ fun MusicPlayerContent(
                 if (state.shuffle) Box(Modifier.padding(bottom = 4.dp).size(4.dp).background(c.accentText, CircleShape))
             }
             PlayerIconButton(SbIcon.SkipPrev, "Previous track", client::previous, size = 52.dp, iconSize = 30.dp)
-            PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause))
+            PlayPauseButton(state.isPlaying, client::toggle, Modifier.testTag(PlayerTags.PlayPause), buffering = state.buffering)
             PlayerIconButton(SbIcon.SkipNext, "Next track", client::next, size = 52.dp, iconSize = 30.dp, enabled = state.hasNext || state.repeat == RepeatChoice.All)
             Box(contentAlignment = Alignment.Center) {
                 val label = when (state.repeat) { RepeatChoice.Off -> "Repeat off"; RepeatChoice.All -> "Repeat all"; RepeatChoice.One -> "Repeat one" }

@@ -132,6 +132,7 @@ private fun Editing(sheet: ShareSheetState, offline: Boolean, a: ShareSheetActio
             else -> "Preview"
         },
         a.onPreview, Modifier.testTag(ShareTags.Preview),
+        loading = sheet.preview == PreviewState.Loading,
     )
     (sheet.preview as? PreviewState.Failed)?.let { Text(it.message, color = c.dangerText, fontSize = 13.sp) }
     val error = sheet.error ?: if (offline) ShareText.Offline else null

@@ -411,15 +411,18 @@ describe("the public playlist page", () => {
     // a started song that fails to load is retried once after 5 seconds
     expect(PLAYLIST_SCRIPT).toContain('addEventListener("error"');
     expect(PLAYLIST_SCRIPT).toContain("},5000)");
-    // a clip link keeps the strict policy: no script at all
+    // while a started song waits for sound, its row says so
+    expect(PLAYLIST_SCRIPT).toContain('addEventListener("waiting"');
+    expect(r.body).toContain('<p class="ld" role="status">Getting the audio ready…</p>');
+    // a clip link carries the same one script and nothing else
     const clip = await w.x.api.post(
       "/api/shares",
       { kind: "track", id: w.a1.trackIds[1], startMs: 0, endMs: 20_000 },
       { cookie: w.cookies.sharer },
     );
     const page = await w.x.api.get(ShareOut.parse(clip.json()).path);
-    expect(page.headers["content-security-policy"]).not.toContain("script-src");
-    expect(page.body).not.toMatch(/<script/i);
+    expect(page.headers["content-security-policy"]).toBe(r.headers["content-security-policy"]);
+    expect(page.body.match(/<script/g)).toHaveLength(1);
   });
 
   it("shows an unavailable song without a player, while the rest keep working", async () => {

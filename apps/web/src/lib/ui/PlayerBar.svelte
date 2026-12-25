@@ -23,6 +23,8 @@ export interface BarControl {
   disabled?: boolean;
   /** Tooltip, used to say why a control is disabled. */
   hint?: string;
+  /** Waiting for audio (loading or buffering): a ring turns around the button. */
+  busy?: boolean;
 }
 
 let {
@@ -74,6 +76,8 @@ let {
           class:primary={c.primary}
           class:keep={c.keep || c.primary}
           class:on={c.pressed}
+          class:waiting={c.busy}
+          aria-busy={c.busy}
           aria-label={c.label}
           aria-pressed={c.pressed}
           disabled={c.disabled}

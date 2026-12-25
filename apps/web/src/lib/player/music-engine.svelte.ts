@@ -171,6 +171,12 @@ export class MusicPlayer {
   current = $state<TrackSummary | null>(null);
   playing = $state(false);
   loading = $state(false);
+  /** Playback was asked for but the audio has run dry (the network, or the server still preparing it). */
+  buffering = $state(false);
+  /** True whenever the listener is waiting for audio: loading a track, or buffering mid-play. */
+  get busy(): boolean {
+    return this.loading || this.buffering;
+  }
   error = $state<string | null>(null);
   /** Track position in ms (in memory only). */
   positionMs = $state(0);
@@ -318,6 +324,7 @@ export class MusicPlayer {
       music(() => {
         this.skips = 0;
         this.loading = false;
+        this.buffering = false;
         this.clearStall();
       }),
     );
@@ -343,7 +350,10 @@ export class MusicPlayer {
     );
     a.addEventListener(
       "waiting",
-      music(() => this.armStall()),
+      music(() => {
+        if (this.wantPlay) this.buffering = true;
+        this.armStall();
+      }),
     );
     a.addEventListener(
       "loadedmetadata",
@@ -447,6 +457,7 @@ export class MusicPlayer {
     }
     this.error = null;
     this.loading = true;
+    this.buffering = false;
     this.positionMs = startMs;
     this.durationMs = t.durationMs;
     this.retries = 0;
@@ -731,6 +742,7 @@ export class MusicPlayer {
 
   private onPause(): void {
     this.playing = false;
+    this.buffering = false;
     this.tracker.pause();
     this.clearStall();
     setPlaybackState("paused");
@@ -897,6 +909,7 @@ export class MusicPlayer {
     this.repeat = this.pref.repeat;
     this.playing = false;
     this.loading = false;
+    this.buffering = false;
     this.error = null;
     this.stopped = false;
     this.wantPlay = false;

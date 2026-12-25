@@ -236,6 +236,23 @@ describe("URL prefetch and refresh", () => {
   });
 });
 
+describe("waiting for audio", () => {
+  it("is busy while the audio has run dry mid-play, and not once sound flows or the listener pauses", async () => {
+    const s = setup();
+    await s.mp.playContext(ctx());
+    expect(s.mp.busy).toBe(false);
+    s.el.dispatchEvent(new Event("waiting"));
+    expect(s.mp.buffering).toBe(true);
+    expect(s.mp.busy).toBe(true);
+    s.el.dispatchEvent(new Event("playing"));
+    expect(s.mp.busy).toBe(false);
+    s.el.dispatchEvent(new Event("waiting"));
+    expect(s.mp.busy).toBe(true);
+    s.el.dispatchEvent(new Event("pause"));
+    expect(s.mp.busy).toBe(false);
+  });
+});
+
 describe("track changes", () => {
   it("on ended the next track's src is set at once", async () => {
     const s = setup();

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { AdminSharesResponse, type ShareFailure, ShareOut, SharesResponse } from "@soundbucket/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BuildFn, ClipSource } from "../../src/shares/clip.js";
+import { PLAYLIST_SCRIPT } from "../../src/shares/page.js";
 import { TOKEN_PATTERN } from "../../src/shares/service.js";
 import { PUBLIC_URL } from "../helpers/http-env.js";
 import { type MediaEnv, type MediaEnvOptions, makeMediaEnv } from "../helpers/media-env.js";
@@ -515,7 +516,7 @@ describe("the public page", () => {
     expect(r.headers["content-type"]).toBe("text/html; charset=utf-8");
     const html = r.body;
     // the hostile title is text, never markup
-    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<script>alert");
     expect(html).not.toContain('"q"');
     expect(html.match(/<\/title>/g)).toHaveLength(1);
     expect(html).toContain(
@@ -538,22 +539,33 @@ describe("the public page", () => {
       expect(html).not.toContain(word);
     }
     expect(html).not.toMatch(/<a\s/i);
-    expect(html).not.toMatch(/<script/i);
+    // the one script is the fixed player script (waiting indicator): nothing from the library is in it
+    expect([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])).toEqual([
+      PLAYLIST_SCRIPT,
+    ]);
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).toContain('<p class="ld" role="status">Getting the audio ready…</p>');
   });
 
-  it("sends a strict CSP (with the hash of the one style) and no-index headers", async () => {
+  it("sends a strict CSP (hashes of the one style and the one script) and no-index headers", async () => {
     const w = await setup();
     const s = await w.share(w.track(0));
-    for (const res of [await w.x.api.get(s.path), await w.x.api.get(`/s/${"A".repeat(22)}`)]) {
+    const live = await w.x.api.get(s.path);
+    const ended = await w.x.api.get(`/s/${"A".repeat(22)}`);
+    for (const res of [live, ended]) {
       const style = /<style>([\s\S]*?)<\/style>/.exec(res.body)?.[1] as string;
+      // only the page with a player carries the script; the error page has none
+      const script = res === live ? ` script-src ${sha(PLAYLIST_SCRIPT)};` : "";
       expect(res.headers["content-security-policy"]).toBe(
-        `default-src 'none'; img-src 'self'; media-src 'self'; style-src ${sha(style)}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        `default-src 'none'; img-src 'self'; media-src 'self'; style-src ${sha(style)};${script} base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       );
+      expect(res.headers["content-security-policy"]).not.toContain("unsafe");
       expect(res.headers["x-robots-tag"]).toBe("noindex");
       expect(res.headers["referrer-policy"]).toBe("no-referrer");
       expect(res.headers["x-content-type-options"]).toBe("nosniff");
       expect(res.headers["cache-control"]).toBe("no-store");
     }
+    expect(ended.body).not.toMatch(/<script/i);
   });
 
   it("is never the web shell: its CSP hook and the SPA fallback leave /s/ alone", async () => {

@@ -539,7 +539,8 @@ Not in the approved mockups: the picker reuses the bottom Sheet, and My shares r
   the database can open the clips, which they could already play.
 - **When a link stops working:** expired, revoked, sharing switched off, the sharer disabled or without access, or the
   item gone. The public page then says the link has ended.
-- **The public page** `/s/<token>` is server-rendered HTML with no script, a strict CSP, `noindex`, and its own per-IP
+- **The public page** `/s/<token>` is server-rendered HTML with one small inline script allowed by its hash (it shows "Getting the audio ready…" while
+  a started player waits for sound; the page works without it), a strict CSP, `noindex`, and its own per-IP
   rate limit. The service worker leaves `/s/` alone.
 - **Playlist links.** A member can share one of their playlists (or Liked Songs) as one link. The link is a snapshot:
   the name and the songs as they were when it was made, so later edits and even deleting the playlist change nothing.

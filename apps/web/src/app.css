@@ -401,6 +401,26 @@ p {
   font-weight: 600;
 }
 
+/* A play button while the listener waits for audio (loading or buffering): a ring turning around it. */
+.waiting {
+  position: relative;
+}
+.waiting::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  animation: waiting-turn 0.9s linear infinite;
+  pointer-events: none;
+}
+@keyframes waiting-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

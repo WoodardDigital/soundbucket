@@ -46,6 +46,7 @@ const controls = $derived<BarControl[]>([
     id: "play",
     icon: player.playing ? "pause-fill" : "play",
     label: player.playing ? "Pause" : "Play",
+    busy: player.busy,
     run: () => player.toggle(),
     primary: true,
   },
@@ -92,7 +93,7 @@ const controls = $derived<BarControl[]>([
     {#if downloads.isDownloaded(item.id)}
       <span class="dl"><Icon name="check-circle" size={18} label="Downloaded" /></span>
     {/if}
-    <button class="play" aria-label={player.playing ? "Pause" : "Play"} onclick={toggle}>
+    <button class="play" class:waiting={player.busy} aria-busy={player.busy} aria-label={player.playing ? "Pause" : "Play"} onclick={toggle}>
       <Icon name={player.playing ? "pause-fill" : "play"} size={24} />
     </button>
     <span class="bar"><ProgressBar pct={player.percent} height={2} track="rgba(255,255,255,0.15)" color="var(--text)" /></span>

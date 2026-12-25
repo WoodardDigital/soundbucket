@@ -42,36 +42,48 @@ li.on{background:var(--bg);box-shadow:inset 3px 0 0 var(--accent)}
 li audio{margin:8px 0 0}
 li.gone .tt,li.gone .n,li.gone .d{opacity:.55}
 li.gone .tt i{font-style:italic}
+.ld{display:none;align-items:center;gap:8px;margin:8px 0 0;color:var(--muted);font-size:14px}
+main>.ld{justify-content:center;margin:-8px 0 16px}
+li>.ld{margin-left:8px}
+.wait>.ld{display:flex}
+.ld:before{content:"";flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--accent);animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ld:before{animation:none}}
 `.trim();
 
 const STYLE_HASH = `'sha256-${createHash("sha256").update(STYLE).digest("base64")}'`;
 
 /**
- * The only script of any public page (playlist links): pauses the other players when one starts, starts
- * the next song when one ends, and marks the playing row. No network, no storage, no library text.
- * A song that fails to load after being started (the server is still cutting it) is retried once after 5 seconds.
+ * The only script of the public pages (clip and playlist links): shows "Getting the audio ready" while a
+ * started player waits for sound, pauses the other players when one starts, starts the next song when one
+ * ends, and marks the playing row. No network, no storage, no library text.
+ * A player that fails to load after being started (the server is still cutting it) is retried once after 5 seconds.
  * Allowed by the hash of this exact text; change it and the hash follows.
  */
 export const PLAYLIST_SCRIPT = `
 (function(){
-var a=[].slice.call(document.querySelectorAll("li audio"));
+var a=[].slice.call(document.querySelectorAll("audio"));
 a.forEach(function(el,i){
-var started=false,retried=false;
+var started=false,retried=false,again=false,box=el.parentNode;
+function wait(on){if(box)box.classList[on||again?"add":"remove"]("wait")}
 el.addEventListener("play",function(){
 started=true;
+if(el.readyState<3)wait(true);
 a.forEach(function(o){if(o!==el)o.pause()});
 [].forEach.call(document.querySelectorAll("li.on"),function(li){li.classList.remove("on")});
-var li=el.parentNode;
-if(li)li.classList.add("on");
+if(box&&box.tagName==="LI")box.classList.add("on");
 });
+el.addEventListener("waiting",function(){if(!el.paused)wait(true)});
+["playing","pause","ended"].forEach(function(n){el.addEventListener(n,function(){wait(false)})});
 el.addEventListener("ended",function(){
 var n=a[i+1];
 if(n){var p=n.play();if(p&&p.catch)p.catch(function(){})}
 });
 el.addEventListener("error",function(){
-if(!started||retried)return;
-retried=true;
-setTimeout(function(){el.load();var p=el.play();if(p&&p.catch)p.catch(function(){})},5000);
+if(!started||retried){again=false;wait(false);return}
+retried=again=true;
+wait(true);
+setTimeout(function(){again=false;el.load();var p=el.play();if(p&&p.catch)p.catch(function(){wait(false)})},5000);
 });
 });
 })();
@@ -79,7 +91,7 @@ setTimeout(function(){el.load();var p=el.play();if(p&&p.catch)p.catch(function()
 
 const SCRIPT_HASH = `'sha256-${createHash("sha256").update(PLAYLIST_SCRIPT).digest("base64")}'`;
 
-/** Headers of every public share page and error page (no-index, no referrer, locked-down CSP). */
+/** Headers of the public error page, which has no script (no-index, no referrer, locked-down CSP). */
 export const PAGE_HEADERS: Record<string, string> = {
   "content-security-policy": `default-src 'none'; img-src 'self'; media-src 'self'; style-src ${STYLE_HASH}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   "x-robots-tag": "noindex",
@@ -89,7 +101,7 @@ export const PAGE_HEADERS: Record<string, string> = {
   "cache-control": "no-store",
 };
 
-/** The headers of a playlist page: the same, plus the hash of its one script (no `unsafe-inline`). */
+/** The headers of a clip or playlist page: the same, plus the hash of its one script (no `unsafe-inline`). */
 export const PLAYLIST_PAGE_HEADERS: Record<string, string> = {
   ...PAGE_HEADERS,
   "content-security-policy": `default-src 'none'; img-src 'self'; media-src 'self'; style-src ${STYLE_HASH}; script-src ${SCRIPT_HASH}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
@@ -159,8 +171,10 @@ export function renderSharePage(v: PageView): string {
 <h1>${esc(v.title)}</h1>
 ${v.subtitle ? `<p class="sub">${esc(v.subtitle)}</p>\n` : ""}<p class="len">${esc(description)}</p>
 <audio controls preload="metadata" src="./${t}/audio">Your browser cannot play this clip.</audio>
+<p class="ld" role="status">Getting the audio ready…</p>
 <p class="foot">Shared with SoundBucket</p>
 </main>
+<script>${PLAYLIST_SCRIPT}</script>
 </body>
 </html>
 `;
@@ -224,7 +238,7 @@ export function renderPlaylistPage(v: PlaylistPageView): string {
       const head = `<div class="row"><span class="n">${i + 1}</span><span class="tt"><b>${esc(tr.title)}</b>${
         tr.subtitle ? `<i>${esc(tr.subtitle)}</i>` : ""
       }</span><span class="d">${esc(clockText(tr.lengthMs))}</span></div>`;
-      return `<li>${head}<audio controls preload="none" src="./${t}/audio/${i}">Your browser cannot play this song.</audio></li>`;
+      return `<li>${head}<audio controls preload="none" src="./${t}/audio/${i}">Your browser cannot play this song.</audio><p class="ld" role="status">Getting the audio ready…</p></li>`;
     })
     .join("\n");
   return `${head(v.title, `${og.join("\n")}\n`)}<body>

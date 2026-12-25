@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,12 +117,16 @@ fun MiniPlayer(
                     .clip(CircleShape)
                     .background(c.accent, CircleShape)
                     .clickable(role = Role.Button) { client.toggle() }
-                    .semantics { contentDescription = if (state.isPlaying) "Pause" else "Play" }
+                    .semantics {
+                        contentDescription = if (state.isPlaying || state.buffering) "Pause" else "Play"
+                        if (state.buffering) stateDescription = LOADING_DESCRIPTION
+                    }
                     .testTag(PlayerTags.PlayPause),
                 contentAlignment = Alignment.Center,
             ) {
-                if (state.isPlaying) SbIconView(SbIcon.PauseFilled, c.onAccent, size = 20.dp)
+                if (state.isPlaying || state.buffering) SbIconView(SbIcon.PauseFilled, c.onAccent, size = 20.dp)
                 else SbIconView(SbIcon.Play, c.onAccent, Modifier.padding(start = 2.dp), size = 20.dp)
+                if (state.buffering) BufferingRing(44.dp)
             }
             if (state.kind == PlayKind.Track) {
                 PlayerIconButton(SbIcon.SkipNext, "Next track", client::next, size = 44.dp, enabled = state.hasNext)

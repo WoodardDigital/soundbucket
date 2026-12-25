@@ -320,7 +320,13 @@ fun SbPrimaryButton(
 }
 
 @Composable
-fun SbSecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun SbSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+) {
     val c = SbTheme.colors
     Box(
         modifier
@@ -330,7 +336,16 @@ fun SbSecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Mo
             .border(BorderStroke(1.dp, c.borderStrong), RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    ) {
+        if (loading) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.5.dp)
+                Text(text, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            Text(text, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 
 /** An accent-coloured text link with a 44 dp touch target. */

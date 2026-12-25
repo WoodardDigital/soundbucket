@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -116,9 +118,27 @@ fun SkipButton(forward: Boolean, seconds: Int, description: String, onClick: () 
     }
 }
 
-/** The big round accent play and pause button. */
+/** The spinning ring drawn on the accent play button while the listener waits for audio. Inset so the button does not grow. */
 @Composable
-fun PlayPauseButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 72.dp) {
+fun BufferingRing(size: Dp) {
+    CircularProgressIndicator(Modifier.size(size - 8.dp), color = SbTheme.colors.onAccent, strokeWidth = 2.5.dp)
+}
+
+/** Read out in place of the play state while audio is loading. */
+const val LOADING_DESCRIPTION = "Loading"
+
+/**
+ * The big round accent play and pause button. While [buffering] (the listener asked to play and is waiting for audio) it
+ * keeps the pause icon, stays tappable, and a ring spins around the icon.
+ */
+@Composable
+fun PlayPauseButton(
+    playing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 72.dp,
+    buffering: Boolean = false,
+) {
     val c = SbTheme.colors
     Box(
         modifier
@@ -126,11 +146,15 @@ fun PlayPauseButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier = 
             .clip(CircleShape)
             .background(c.accent, CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (playing) "Pause" else "Play" },
+            .semantics {
+                contentDescription = if (playing || buffering) "Pause" else "Play"
+                if (buffering) stateDescription = LOADING_DESCRIPTION
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (playing) SbIconView(SbIcon.PauseFilled, c.onAccent, size = size * 0.44f)
+        if (playing || buffering) SbIconView(SbIcon.PauseFilled, c.onAccent, size = size * 0.44f)
         else SbIconView(SbIcon.Play, c.onAccent, Modifier.padding(start = 3.dp), size = size * 0.44f)
+        if (buffering) BufferingRing(size)
     }
 }
 

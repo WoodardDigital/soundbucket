@@ -101,6 +101,12 @@ class Player {
   watching = $state(false);
   playing = $state(false);
   loading = $state(false);
+  /** Playback was asked for but the audio has run dry (the network, or the server still preparing it). */
+  buffering = $state(false);
+  /** True whenever the listener is waiting for audio: opening an item, or buffering mid-play. */
+  get busy(): boolean {
+    return this.loading || this.buffering;
+  }
   /** User-facing error text ("Can't play. Check your connection."), or null. */
   error = $state<string | null>(null);
   /** Book position in ms. */
@@ -209,7 +215,10 @@ class Player {
     );
     a.addEventListener(
       "playing",
-      book(() => this.clearStall()),
+      book(() => {
+        this.buffering = false;
+        this.clearStall();
+      }),
     );
     a.addEventListener(
       "pause",
@@ -237,7 +246,10 @@ class Player {
     );
     a.addEventListener(
       "waiting",
-      book(() => this.armStall()),
+      book(() => {
+        if (this.wantPlay) this.buffering = true;
+        this.armStall();
+      }),
     );
     a.addEventListener("loadedmetadata", () => {
       if (playerMode.current !== "book" || this.watching) return;
@@ -373,6 +385,7 @@ class Player {
     this.resetSegments();
     this.installHandlers();
     this.loading = true;
+    this.buffering = false;
     this.sleep = SLEEP_OFF;
     this.stopSleepTimer();
     // Each book keeps its own speed on this device (IndexedDB), a show likewise (`show:<id>`), falling
@@ -838,6 +851,7 @@ class Player {
   private onPause(): void {
     this.accumulateListened();
     this.playing = false;
+    this.buffering = false;
     this.stopProgressTimer();
     this.writeProgress();
     setPlaybackState("paused");
@@ -1165,6 +1179,7 @@ class Player {
     await this.endWatch("switch");
     this.handlersInstalled = false;
     this.handlersFor = null;
+    this.buffering = false;
     this.target = null;
     this.stream = null;
     this.epStream = null;

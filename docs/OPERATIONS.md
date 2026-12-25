@@ -220,7 +220,7 @@ never reaches the full file. A member can also share a whole playlist as one lin
 - **Seeing and clearing the cache (admins).** Admin, Shares starts with a line such as "Cached audio: 1.2 GB of 4.3 GB ·
   clips not played for 7 days are removed" (the idle part is left out when `SB_SHARE_CACHE_IDLE_DAYS` is `0`), and each link
   shows the size of its audio when there is some. **Clear cache** deletes the audio of every link, and **Clear audio** on a
-  row that of one link. Nothing else changes: links are not revoked and keep working, and the audio is cut again the next
+  row that of one link; both ask first. Nothing else changes: links are not revoked and keep working, and the audio is cut again the next
   time someone plays them (a clip takes a few seconds, a long one more). A file played or written in the last 5 minutes, or
   being built right now, is kept and counted as skipped; temporary files of builds in progress are never touched. The same
   is available as `GET /api/admin/shares/cache` (totals and a per-link list, largest first, at most 500) and
@@ -273,8 +273,8 @@ page and plays every song, in order, with no account.
   revoked, sharing or playlist sharing is switched off, the sharer is disabled, or no song is left.
 - **Counts as one link** toward `SB_SHARE_MAX_ACTIVE_PER_USER` and the 20-an-hour create limit. Revoking works as for a clip
   link (the sharer, or an admin under Admin, Shares).
-- **The public page** carries one small inline script (pauses the other players, plays the next song, marks the playing row;
-  no network, no storage). The page's `Content-Security-Policy` allows it by the hash of its exact text; there is no
+- **The public page** of a clip or playlist link carries one small inline script (shows "Getting the audio ready…" while a started
+  player waits for sound, pauses the other players, plays the next song, marks the playing row; no network, no storage). The page's `Content-Security-Policy` allows it by the hash of its exact text; there is no
   `unsafe-inline` and no external script. The page works with the script blocked. If a proxy or CDN rewrites HTML or
   adds its own script, make sure it leaves `/s/*` bodies alone, or the hash no longer matches and the script is dropped.
 

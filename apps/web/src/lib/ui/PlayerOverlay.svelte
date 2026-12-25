@@ -67,7 +67,7 @@ function pickChapter(startMs: number) {
     role="dialog"
     aria-label="Now playing"
     aria-modal="true"
-    aria-busy={player.loading}
+    aria-busy={player.busy}
     style="background: linear-gradient(color-mix(in srgb, {colors.bg} 55%, var(--bg)) 0, var(--bg) 560px)"
   >
     <div class="top">
@@ -135,7 +135,7 @@ function pickChapter(startMs: number) {
         </button>
         <button
           class="big"
-          class:busy={player.loading}
+          class:waiting={player.busy}
           aria-label={player.playing ? "Pause" : "Play"}
           onclick={() => player.toggle()}
         >
@@ -375,8 +375,10 @@ function pickChapter(startMs: number) {
     background: var(--accent);
     color: var(--on-accent);
   }
-  .big.busy {
-    opacity: 0.7;
+  /* the ring sits outside the filled button */
+  .big.waiting::after {
+    inset: -6px;
+    color: var(--accent);
   }
   .extras {
     display: grid;

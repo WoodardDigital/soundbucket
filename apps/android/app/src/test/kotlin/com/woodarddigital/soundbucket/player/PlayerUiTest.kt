@@ -1,5 +1,9 @@
 package com.woodarddigital.soundbucket.player
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +21,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerUiTest : ScreenshotTest() {
+    private val isLoading = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Loading")
+    private val isNotLoading = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
     private val client = RecordingPlayerClient()
     private var opened = 0
 
@@ -42,6 +48,36 @@ class PlayerUiTest : ScreenshotTest() {
         screenshots.compose.onNodeWithContentDescription("Open player, Chapter 2").performClick()
         assertEquals(listOf("toggle", "skipForward"), client.calls)
         assertEquals(1, opened)
+    }
+
+    @Test fun theMiniPlayerSaysLoadingAndStaysTappableWhileBuffering() {
+        screenshots.show(ScreenshotTheme.Modern) {
+            MiniPlayer(PlayerFixtures.book.copy(isPlaying = false, buffering = true), PlayerFixtures.BOOK_POSITION, client, onOpen = {})
+        }
+        val button = screenshots.compose.onNodeWithTag(PlayerTags.PlayPause)
+        button.assertContentDescriptionEquals("Pause")
+        button.assert(isLoading)
+        button.performClick()
+        assertEquals(listOf("toggle"), client.calls)
+    }
+
+    @Test fun theFullPlayerSaysLoadingWhileBuffering() {
+        screenshots.show(ScreenshotTheme.Modern) {
+            MusicPlayerContent(PlayerFixtures.music.copy(isPlaying = false, buffering = true), 72_000, client, {}, MusicExtras())
+        }
+        val button = screenshots.compose.onNodeWithTag(PlayerTags.PlayPause)
+        button.assert(isLoading)
+        button.performClick()
+        assertEquals(listOf("toggle"), client.calls)
+    }
+
+    @Test fun thePlayButtonDoesNotSayLoadingWhenNotBuffering() {
+        screenshots.show(ScreenshotTheme.Modern) {
+            MusicPlayerContent(PlayerFixtures.music.copy(isPlaying = false), 72_000, client, {}, MusicExtras())
+        }
+        val button = screenshots.compose.onNodeWithTag(PlayerTags.PlayPause)
+        button.assertContentDescriptionEquals("Play")
+        button.assert(isNotLoading)
     }
 
     @Test fun theSkipButtonShowsOnlyInsideASegmentAndSeeksPastIt() {

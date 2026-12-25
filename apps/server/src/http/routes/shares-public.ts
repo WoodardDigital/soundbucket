@@ -97,7 +97,7 @@ export function sharePublicRoutes(
     }
     return reply
       .code(200)
-      .headers(PAGE_HEADERS)
+      .headers(PLAYLIST_PAGE_HEADERS)
       .type("text/html; charset=utf-8")
       .send(
         renderSharePage({

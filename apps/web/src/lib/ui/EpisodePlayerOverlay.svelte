@@ -67,7 +67,7 @@ function onchange(e: Event) {
     role="dialog"
     aria-label="Now playing"
     aria-modal="true"
-    aria-busy={player.loading}
+    aria-busy={player.busy}
     style="background: linear-gradient(color-mix(in srgb, {colors.bg} 55%, var(--bg)) 0, var(--bg) 560px)"
   >
     <div class="top">
@@ -137,7 +137,7 @@ function onchange(e: Event) {
         <button class="t52" aria-label="Back 15 seconds" onclick={() => player.skip(-SKIP_BACK_MS)}>
           <Icon name="skip-back-15" size={32} />
         </button>
-        <button class="big" class:busy={player.loading} aria-label={player.playing ? "Pause" : "Play"} onclick={() => player.toggle()}>
+        <button class="big" class:waiting={player.busy} aria-label={player.playing ? "Pause" : "Play"} onclick={() => player.toggle()}>
           <Icon name={player.playing ? "pause-fill" : "play"} size={32} />
         </button>
         <button class="t52" aria-label="Forward 30 seconds" onclick={() => player.skip(SKIP_FORWARD_MS)}>
@@ -403,8 +403,10 @@ function onchange(e: Event) {
     background: var(--accent);
     color: var(--on-accent);
   }
-  .big.busy {
-    opacity: 0.7;
+  /* the ring sits outside the filled button */
+  .big.waiting::after {
+    inset: -6px;
+    color: var(--accent);
   }
   .extras {
     display: flex;

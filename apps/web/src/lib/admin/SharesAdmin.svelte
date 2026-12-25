@@ -17,6 +17,7 @@ let next = $state<string | null>(null);
 let filter = $state("");
 let loadingMore = $state(false);
 let confirming = $state<AdminShareOut | null>(null);
+let clearingOne = $state<AdminShareOut | null>(null);
 let busy = $state(false);
 let sheetError = $state<string | null>(null);
 let cache = $state<ShareCacheSummary | null>(null);
@@ -81,14 +82,14 @@ async function clearCache(s?: AdminShareOut) {
   try {
     const r = await api.clearShareCache(s?.id);
     clearingAll = false;
+    clearingOne = null;
     toast.show(clearedText(r));
     await Promise.all([load(), loadCache()]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       // the link is gone (the hourly purge): the list is stale
+      clearingOne = null;
       await Promise.all([load(), loadCache()]);
-    } else if (s) {
-      toast.show(errorMessage(err));
     } else {
       clearError = errorMessage(err);
     }
@@ -159,7 +160,7 @@ onMount(() => {
   {:else}
     <ul class="list" aria-label="Shared clips">
       {#each shares as s (s.id)}
-        <ShareRow share={s} oncopy={(x) => void copyLink(absoluteShareUrl(x.url))} onrevoke={() => { sheetError = null; confirming = s; }} onclear={(x) => void clearCache(x)} />
+        <ShareRow share={s} oncopy={(x) => void copyLink(absoluteShareUrl(x.url))} onrevoke={() => { sheetError = null; confirming = s; }} onclear={(x) => { clearError = null; clearingOne = x; }} />
       {/each}
     </ul>
     {#if next}
@@ -176,6 +177,18 @@ onMount(() => {
     <div class="btns">
       <button type="button" class="btn-secondary" disabled={clearBusy} onclick={() => (clearingAll = false)}>Cancel</button>
       <button type="button" class="btn-danger" disabled={clearBusy} onclick={() => void clearCache()}>Clear cache</button>
+    </div>
+  </Sheet>
+
+  <Sheet open={clearingOne !== null} title="Clear this link's audio?" onclose={() => { if (!clearBusy) clearingOne = null; }}>
+    <p class="meta">
+      This deletes the audio kept for the link to {clearingOne?.title}, shared by {clearingOne?.username}. The link keeps
+      working: the audio is rebuilt when it is next played, so the next listener waits a moment.
+    </p>
+    {#if clearError}<p class="alert gap" role="alert">{clearError}</p>{/if}
+    <div class="btns">
+      <button type="button" class="btn-secondary" disabled={clearBusy} onclick={() => (clearingOne = null)}>Cancel</button>
+      <button type="button" class="btn-danger" disabled={clearBusy} onclick={() => { if (clearingOne) void clearCache(clearingOne); }}>Clear audio</button>
     </div>
   </Sheet>
 

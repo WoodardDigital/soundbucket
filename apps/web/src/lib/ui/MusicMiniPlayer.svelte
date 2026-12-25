@@ -62,6 +62,7 @@ const controls = $derived<BarControl[]>([
     id: "play",
     icon: musicPlayer.playing ? "pause-fill" : "play",
     label: musicPlayer.playing ? "Pause" : "Play",
+    busy: musicPlayer.busy,
     run: () => musicPlayer.toggle(),
     primary: true,
   },
@@ -124,7 +125,7 @@ const controls = $derived<BarControl[]>([
     >
       <Icon name={liked ? "heart-filled" : "heart"} size={22} />
     </button>
-    <button class="play" aria-label={musicPlayer.playing ? "Pause" : "Play"} onclick={toggle}>
+    <button class="play" class:waiting={musicPlayer.busy} aria-busy={musicPlayer.busy} aria-label={musicPlayer.playing ? "Pause" : "Play"} onclick={toggle}>
       <Icon name={musicPlayer.playing ? "pause-fill" : "play"} size={24} />
     </button>
     <span class="bar"><ProgressBar pct={musicPlayer.percent} height={2} track="rgba(255,255,255,0.15)" color="var(--text)" /></span>
