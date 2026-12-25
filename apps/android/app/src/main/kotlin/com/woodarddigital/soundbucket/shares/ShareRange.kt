@@ -9,7 +9,10 @@ enum class ShareKind(val wire: String, val spoken: Boolean, val noun: String) {
     Track(ShareKinds.TRACK, false, "songs"),
     Episode(ShareKinds.EPISODE, true, "episodes"),
     Book(ShareKinds.BOOK, true, "audiobooks"),
-    Sermon(ShareKinds.SERMON, true, "sermons");
+    Sermon(ShareKinds.SERMON, true, "sermons"),
+
+    /** A whole playlist: no range; each song plays up to the music cap. */
+    Playlist(ShareKinds.PLAYLIST, false, "playlists");
 
     /** The longest clip of this kind under [limits]. */
     fun capMs(limits: ShareLimits): Long = if (spoken) limits.maxSpokenMs else limits.maxMusicMs

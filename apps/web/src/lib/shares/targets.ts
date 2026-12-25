@@ -3,6 +3,7 @@ import type {
   EpisodeDetail,
   EpisodeSummary,
   ItemSummary,
+  PlaylistDetail,
   SermonSummary,
   TrackSummary,
 } from "@soundbucket/api";
@@ -92,5 +93,30 @@ export function spokenShareTarget(t: SpokenTarget): ShareTarget {
     durationMs: t.durationMs > 0 ? t.durationMs : null,
     coverId: t.id,
     coverHash: book?.coverHash ?? null,
+  };
+}
+
+/**
+ * A whole playlist (or Liked Songs, `id: "liked"`). `tracks` are the songs the page has loaded:
+ * the longest one is only known when that is all of them.
+ */
+export function playlistShareTarget(
+  d: Pick<PlaylistDetail, "id" | "name" | "coverAlbumId" | "coverHash">,
+  tracks: readonly { durationMs: number }[],
+  total: number,
+): ShareTarget {
+  return {
+    kind: "playlist",
+    id: d.id,
+    title: d.name,
+    subtitle: null,
+    durationMs: null,
+    coverId: d.coverAlbumId ?? "",
+    coverHash: d.coverHash ?? null,
+    playlist: {
+      trackCount: total,
+      longestMs: tracks.length >= total ? Math.max(0, ...tracks.map((t) => t.durationMs)) : null,
+      liked: d.id === "liked",
+    },
   };
 }

@@ -3,10 +3,11 @@ import { z } from "zod";
 /**
  * Snippet sharing: a member shares a short range of a song, episode, audiobook or sermon as a link
  * anyone can open (`/s/<token>`). The server cuts the clip itself. `kind` is what people see:
- * `book` and `sermon` are both items, told apart by `items.kind`.
+ * `book` and `sermon` are both items, told apart by `items.kind`. A `playlist` share is the whole
+ * playlist as it was when shared: every song plays up to the music cap, in order, on one page.
  */
 
-export const SHARE_KINDS = ["track", "episode", "book", "sermon"] as const;
+export const SHARE_KINDS = ["track", "episode", "book", "sermon", "playlist"] as const;
 export const ShareKind = z.enum(SHARE_KINDS);
 export type ShareKind = z.infer<typeof ShareKind>;
 
@@ -36,20 +37,27 @@ export const ShareLimits = z.object({
   ttlDays: z.number(),
   /** Active (not expired, not revoked) links per member. */
   maxActive: z.number(),
+  /** Most songs in a shared playlist; 0 means playlist sharing is off (clients hide "Share playlist"). */
+  maxPlaylistTracks: z.number(),
 });
 export type ShareLimits = z.infer<typeof ShareLimits>;
 
 export const ShareOut = z.object({
   id: z.string(),
   kind: ShareKind,
-  /** Track id, episode id or item id. */
+  /** Track id, episode id or item id; the playlist id for a playlist share (`liked` for Liked Songs). */
   targetId: z.string(),
   title: z.string(),
   /** Artist, podcast name, author or preacher (a snapshot from creation). */
   subtitle: z.string().nullable(),
-  /** The range actually used (item-level for books and sermons). */
+  /**
+   * The range actually used (item-level for books and sermons). A playlist share: `startMs` is 0 and
+   * `endMs` the total playing time of its clips.
+   */
   startMs: z.number(),
   endMs: z.number(),
+  /** Songs in a playlist share (the title is the playlist name, the subtitle "N songs"); null otherwise. */
+  trackCount: z.number().nullable(),
   createdAt: z.number(),
   expiresAt: z.number(),
   state: ShareState,
@@ -63,13 +71,16 @@ export const ShareOut = z.object({
 });
 export type ShareOut = z.infer<typeof ShareOut>;
 
-/** `POST /api/shares` */
+/**
+ * `POST /api/shares`. `startMs` and `endMs` (integers, milliseconds from the start of the track,
+ * episode or whole book) are required for every kind but `playlist`, and rejected for it: `id` is then
+ * a playlist id of the member (or `liked`).
+ */
 export const ShareCreate = z.object({
   kind: ShareKind,
   id: z.string().min(1).max(100),
-  /** Integers, milliseconds from the start of the item (the track, episode or whole book). */
-  startMs: z.number(),
-  endMs: z.number(),
+  startMs: z.number().optional(),
+  endMs: z.number().optional(),
 });
 export type ShareCreate = z.infer<typeof ShareCreate>;
 

@@ -154,8 +154,8 @@ fun pinToHomeEntries(pin: Pin?): List<MenuEntry> {
  * and Liked songs screens, which have no menu of their own. Draws nothing without Home pins.
  */
 @Composable
-fun PinToHomeMoreButton(pin: Pin?, title: String, modifier: Modifier = Modifier) {
-    val entries = pinToHomeEntries(pin)
+fun PinToHomeMoreButton(pin: Pin?, title: String, modifier: Modifier = Modifier, extra: List<MenuEntry> = emptyList()) {
+    val entries = extra + pinToHomeEntries(pin)
     if (entries.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box(

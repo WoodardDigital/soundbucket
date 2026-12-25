@@ -47,7 +47,11 @@ data class ShareSheetState(
     val error: String? = null,
     /** Set when the polling gave up waiting but the link is valid. */
     val note: String? = null,
+    /** The playlist confirm sheet's words (set only for a playlist, which has no range to pick). */
+    val confirmText: String? = null,
 ) {
+    val isPlaylist: Boolean get() = target.kind == ShareKind.Playlist
+
     /** The server cut a book or sermon clip short at the end of its file. */
     val clamped: Boolean get() = result != null && result.endMs < range.endMs && phase == SharePhase.Done
 }
@@ -87,6 +91,9 @@ class ShareViewModel internal constructor(
     private val _enabled = MutableStateFlow(false)
     override val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    private val _playlistEnabled = MutableStateFlow(false)
+    override val playlistEnabled: StateFlow<Boolean> = _playlistEnabled.asStateFlow()
+
     private var poll: Job? = null
     private var create: Job? = null
     private var lengthJob: Job? = null
@@ -107,6 +114,7 @@ class ShareViewModel internal constructor(
                 val limits = shares.mine().limits
                 _state.update { it.copy(limits = limits) }
                 _enabled.value = limits.enabled
+                _playlistEnabled.value = limits.enabled && limits.maxPlaylistTracks > 0
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -118,12 +126,21 @@ class ShareViewModel internal constructor(
         val limits = _state.value.limits ?: return
         if (!limits.enabled) return
         closeSheet()
+        if (target.kind == ShareKind.Playlist) return openPlaylist(target, limits)
         val loaded = isLoaded(player.state.value, target)
         val position = if (loaded) player.positionMs() else null
         val range = ShareRange.initial(target.durationMs, limits, target.kind, position)
         val known = target.durationMs > 0
         _state.update { it.copy(sheet = ShareSheetState(target, range, loaded, if (known) LengthState.Known else LengthState.Checking)) }
         if (!known) readLength(target, limits, loaded)
+    }
+
+    /** A playlist has no range: the sheet is a confirmation with the real count, lifetime and (when it applies) the per-song cap. */
+    private fun openPlaylist(target: ShareTarget, limits: ShareLimits) {
+        if (limits.maxPlaylistTracks <= 0 || target.trackCount <= 0) return
+        val text = ShareText.playlistConfirm(target.trackCount, limits.ttlDays, limits.maxMusicMs, target.longestSongMs)
+        val range = ShareRange.initial(0, limits, ShareKind.Playlist)
+        _state.update { it.copy(sheet = ShareSheetState(target, range, loadedInPlayer = false, confirmText = text)) }
     }
 
     /** The list data had no duration: ask the preview player for it, then build the picker. */
@@ -169,6 +186,7 @@ class ShareViewModel internal constructor(
         ShareKind.Track -> s.kind == PlayKind.Track && s.trackId == t.id
         ShareKind.Episode -> s.kind == PlayKind.Episode && s.mediaId == t.id
         ShareKind.Book, ShareKind.Sermon -> s.kind == PlayKind.Book && (s.bookId ?: s.mediaId) == t.id
+        ShareKind.Playlist -> false
     }
 
     private fun edit(block: (ShareRange) -> ShareRange) {
@@ -224,7 +242,9 @@ class ShareViewModel internal constructor(
         create = viewModelScope.launch {
             try {
                 val r = sheet.range
-                val made = shares.create(sheet.target.kind.wire, sheet.target.id, r.startMs, r.endMs)
+                // A playlist has no range, and the server refuses one.
+                val made = if (sheet.isPlaylist) shares.create(sheet.target.kind.wire, sheet.target.id)
+                else shares.create(sheet.target.kind.wire, sheet.target.id, r.startMs, r.endMs)
                 onShare(made)
             } catch (e: CancellationException) {
                 throw e

@@ -18,6 +18,7 @@ const row = (id: string, userId: string, username: string) => ({
   failure: null,
   url: `https://sb.example/s/${id}`,
   path: `/s/${id}`,
+  trackCount: null,
   playCount: 0,
   lastPlayedAt: null,
   userId,
@@ -94,5 +95,35 @@ describe("Admin shares", () => {
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("a"));
     await waitFor(() => expect(screen.queryByText("Talk a")).toBeNull());
     expect(toast.items.at(-1)?.text).toBe("Link removed for ann.");
+  });
+
+  it("shows a playlist link with its icon and song count, not a time range", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({
+      shares: [
+        {
+          ...row("p", "u1", "ann"),
+          kind: "playlist" as const,
+          title: "Road trip",
+          subtitle: "12 songs",
+          endMs: 720_000,
+          trackCount: 12,
+        },
+      ],
+      nextCursor: null,
+    });
+    render(SharesAdmin);
+    const r = await screen.findByTestId("share-row");
+    expect(r).toHaveTextContent("Playlist · 12 songs");
+    expect(r).not.toHaveTextContent(" to ");
+    expect(within(r).getByTestId("share-playlist").querySelector("svg")).not.toBeNull();
+  });
+
+  it("draws a link kind it does not know generically instead of failing the list", async () => {
+    vi.spyOn(api, "adminShares").mockResolvedValue({
+      shares: [{ ...row("x", "u1", "ann"), kind: "hologram" as never }],
+      nextCursor: null,
+    });
+    render(SharesAdmin);
+    expect(await screen.findByTestId("share-row")).toHaveTextContent("Link");
   });
 });

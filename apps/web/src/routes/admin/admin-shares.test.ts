@@ -69,6 +69,7 @@ describe("Admin: Shares tab", () => {
       maxSpokenMs: 300_000,
       ttlDays: 30,
       maxActive: 100,
+      maxPlaylistTracks: 200,
     };
     render(Admin);
     await fireEvent.click(await screen.findByRole("tab", { name: "Shares" }));

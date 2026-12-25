@@ -412,6 +412,7 @@ describe("creating a share", () => {
       maxSpokenMs: 300_000,
       ttlDays: 30,
       maxActive: 100,
+      maxPlaylistTracks: 200,
     });
     // others' links are 404 by id
     expect(

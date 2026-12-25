@@ -1651,9 +1651,9 @@ export const fetchWorkers = sqliteTable("fetch_workers", {
 // Snippet sharing (SHARES-SPEC): a link to a short, server-cut clip of a track, episode or book.
 // ---------------------------------------------------------------------------------------------
 
-export const SHARE_TARGET_TYPES = ["track", "episode", "book"] as const;
+export const SHARE_TARGET_TYPES = ["track", "episode", "book", "playlist"] as const;
 export type ShareTargetType = (typeof SHARE_TARGET_TYPES)[number];
-export const SHARE_ITEM_KINDS = ["track", "episode", "book", "sermon"] as const;
+export const SHARE_ITEM_KINDS = ["track", "episode", "book", "sermon", "playlist"] as const;
 
 export const shares = sqliteTable(
   "shares",
@@ -1667,10 +1667,9 @@ export const shares = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    libraryId: text("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
-    /** `book` covers audiobooks and sermons, as in progress. No foreign key: three tables. */
+    /** Null for a playlist share: its tracks can come from several libraries (see `share_tracks`). */
+    libraryId: text("library_id").references(() => libraries.id, { onDelete: "cascade" }),
+    /** `book` covers audiobooks and sermons, as in progress. No foreign key: four tables. */
     targetType: text("target_type", { enum: SHARE_TARGET_TYPES }).notNull(),
     targetId: text("target_id").notNull(),
     /** What people see; from `items.kind` for books and sermons. */
@@ -1697,3 +1696,33 @@ export const shares = sqliteTable(
 );
 
 export type Share = typeof shares.$inferSelect;
+
+/**
+ * The snapshot of a playlist share (SHARES-PLAYLIST-SPEC 1): one row per shared song, in order. No
+ * foreign key on `track_id` or `library_id`: the song may go away, and the link then says so.
+ */
+export const shareTracks = sqliteTable(
+  "share_tracks",
+  {
+    shareId: text("share_id")
+      .notNull()
+      .references(() => shares.id, { onDelete: "cascade" }),
+    /** 0-based position. */
+    idx: integer("idx").notNull(),
+    trackId: text("track_id").notNull(),
+    /** The track's library at creation. */
+    libraryId: text("library_id").notNull(),
+    title: text("title").notNull(),
+    /** Artists. */
+    subtitle: text("subtitle"),
+    /** The song. */
+    durationMs: integer("duration_ms").notNull(),
+    /** `min(duration, music cap at creation)`: the clip is `0..end_ms`. */
+    endMs: integer("end_ms").notNull(),
+    /** When this track's clip was first cut. */
+    builtAt: integer("built_at"),
+  },
+  (t) => [primaryKey({ columns: [t.shareId, t.idx] })],
+);
+
+export type ShareTrack = typeof shareTracks.$inferSelect;

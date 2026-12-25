@@ -96,7 +96,7 @@ fun ShareSheetContent(sheet: ShareSheetState, ttlDays: Int, offline: Boolean, ac
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SbCover(sheet.target.coverId.orEmpty(), sheet.target.coverHash, sheet.target.title, CoverSize.Thumb, Modifier.size(56.dp), RoundedCornerShape(6.dp))
             Column(Modifier.weight(1f)) {
-                Text("Share a clip", color = c.muted, fontSize = 12.sp)
+                Text(if (sheet.isPlaylist) ShareText.PlaylistTitle else "Share a clip", color = c.muted, fontSize = 12.sp)
                 Text(sheet.target.title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (sheet.target.subtitle.isNotBlank()) Text(sheet.target.subtitle, color = c.text2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -113,6 +113,7 @@ fun ShareSheetContent(sheet: ShareSheetState, ttlDays: Int, offline: Boolean, ac
 @Composable
 private fun Editing(sheet: ShareSheetState, offline: Boolean, a: ShareSheetActions) {
     val c = SbTheme.colors
+    if (sheet.isPlaylist) return PlaylistConfirm(sheet, offline, a)
     when (sheet.length) {
         LengthState.Checking -> return Text(ShareText.CheckingLength, color = c.muted, fontSize = 14.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(ShareTags.Checking))
         LengthState.Unknown -> return Text(ShareText.UnknownLength, color = c.muted, fontSize = 14.sp, modifier = Modifier.testTag(ShareTags.Unknown))
@@ -133,6 +134,16 @@ private fun Editing(sheet: ShareSheetState, offline: Boolean, a: ShareSheetActio
         a.onPreview, Modifier.testTag(ShareTags.Preview),
     )
     (sheet.preview as? PreviewState.Failed)?.let { Text(it.message, color = c.dangerText, fontSize = 13.sp) }
+    val error = sheet.error ?: if (offline) ShareText.Offline else null
+    if (error != null) Text(error, color = c.dangerText, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    SbPrimaryButton("Create link", a.onCreate, Modifier.testTag(ShareTags.Create), enabled = !offline)
+}
+
+/** A playlist has no range to pick: the words, any error, and Create link. */
+@Composable
+private fun PlaylistConfirm(sheet: ShareSheetState, offline: Boolean, a: ShareSheetActions) {
+    val c = SbTheme.colors
+    Text(sheet.confirmText.orEmpty(), color = c.text2, fontSize = 14.sp, modifier = Modifier.testTag(ShareTags.PlaylistConfirm))
     val error = sheet.error ?: if (offline) ShareText.Offline else null
     if (error != null) Text(error, color = c.dangerText, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     SbPrimaryButton("Create link", a.onCreate, Modifier.testTag(ShareTags.Create), enabled = !offline)
@@ -163,10 +174,14 @@ private fun Done(sheet: ShareSheetState, ttlDays: Int, a: ShareSheetActions) {
         share.url, color = c.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
         modifier = Modifier.fillMaxWidth().background(c.chip, RoundedCornerShape(8.dp)).padding(12.dp).testTag(ShareTags.Link),
     )
-    Text("${formatClock(share.startMs)} to ${formatClock(share.endMs)} · ${ShareText.capText(share.endMs - share.startMs)}", color = c.text2, fontSize = 13.sp)
+    if (sheet.isPlaylist) {
+        Text(ShareText.songs(share.trackCount ?: sheet.target.trackCount), color = c.text2, fontSize = 13.sp)
+    } else {
+        Text("${formatClock(share.startMs)} to ${formatClock(share.endMs)} · ${ShareText.capText(share.endMs - share.startMs)}", color = c.text2, fontSize = 13.sp)
+    }
     if (sheet.clamped) Text(ShareText.clamped(sheet.range.endMs, share.endMs, ::formatClock), color = c.text2, fontSize = 13.sp, modifier = Modifier.testTag("share_clamped"))
     sheet.note?.let { Text(it, color = c.text2, fontSize = 13.sp) }
-    Text(ShareText.expiryNote(ttlDays), color = c.muted, fontSize = 12.sp)
+    Text(if (sheet.isPlaylist) ShareText.playlistExpiryNote(ttlDays) else ShareText.expiryNote(ttlDays), color = c.muted, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SbPrimaryButton("Share…", { context.startShareChooser(share.url, share.title) }, Modifier.weight(1f).testTag(ShareTags.Share))
         SbSecondaryButton("Copy", { copy(share.url) }, Modifier.weight(1f).testTag(ShareTags.Copy))

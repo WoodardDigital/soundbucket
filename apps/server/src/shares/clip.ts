@@ -59,17 +59,29 @@ export const clipTimeoutMs = (baseMs: number, clipMs: number): number =>
 /** Rough size of a finished clip: 128 kbit/s audio plus the container. */
 export const estimateClipBytes = (clipMs: number): number => Math.ceil((clipMs / 1000) * 17_000);
 
+export interface ClipFades {
+  /** Default true. */
+  fadeIn?: boolean;
+  /** Default true. */
+  fadeOut?: boolean;
+}
+
 /** The ffmpeg arguments. Pure, so a test can assert on them (no URL for a local input, no metadata). */
-export function buildClipArgs(o: {
-  /** `-protocol_whitelist` and `-f` (and anything else that is an input option). */
-  inputGuard: string[];
-  input: string;
-  startMs: number;
-  endMs: number;
-  output: string;
-}): string[] {
+export function buildClipArgs(
+  o: ClipFades & {
+    /** `-protocol_whitelist` and `-f` (and anything else that is an input option). */
+    inputGuard: string[];
+    input: string;
+    startMs: number;
+    endMs: number;
+    output: string;
+  },
+): string[] {
   const durMs = o.endMs - o.startMs;
   const fadeOutAt = Math.max(0, durMs - FADE_OUT_MS);
+  const fades: string[] = [];
+  if (o.fadeIn !== false) fades.push(`afade=t=in:st=0:d=${sec(FADE_IN_MS)}`);
+  if (o.fadeOut !== false) fades.push(`afade=t=out:st=${sec(fadeOutAt)}:d=${sec(FADE_OUT_MS)}`);
   return [
     "-v",
     "error",
@@ -91,8 +103,7 @@ export function buildClipArgs(o: {
     "-1",
     "-map_chapters",
     "-1",
-    "-af",
-    `afade=t=in:st=0:d=${sec(FADE_IN_MS)},afade=t=out:st=${sec(fadeOutAt)}:d=${sec(FADE_OUT_MS)}`,
+    ...(fades.length > 0 ? ["-af", fades.join(",")] : []),
     "-c:a",
     "aac",
     "-profile:a",
@@ -141,6 +152,7 @@ export async function buildClip(
   endMs: number,
   outPath: string,
   tools: ClipTools,
+  fades: ClipFades = {},
 ): Promise<ClipResult> {
   await mkdir(dirname(outPath), { recursive: true });
   const tmp = `${outPath}.${randomUUID()}.tmp`;
@@ -180,6 +192,7 @@ export async function buildClip(
           startMs,
           endMs,
           output: tmp,
+          ...fades,
         }),
         timeoutMs: clipTimeoutMs(tools.timeoutMs, endMs - startMs),
         maxStdout: 1024,

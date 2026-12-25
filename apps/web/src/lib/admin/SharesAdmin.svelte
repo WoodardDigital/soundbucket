@@ -80,8 +80,8 @@ onMount(() => {
 {:else}
   <h2 class="h2">Shared clips</h2>
   <p class="note">
-    Links members have made to a short part of a song, episode, audiobook or sermon. Anyone with a link
-    can listen to its clip. Revoking one stops it at once.
+    Links members have made to a part of a song, episode, audiobook or sermon, or to a whole playlist.
+    Anyone with a link can listen to it. Revoking one stops it at once.
   </p>
   {#if people.length > 1 || filter}
     <div class="field">

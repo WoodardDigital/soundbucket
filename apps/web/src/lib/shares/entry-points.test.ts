@@ -4,11 +4,12 @@ import { api } from "$lib/api/client";
 import { session } from "$lib/auth/session.svelte";
 import EpisodeSheet from "$lib/podcasts/EpisodeSheet.svelte";
 import { episode, episodeDetail } from "$lib/testing/podcast-fixtures";
-import { SHARE_OFFLINE_HINT, shareMenuItems } from "./menu";
+import { playlistShareMenuItems, SHARE_OFFLINE_HINT, shareMenuItems } from "./menu";
 import { sharesStore } from "./store.svelte";
 import {
   episodeShareTarget,
   itemShareTarget,
+  playlistShareTarget,
   sermonShareTarget,
   spokenShareTarget,
   trackShareTarget,
@@ -21,6 +22,7 @@ const LIMITS = {
   maxSpokenMs: 300_000,
   ttlDays: 30,
   maxActive: 100,
+  maxPlaylistTracks: 200,
 };
 const track = {
   id: "t1",
@@ -179,5 +181,57 @@ describe("episode sheet", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Share a clip" }));
     expect(onclose).toHaveBeenCalled();
     expect(sharesStore.target).toMatchObject({ kind: "episode", id: "e5", title: "Lamp" });
+  });
+});
+
+describe("the Share playlist menu entry", () => {
+  const detail = { id: "p1", name: "Road trip", coverAlbumId: null, coverHash: null };
+  const target = (
+    tracks = [{ durationMs: 30_000 }, { durationMs: 90_000 }],
+    total = tracks.length,
+  ) => playlistShareTarget(detail, tracks, total);
+
+  it("is absent when sharing is off, unknown, or the playlist size limit is 0", () => {
+    expect(playlistShareMenuItems(target())).toEqual([]);
+    sharesStore.limits = { ...LIMITS, enabled: false };
+    expect(playlistShareMenuItems(target())).toEqual([]);
+    sharesStore.limits = { ...LIMITS, maxPlaylistTracks: 0 };
+    expect(playlistShareMenuItems(target())).toEqual([]);
+  });
+
+  it("is absent for an empty playlist", () => {
+    sharesStore.limits = { ...LIMITS };
+    expect(playlistShareMenuItems(target([], 0))).toEqual([]);
+  });
+
+  it("is one 'Share playlist' item that opens the sheet", () => {
+    sharesStore.limits = { ...LIMITS };
+    const items = playlistShareMenuItems(target());
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ label: "Share playlist", icon: "share", disabled: false });
+    items[0]?.onselect();
+    expect(sharesStore.target).toMatchObject({
+      kind: "playlist",
+      id: "p1",
+      playlist: { trackCount: 2, longestMs: 90_000, liked: false },
+    });
+  });
+
+  it("is disabled offline and says why", () => {
+    sharesStore.limits = { ...LIMITS };
+    session.onlineFlag = false;
+    expect(playlistShareMenuItems(target())[0]).toMatchObject({
+      disabled: true,
+      hint: SHARE_OFFLINE_HINT,
+    });
+  });
+
+  it("does not know the longest song when only part of the list is loaded", () => {
+    expect(target([{ durationMs: 30_000 }], 5).playlist?.longestMs).toBeNull();
+  });
+
+  it("marks Liked Songs", () => {
+    const t = playlistShareTarget({ ...detail, id: "liked", name: "Liked Songs" }, [], 0);
+    expect(t.playlist?.liked).toBe(true);
   });
 });

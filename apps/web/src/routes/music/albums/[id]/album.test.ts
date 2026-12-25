@@ -165,6 +165,7 @@ describe("Album track menu: Share a clip", () => {
       maxSpokenMs: 300_000,
       ttlDays: 30,
       maxActive: 100,
+      maxPlaylistTracks: 200,
     };
     render(Page);
     await fireEvent.click(await screen.findByRole("button", { name: "More options for Song 1-2" }));

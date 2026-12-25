@@ -3,7 +3,8 @@ import type { ShareOut } from "@soundbucket/api";
 import { untrack } from "svelte";
 import { api } from "../api/client";
 import { session } from "../auth/session.svelte";
-import { formatClock } from "../format";
+import { formatClock, songCount } from "../format";
+import PlaylistTile from "../music/PlaylistTile.svelte";
 import { player } from "../player/engine.svelte";
 import { musicPlayer } from "../player/music-engine.svelte";
 import Cover from "../ui/Cover.svelte";
@@ -21,6 +22,7 @@ import {
   type Range,
   rangeProblem,
   seconds,
+  songCapNote,
   startAtPosition,
 } from "./range";
 import { sharesStore } from "./store.svelte";
@@ -79,6 +81,10 @@ const noFileRoom = $derived(
 );
 const offline = $derived(session.offline);
 const canPick = $derived(load === "ready" && !!range && !made);
+const isPlaylist = $derived(target?.kind === "playlist");
+const playlistNote = $derived(
+  target?.playlist ? songCapNote(limits.maxMusicMs, target.playlist.longestMs) : null,
+);
 
 $effect(() => {
   const t = target;
@@ -95,6 +101,17 @@ $effect(() => {
   made = null;
   requested = null;
   if (!t) return;
+  if (t.kind === "playlist") {
+    // a whole playlist: nothing to pick, nothing to load but the limits
+    load = "loading";
+    void untrack(async () => {
+      if (!sharesStore.limits) await sharesStore.load();
+      if (mine === token) load = "ready";
+    });
+    return () => {
+      token++;
+    };
+  }
   load = "loading";
   void untrack(async () => {
     try {
@@ -161,14 +178,19 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function create() {
   const t = target;
   const r = range;
-  if (!t || !r || busy || problem) return;
+  if (!t || busy) return;
+  if (t.kind !== "playlist" && (!r || problem)) return;
   const mine = token;
   preview.stop();
   busy = true;
   error = null;
-  requested = { startMs: r.startMs, endMs: r.endMs };
+  requested = r ? { startMs: r.startMs, endMs: r.endMs } : null;
   try {
-    let s = await api.createShare({ kind: t.kind, id: t.id, startMs: r.startMs, endMs: r.endMs });
+    let s = await api.createShare(
+      t.kind === "playlist"
+        ? { kind: "playlist", id: t.id }
+        : { kind: t.kind, id: t.id, startMs: r?.startMs ?? 0, endMs: r?.endMs ?? 0 },
+    );
     if (mine !== token) return;
     const began = Date.now();
     preparing = s.state === "preparing";
@@ -220,16 +242,22 @@ async function nativeShare() {
 
 /** The server cuts an audiobook or sermon clip at the end of its file; say so when that happens. */
 const usedNote = $derived.by(() => {
-  if (!made || !requested) return null;
+  if (!made || !requested || made.kind === "playlist") return null;
   if (made.startMs === requested.startMs && made.endMs === requested.endMs) return null;
   return `This part of the recording ends at ${formatClock(made.endMs)}, so your clip is ${seconds(made.endMs - made.startMs)} instead of ${seconds(requested.endMs - requested.startMs)}.`;
 });
 </script>
 
-<Sheet open={!!target} title="Share a clip" onclose={close}>
+<Sheet open={!!target} title={isPlaylist ? "Share playlist" : "Share a clip"} onclose={close}>
   {#if target}
     <div class="who">
-      <span class="art"><Cover id={target.coverId} title={target.title} coverHash={target.coverHash} /></span>
+      <span class="art">
+        {#if target.kind === "playlist"}
+          <PlaylistTile name={target.title} liked={target.playlist?.liked ?? false} coverAlbumId={target.coverId || null} coverHash={target.coverHash} />
+        {:else}
+          <Cover id={target.coverId} title={target.title} coverHash={target.coverHash} />
+        {/if}
+      </span>
       <span class="txt">
         <span class="kind">{KIND_LABEL[target.kind]}</span>
         <span class="t">{target.title}</span>
@@ -253,11 +281,15 @@ const usedNote = $derived.by(() => {
           {/if}
         </div>
         <p class="meta" data-testid="share-used">
-          {formatClock(made.startMs)} to {formatClock(made.endMs)} · {seconds(made.endMs - made.startMs)}
+          {#if made.kind === "playlist"}
+            {songCount(made.trackCount ?? target.playlist?.trackCount ?? 0)}
+          {:else}
+            {formatClock(made.startMs)} to {formatClock(made.endMs)} · {seconds(made.endMs - made.startMs)}
+          {/if}
         </p>
         {#if usedNote}<p class="note" role="status">{usedNote}</p>{/if}
         <p class="note">
-          Anyone with the link can listen to this clip, without an account. {expiresText(made.expiresAt)}.
+          Anyone with the link can listen to this {made.kind === "playlist" ? "playlist" : "clip"}, without an account. {expiresText(made.expiresAt)}.
           You can remove the link any time under Library, My shares.
         </p>
         <button type="button" class="btn-secondary wide" onclick={close}>Done</button>
@@ -267,6 +299,19 @@ const usedNote = $derived.by(() => {
     {:else if load === "error"}
       <p class="alert" role="alert">Couldn't load this for sharing. Check your connection and try again.</p>
       <button type="button" class="btn-secondary wide" onclick={() => sharesStore.open({ ...target })}>Try again</button>
+    {:else if target.kind === "playlist"}
+      <p class="note first" data-testid="playlist-note">
+        Anyone with the link can listen to the {songCount(target.playlist?.trackCount ?? 0)} in this playlist. It is a copy of
+        the playlist as it is now; later changes are not included. It stops working after {sharesStore.limits?.ttlDays ?? 30} days, or when
+        you revoke it in My shares.
+        {#if playlistNote}<span data-testid="cap-note">{playlistNote}</span>{/if}
+      </p>
+      {#if error}<p class="alert" role="alert">{error}</p>{/if}
+      {#if offline}<p class="note">Sharing needs a connection.</p>{/if}
+      <button type="button" class="btn-primary wide" disabled={busy || offline} onclick={() => void create()}>
+        {busy ? "Creating…" : "Create link"}
+      </button>
+      {#if busy}<p class="note" role="status">Making the link…</p>{/if}
     {:else if unknownLength}
       <p class="state">The length of this episode isn't known yet, so it can't be clipped.</p>
     {:else if tooShort}
@@ -323,6 +368,7 @@ const usedNote = $derived.by(() => {
   .t { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .s { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .state { margin: 24px 0; text-align: center; color: var(--muted); font-size: 14px; }
+  .note.first { margin-top: 0; }
   .note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
   .meta { margin: 10px 0 0; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }

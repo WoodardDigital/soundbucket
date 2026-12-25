@@ -27,8 +27,31 @@ import com.woodarddigital.soundbucket.core.player.trackArtists
 @Composable
 fun shareEnabled(): Boolean = LocalShareUi.current.enabled.collectAsState().value
 
+/** True while the server allows sharing a whole playlist. Screens read this to decide whether to offer Share playlist. */
+@Composable
+fun playlistShareEnabled(): Boolean = LocalShareUi.current.playlistEnabled.collectAsState().value
+
 /** The label of every Share action. */
 const val ShareActionLabel = "Share a clip"
+
+/** The label of the playlist menu's action. */
+const val SharePlaylistLabel = "Share playlist"
+
+/** The id the server uses for Liked Songs. */
+const val LikedPlaylistShareId = "liked"
+
+/**
+ * What the sheet needs for a playlist. [tracks] are the songs the screen holds; they give [ShareTarget.longestSongMs]
+ * only when [complete] (a paged list such as Liked Songs may hold just the first page). Null when there is nothing to share.
+ */
+fun playlistShareTarget(
+    id: String, name: String, trackCount: Int, tracks: List<TrackSummary>, complete: Boolean = true,
+    coverAlbumId: String? = null, coverHash: String? = null,
+): ShareTarget? {
+    if (trackCount <= 0) return null
+    val longest = if (complete && tracks.isNotEmpty() && tracks.all { it.durationMs > 0 }) tracks.maxOf { it.durationMs } else null
+    return ShareTarget(ShareKind.Playlist, id, name, ShareText.songs(trackCount), 0, coverAlbumId, coverHash, trackCount, longest)
+}
 
 fun trackShareTarget(t: TrackSummary): ShareTarget? =
     if (t.durationMs <= 0) null else ShareTarget(ShareKind.Track, t.id, t.title, trackArtists(t), t.durationMs, t.albumId, t.coverHash)

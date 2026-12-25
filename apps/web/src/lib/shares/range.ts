@@ -49,11 +49,11 @@ export interface Range {
   windowMs: number;
 }
 
-export const isSpoken = (kind: ShareKind): boolean => kind !== "track";
+export const isSpoken = (kind: ShareKind): boolean => kind !== "track" && kind !== "playlist";
 
 /** The server's cap for the kind. */
 export function capFor(kind: ShareKind, limits: RangeLimits): number {
-  return kind === "track" ? limits.maxMusicMs : limits.maxSpokenMs;
+  return kind === "track" || kind === "playlist" ? limits.maxMusicMs : limits.maxSpokenMs;
 }
 
 /** The longest clip the picker can make: the cap, never more than the item. */
@@ -252,16 +252,30 @@ export function seconds(ms: number): string {
 /** "Clips of songs can be up to 60 seconds". Whole minutes read as minutes. */
 export function capSentence(kind: ShareKind, capMs: number): string {
   const what =
-    kind === "track"
+    kind === "track" || kind === "playlist"
       ? "songs"
       : kind === "episode"
         ? "episodes"
         : kind === "book"
           ? "audiobooks"
           : "sermons";
+  return `Clips of ${what} can be up to ${capLength(capMs)}.`;
+}
+
+/** 60000 -> "60 seconds", 600000 -> "10 minutes". */
+function capLength(capMs: number): string {
   const total = Math.round(capMs / 1000);
-  const len = total % 60 === 0 && total >= 120 ? seconds(capMs) : `${total} seconds`;
-  return `Clips of ${what} can be up to ${len}.`;
+  return total % 60 === 0 && total >= 120 ? seconds(capMs) : `${total} seconds`;
+}
+
+/**
+ * Said on a playlist link when at least one song is longer than the cap. `longestMs` is the longest
+ * song, or null when the page does not know every duration: then it is said whenever the cap is below
+ * ten minutes (the largest the server allows), since a song could be longer.
+ */
+export function songCapNote(capMs: number, longestMs: number | null): string | null {
+  const applies = longestMs === null ? capMs < 600_000 : longestMs > capMs;
+  return applies ? `Each song plays for up to ${capLength(capMs)}.` : null;
 }
 
 // ---- books and sermons: one file only ----------------------------------------------------------------

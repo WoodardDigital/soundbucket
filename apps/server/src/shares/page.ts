@@ -28,9 +28,56 @@ h1{margin:0 0 4px;font-size:20px;line-height:1.25;overflow-wrap:anywhere}
 .len{margin:0 0 16px;color:var(--muted);font-size:14px}
 audio{display:block;width:100%;margin:0 0 16px}
 .foot{margin:0;color:var(--muted);font-size:13px}
+main.pl{max-width:560px;text-align:left}
+main.pl .cover,main.pl .kind,main.pl h1,main.pl .sub,main.pl .len,main.pl .foot{text-align:center}
+ol{list-style:none;margin:0 0 16px;padding:0}
+li{padding:10px 8px;border-top:1px solid var(--border);border-radius:6px}
+li.on{background:var(--bg);box-shadow:inset 3px 0 0 var(--accent)}
+.row{display:flex;gap:10px;align-items:baseline}
+.n{flex:none;width:2em;color:var(--muted);font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.tt{flex:1;min-width:0;overflow-wrap:anywhere}
+.tt b{display:block;font-weight:600}
+.tt i{display:block;color:var(--muted);font-size:14px;font-style:normal}
+.d{flex:none;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+li audio{margin:8px 0 0}
+li.gone .tt,li.gone .n,li.gone .d{opacity:.55}
+li.gone .tt i{font-style:italic}
 `.trim();
 
 const STYLE_HASH = `'sha256-${createHash("sha256").update(STYLE).digest("base64")}'`;
+
+/**
+ * The only script of any public page (playlist links): pauses the other players when one starts, starts
+ * the next song when one ends, and marks the playing row. No network, no storage, no library text.
+ * A song that fails to load after being started (the server is still cutting it) is retried once after 5 seconds.
+ * Allowed by the hash of this exact text; change it and the hash follows.
+ */
+export const PLAYLIST_SCRIPT = `
+(function(){
+var a=[].slice.call(document.querySelectorAll("li audio"));
+a.forEach(function(el,i){
+var started=false,retried=false;
+el.addEventListener("play",function(){
+started=true;
+a.forEach(function(o){if(o!==el)o.pause()});
+[].forEach.call(document.querySelectorAll("li.on"),function(li){li.classList.remove("on")});
+var li=el.parentNode;
+if(li)li.classList.add("on");
+});
+el.addEventListener("ended",function(){
+var n=a[i+1];
+if(n){var p=n.play();if(p&&p.catch)p.catch(function(){})}
+});
+el.addEventListener("error",function(){
+if(!started||retried)return;
+retried=true;
+setTimeout(function(){el.load();var p=el.play();if(p&&p.catch)p.catch(function(){})},5000);
+});
+});
+})();
+`.trim();
+
+const SCRIPT_HASH = `'sha256-${createHash("sha256").update(PLAYLIST_SCRIPT).digest("base64")}'`;
 
 /** Headers of every public share page and error page (no-index, no referrer, locked-down CSP). */
 export const PAGE_HEADERS: Record<string, string> = {
@@ -40,6 +87,12 @@ export const PAGE_HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "cache-control": "no-store",
+};
+
+/** The headers of a playlist page: the same, plus the hash of its one script (no `unsafe-inline`). */
+export const PLAYLIST_PAGE_HEADERS: Record<string, string> = {
+  ...PAGE_HEADERS,
+  "content-security-policy": `default-src 'none'; img-src 'self'; media-src 'self'; style-src ${STYLE_HASH}; script-src ${SCRIPT_HASH}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
 };
 
 const head = (title: string, extra = "") =>
@@ -108,6 +161,84 @@ ${v.subtitle ? `<p class="sub">${esc(v.subtitle)}</p>\n` : ""}<p class="len">${e
 <audio controls preload="metadata" src="./${t}/audio">Your browser cannot play this clip.</audio>
 <p class="foot">Shared with SoundBucket</p>
 </main>
+</body>
+</html>
+`;
+}
+
+/** "3:05", "1:02:03". */
+export function clockText(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** "45 sec", "12 min", "1 hr 5 min". */
+export function totalText(ms: number): string {
+  const mins = Math.max(1, Math.round(ms / 60_000));
+  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))} sec`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
+}
+
+export interface PlaylistPageTrack {
+  title: string;
+  subtitle: string | null;
+  /** Length of the clip people will hear. */
+  lengthMs: number;
+  available: boolean;
+}
+
+export interface PlaylistPageView {
+  token: string;
+  title: string;
+  tracks: PlaylistPageTrack[];
+  totalMs: number;
+  origin: string | null;
+}
+
+/** The playlist page: works without JavaScript; the one inline script only makes it nicer. */
+export function renderPlaylistPage(v: PlaylistPageView): string {
+  const n = v.tracks.length;
+  const count = `${n} ${n === 1 ? "song" : "songs"}`;
+  const t = encodeURIComponent(v.token);
+  const img = v.origin ? `${v.origin}/s/${v.token}/cover` : null;
+  const og = [
+    `<meta property="og:title" content="${esc(v.title)}">`,
+    `<meta property="og:description" content="${esc(count)}">`,
+    `<meta property="og:type" content="music.playlist">`,
+    `<meta property="og:site_name" content="SoundBucket">`,
+    `<meta name="twitter:card" content="summary">`,
+    ...(img ? [`<meta property="og:image" content="${esc(img)}">`] : []),
+  ];
+  const rows = v.tracks
+    .map((tr, i) => {
+      // An unavailable song shows nothing of the snapshot (no title, artist or length): numbering stays.
+      if (!tr.available) {
+        return `<li class="gone"><div class="row"><span class="n">${i + 1}</span><span class="tt"><b>Unavailable song</b></span></div></li>`;
+      }
+      const head = `<div class="row"><span class="n">${i + 1}</span><span class="tt"><b>${esc(tr.title)}</b>${
+        tr.subtitle ? `<i>${esc(tr.subtitle)}</i>` : ""
+      }</span><span class="d">${esc(clockText(tr.lengthMs))}</span></div>`;
+      return `<li>${head}<audio controls preload="none" src="./${t}/audio/${i}">Your browser cannot play this song.</audio></li>`;
+    })
+    .join("\n");
+  return `${head(v.title, `${og.join("\n")}\n`)}<body>
+<main class="pl">
+<img class="cover" src="./${t}/cover" alt="" width="260" height="260">
+<p class="kind">Playlist</p>
+<h1>${esc(v.title)}</h1>
+<p class="len">${esc(count)} · ${esc(totalText(v.totalMs))}</p>
+<ol>
+${rows}
+</ol>
+<p class="foot">Shared with SoundBucket</p>
+</main>
+<script>${PLAYLIST_SCRIPT}</script>
 </body>
 </html>
 `;

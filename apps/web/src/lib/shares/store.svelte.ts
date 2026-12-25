@@ -19,6 +19,14 @@ export interface ShareTarget {
   /** Cover: the id the cover URL is built from (album, show or item) and its hash. */
   coverId: string;
   coverHash: string | null;
+  /** Set for a whole-playlist share (`kind: "playlist"`, `id` the playlist id or `liked`). */
+  playlist?: {
+    trackCount: number;
+    /** Longest song in ms, or null when the page has not loaded every song. */
+    longestMs: number | null;
+    /** The Liked Songs tile instead of a cover. */
+    liked: boolean;
+  };
 }
 
 class SharesStore {

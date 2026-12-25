@@ -8,7 +8,11 @@ export const KIND_LABEL: Record<ShareKind, string> = {
   episode: "Podcast episode",
   book: "Audiobook",
   sermon: "Sermon",
+  playlist: "Playlist",
 };
+
+/** The label for a kind, tolerating one a newer server sends that this app does not know. */
+export const kindLabel = (kind: string): string => KIND_LABEL[kind as ShareKind] ?? "Link";
 
 export const FAILURE_TEXT: Record<ShareFailure, string> = {
   source_unavailable: "The audio isn't available right now. Try again later.",
@@ -41,6 +45,16 @@ export function shareErrorText(
       return "Too close to the end of this part of the recording. Move the start earlier.";
     case "sharing_disabled":
       return "Sharing is turned off on this server.";
+    case "playlist_too_long": {
+      const max = err.maxTracks ?? ctx.limits?.maxPlaylistTracks;
+      return max
+        ? `This playlist has more than ${max} songs, which is the most that can be shared.`
+        : "This playlist has too many songs to share.";
+    }
+    case "empty_playlist":
+      return "This playlist has no songs to share. Add some and try again.";
+    case "playlist_sharing_disabled":
+      return "Sharing playlists is turned off on this server.";
     case "not_found":
       return "This can't be shared. It may have been removed or moved.";
     case "too_many_shares":

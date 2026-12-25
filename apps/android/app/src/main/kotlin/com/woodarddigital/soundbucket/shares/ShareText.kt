@@ -1,5 +1,6 @@
 package com.woodarddigital.soundbucket.shares
 
+import com.woodarddigital.soundbucket.core.model.ShareKinds
 import com.woodarddigital.soundbucket.core.model.ShareLimits
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.managementMessage
@@ -9,14 +10,47 @@ object ShareText {
     const val Offline = "Sharing needs a connection."
     const val Preparing = "Preparing your clip…"
     const val StillPreparing = "Your clip is still being prepared. The link already works and will play as soon as it is ready."
-    const val Empty = "You haven't shared anything yet. Open a song, episode, audiobook or sermon and choose Share to send a short clip to a friend. Links stop working after they expire, or when you revoke them."
+    const val Empty = "You haven't shared anything yet. Open a song, episode, audiobook or sermon and choose Share to send a short clip to a friend, or share a whole playlist from its menu. Links stop working after they expire, or when you revoke them."
     const val EmptyAdmin = "Nobody has an active share link."
     const val TooShortItem = "This is too short to share a clip of."
     const val CheckingLength = "Checking the length…"
     const val UnknownLength = "The length of this episode isn't known yet, so it can't be clipped"
     const val Disabled = "Sharing is turned off on this server."
 
+    const val PlaylistTitle = "Share a playlist"
+    const val PlaylistFailed = "Couldn't create the link. Try again."
+    const val PlaylistEmpty = "This playlist has no songs that can be shared."
+    const val PlaylistDisabled = "Sharing whole playlists is turned off on this server."
+
+    /** "1 song", "12 songs". */
+    fun songs(n: Int): String = if (n == 1) "1 song" else "$n songs"
+
+    /**
+     * What the confirm sheet says before a playlist link is made. The per-song cap sentence appears when a song is longer
+     * than the music cap ([longestSongMs] known) or when it is not known and the cap is under [WHOLE_SONG_CAP_MS], the longest it can be.
+     */
+    fun playlistConfirm(trackCount: Int, ttlDays: Int, maxMusicMs: Long, longestSongMs: Long?): String {
+        val listen = if (trackCount == 1) "the song" else "the $trackCount songs"
+        val base = "Anyone with the link can listen to $listen in this playlist. It is a copy of the playlist as it is now; " +
+            "later changes are not included. It stops working after $ttlDays days, or when you revoke it in My shares."
+        val capped = if (longestSongMs != null) longestSongMs > maxMusicMs else maxMusicMs < WHOLE_SONG_CAP_MS
+        return if (capped) "$base Each song plays for up to ${capText(maxMusicMs)}." else base
+    }
+
+    /** The server's own limit for the music cap; at it every song is shared whole (up to ten minutes). */
+    const val WHOLE_SONG_CAP_MS = 600_000L
+
+    /** The line under a link in My shares and the admin list: a clip's range, or a playlist's song count. */
+    fun detail(kind: String, startMs: Long, endMs: Long, trackCount: Int?, subtitle: String?, clock: (Long) -> String): String =
+        if (kind == ShareKinds.PLAYLIST) {
+            trackCount?.let { songs(it) } ?: subtitle?.takeIf { it.isNotBlank() } ?: "Playlist"
+        } else {
+            "${clock(startMs)} to ${clock(endMs)} · ${capText(endMs - startMs)}"
+        }
+
     fun expiryNote(ttlDays: Int): String = "Anyone with the link can listen to this clip. It stops working after $ttlDays days, or when you revoke it in My shares."
+
+    fun playlistExpiryNote(ttlDays: Int): String = "Anyone with the link can listen to this playlist as it is now. It stops working after $ttlDays days, or when you revoke it in My shares."
 
     /** "60 seconds", "5 minutes", "2 hours", "1 hour 30 minutes". */
     fun capText(ms: Long): String {
@@ -59,10 +93,12 @@ object ShareText {
 
     /** The kind as a word for a list row. */
     fun kindLabel(kind: String): String = when (kind) {
-        "track" -> "Song"
-        "episode" -> "Episode"
-        "sermon" -> "Sermon"
-        else -> "Audiobook"
+        ShareKinds.TRACK -> "Song"
+        ShareKinds.EPISODE -> "Episode"
+        ShareKinds.SERMON -> "Sermon"
+        ShareKinds.BOOK -> "Audiobook"
+        ShareKinds.PLAYLIST -> "Playlist"
+        else -> "Link"
     }
 
     fun failure(code: String?): String = when (code) {
@@ -92,9 +128,15 @@ object ShareText {
             }
             err.code == "range_too_short" -> "That part starts too close to the end of its audio file. Move the start earlier."
             err.code == "sharing_disabled" -> Disabled
+            err.code == "playlist_sharing_disabled" -> PlaylistDisabled
+            err.code == "empty_playlist" -> PlaylistEmpty
+            err.code == "playlist_too_long" -> {
+                val max = err.maxTracks ?: limits?.maxPlaylistTracks?.takeIf { it > 0 }
+                if (max != null) "This playlist has more than $max songs, which is the most that can be shared." else "This playlist has too many songs to share."
+            }
             err.code == "too_many_shares" -> "You have too many active links. Revoke some in My shares first."
             err.code == "share_busy" -> "The server is busy cutting other clips. Try again in a moment."
-            err.status == 404 -> "That can't be shared any more."
+            err.status == 404 -> if (kind == ShareKind.Playlist) "That playlist can't be shared any more." else "That can't be shared any more."
             err.status in 500..599 -> "The server had a problem. Try again in a moment."
             else -> "Couldn't create the link. Try again."
         }

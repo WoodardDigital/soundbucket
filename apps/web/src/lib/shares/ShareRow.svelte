@@ -1,8 +1,9 @@
 <script lang="ts">
 import type { AdminShareOut, ShareOut } from "@soundbucket/api";
-import { formatClock, timeAgo } from "../format";
+import { formatClock, songCount, timeAgo } from "../format";
+import Icon from "../ui/Icon.svelte";
 import { seconds } from "./range";
-import { expiresText, failureText, KIND_LABEL } from "./text";
+import { expiresText, failureText, kindLabel } from "./text";
 
 /** One link in a list (My shares, Admin Shares): what it plays, when it ends, how often it was played. */
 let {
@@ -23,10 +24,16 @@ const plays = $derived(share.playCount === 1 ? "1 play" : `${share.playCount} pl
 <li class="row" data-testid="share-row">
   <span class="grow">
     <span class="t">{share.title}</span>
-    {#if share.subtitle}<span class="meta">{share.subtitle}</span>{/if}
-    <span class="meta">
-      {KIND_LABEL[share.kind]} · {formatClock(share.startMs)} to {formatClock(share.endMs)} ({seconds(share.endMs - share.startMs)})
-    </span>
+    {#if share.kind === "playlist"}
+      <span class="meta kind" data-testid="share-playlist">
+        <Icon name="playlist" size={14} /> {kindLabel(share.kind)} · {songCount(share.trackCount ?? 0)}
+      </span>
+    {:else}
+      {#if share.subtitle}<span class="meta">{share.subtitle}</span>{/if}
+      <span class="meta">
+        {kindLabel(share.kind)} · {formatClock(share.startMs)} to {formatClock(share.endMs)} ({seconds(share.endMs - share.startMs)})
+      </span>
+    {/if}
     <span class="meta">
       {#if person}Shared by {person} · {/if}Created {timeAgo(share.createdAt)} · {expiresText(share.expiresAt)} · {plays}
     </span>
@@ -46,6 +53,7 @@ const plays = $derived(share.playCount === 1 ? "1 play" : `${share.playCount} pl
   .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .t { font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+  .kind { display: inline-flex; align-items: center; gap: 4px; }
   .err { color: var(--danger-text); }
   .btns { display: flex; flex-direction: column; gap: 4px; flex: none; }
   .pill { height: 44px; min-width: 76px; padding: 0 14px; border-radius: 22px; background: var(--chip); color: var(--text); font-size: 13px; font-weight: 700; }

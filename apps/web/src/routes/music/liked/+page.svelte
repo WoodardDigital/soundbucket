@@ -21,8 +21,8 @@ import { RADIO_OFFLINE_HINT, radioMenuItem, startRadio, trackSeed } from "$lib/m
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
-import { shareMenuItems } from "$lib/shares/menu";
-import { trackShareTarget } from "$lib/shares/targets";
+import { playlistShareMenuItems, shareMenuItems } from "$lib/shares/menu";
+import { playlistShareTarget, trackShareTarget } from "$lib/shares/targets";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 
@@ -155,6 +155,18 @@ const items = $derived.by(() => {
   ];
 });
 
+let headerMenu = $state(false);
+/** Liked Songs as a link: the longest song is only known once every song is loaded. */
+const headerItems = $derived(
+  playlistShareMenuItems(
+    playlistShareTarget(
+      { id: LIKED_ID, name: "Liked Songs", coverAlbumId: null, coverHash: null },
+      snapshot || list.done ? tracks : [],
+      total,
+    ),
+  ),
+);
+
 function back(): void {
   if (history.length > 1) history.back();
   else void goto("/music?tab=playlists");
@@ -167,6 +179,11 @@ function back(): void {
   <div class="hero">
     <div class="bar">
       <button class="iconbtn" aria-label="Back" onclick={back}><Icon name="back" /></button>
+      {#if headerItems.length > 0}
+        <button class="iconbtn" aria-label="More options" onclick={() => (headerMenu = true)}>
+          <Icon name="more" size={22} />
+        </button>
+      {/if}
     </div>
     <div class="art"><PlaylistTile name="Liked Songs" liked /></div>
   </div>
@@ -256,6 +273,7 @@ function back(): void {
   </div>
 </article>
 
+<RowMenu bind:open={headerMenu} title="Liked Songs" items={headerItems} />
 <RowMenu bind:open={menuOpen} title={menuFor?.title ?? "More"} {items} />
 <AddToPlaylistSheet
   bind:open={addOpen}
@@ -280,6 +298,8 @@ function back(): void {
   }
   .bar {
     align-self: stretch;
+    display: flex;
+    justify-content: space-between;
     min-height: 48px;
   }
   .art {

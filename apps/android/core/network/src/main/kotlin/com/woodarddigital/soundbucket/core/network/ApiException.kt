@@ -23,6 +23,8 @@ class ApiException(
     /** `invalid_range` (sharing) carries the clip length limits for the kind. */
     val maxMs: Long? = null,
     val minMs: Long? = null,
+    /** `playlist_too_long` (sharing) carries the most songs a shared playlist may hold. */
+    val maxTracks: Int? = null,
 ) : IOException(message, cause) {
     companion object {
         const val NETWORK = "network_error"
@@ -37,7 +39,7 @@ class ApiException(
                 ?.let { runCatching { json.decodeFromString(ApiErrorEnvelope.serializer(), it).error }.getOrNull() }
             val code = parsed?.code ?: defaultCode(status)
             val retry = retryAfterHeader?.trim()?.toIntOrNull()?.coerceAtLeast(1)
-            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason, maxMs = parsed?.maxMs, minMs = parsed?.minMs)
+            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason, maxMs = parsed?.maxMs, minMs = parsed?.minMs, maxTracks = parsed?.maxTracks)
         }
 
         private fun defaultCode(status: Int): String = when (status) {

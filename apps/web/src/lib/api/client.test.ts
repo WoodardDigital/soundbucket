@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, parseRetryAfter, request, setApiHooks } from "./client";
+import { ApiError, api, parseRetryAfter, request, setApiHooks } from "./client";
 import { errorMessage } from "./messages";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -112,5 +112,67 @@ describe("messages", () => {
     expect(parseRetryAfter("30")).toBe(30);
     expect(parseRetryAfter(null)).toBeNull();
     expect(parseRetryAfter("soon")).toBeNull();
+  });
+});
+
+describe("shares list", () => {
+  const limits = {
+    enabled: true,
+    minMs: 5000,
+    maxMusicMs: 60_000,
+    maxSpokenMs: 300_000,
+    ttlDays: 30,
+    maxActive: 100,
+    maxPlaylistTracks: 200,
+  };
+  const share = (id: string, kind: string) => ({
+    id,
+    kind,
+    targetId: "x",
+    title: "T",
+    subtitle: null,
+    startMs: 0,
+    endMs: 1000,
+    trackCount: null,
+    createdAt: 1,
+    expiresAt: 2,
+    state: "ready",
+    failure: null,
+    url: "https://sb.example/s/a",
+    path: "/s/a",
+    playCount: 0,
+    lastPlayedAt: null,
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps a link of a kind this app does not know, with that kind", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(200, { limits, shares: [share("a", "track"), share("b", "hologram")] }),
+      ),
+    );
+    const res = await api.shares();
+    expect(res.shares.map((s) => s.kind)).toEqual(["track", "hologram"]);
+  });
+
+  it("still rejects a list that is otherwise malformed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { limits, shares: [{ ...share("a", "hologram"), id: 5 }] })),
+    );
+    await expect(api.shares()).rejects.toMatchObject({ code: "bad_response" });
+  });
+
+  it("reads maxTracks off a playlist_too_long error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(400, { error: { code: "playlist_too_long", message: "x", maxTracks: 150 } }),
+      ),
+    );
+    const err = await api.createShare({ kind: "playlist", id: "p" }).catch((e) => e);
+    expect(err).toMatchObject({ code: "playlist_too_long", maxTracks: 150 });
   });
 });

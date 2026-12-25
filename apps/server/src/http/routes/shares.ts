@@ -4,12 +4,13 @@ import {
   ShareCreate,
   type ShareOut,
   type SharesResponse,
+  type TrackSummary,
 } from "@soundbucket/api";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireUser } from "../../auth/authorize.js";
 import { planBookRange, validateRange } from "../../shares/range.js";
-import type { SharesApi } from "../../shares/service.js";
+import type { PlaylistShareTrack, SharesApi } from "../../shares/service.js";
 import type { HttpContext } from "../context.js";
 import { HttpError, notFound, parse } from "../errors.js";
 import { accessibleIds, type MediaHttpDeps, musicScope, podcastScope } from "../media.js";
@@ -29,6 +30,69 @@ export function shareBase(h: HttpContext, req: FastifyRequest): string {
   const host = req.host;
   if (!host || !HOST.test(host)) return "";
   return `${req.protocol}://${host}`;
+}
+
+/** Resolves a member's playlist (`liked` is Liked Songs) to the songs a link can carry. */
+function playlistTracks(
+  app: HttpApp,
+  h: HttpContext,
+  m: MediaHttpDeps,
+  req: FastifyRequest,
+  userId: string,
+  id: string,
+  maxTracks: number,
+): { name: string; tracks: PlaylistShareTrack[] } {
+  const tooLong = () =>
+    new HttpError(
+      400,
+      "playlist_too_long",
+      `this playlist has more than ${maxTracks} songs, which is the most that can be shared`,
+      {},
+      { maxTracks },
+    );
+  const scope = musicScope(app, h, req);
+  let name: string;
+  let songs: TrackSummary[];
+  if (id === "liked") {
+    // One more than the cap is enough to know it is too long.
+    const r = m.likes.list(userId, scope, { limit: maxTracks + 1, offset: 0 });
+    if (r.total > maxTracks) throw tooLong();
+    name = "Liked Songs";
+    songs = r.tracks;
+  } else {
+    const p = m.playlists.get(userId, scope, id);
+    if (!p) throw notFound("playlist");
+    name = p.name;
+    songs = p.tracks;
+  }
+  // The same rule as sharing a single song: the member must still be a listener of its library.
+  const allowed = new Map<string, boolean>();
+  const can = (libraryId: string) => {
+    let ok = allowed.get(libraryId);
+    if (ok === undefined) {
+      ok = h.svc.libraries.hasRole(userId, libraryId, "listener");
+      allowed.set(libraryId, ok);
+    }
+    return ok;
+  };
+  const tracks = songs
+    .filter((t) => t.durationMs > 0 && can(t.libraryId))
+    .map((t) => ({
+      trackId: t.id,
+      libraryId: t.libraryId,
+      title: t.title,
+      subtitle: t.artists.length > 0 ? t.artists.map((a) => a.name).join(", ") : null,
+      durationMs: t.durationMs,
+    }));
+  if (tracks.length > maxTracks) throw tooLong();
+  if (tracks.length === 0) {
+    throw new HttpError(
+      400,
+      "empty_playlist",
+      "there is nothing in this playlist that can be shared",
+    );
+  }
+  return { name, tracks };
 }
 
 /** Member API of snippet sharing, plus the admin list. The public `/s/...` routes are in shares-public. */
@@ -53,6 +117,50 @@ export function shareRoutes(
     const { user } = requireUser(req);
     const body = parse(ShareCreate, req.body);
     if (!sh.enabled) throw new HttpError(403, "sharing_disabled", "sharing is turned off");
+
+    if (body.kind === "playlist") {
+      const maxTracks = sh.config.maxPlaylistTracks;
+      if (maxTracks === 0) {
+        throw new HttpError(
+          403,
+          "playlist_sharing_disabled",
+          "sharing whole playlists is turned off",
+        );
+      }
+      if (body.startMs !== undefined || body.endMs !== undefined) {
+        throw new HttpError(400, "invalid_request", "startMs and endMs do not apply to a playlist");
+      }
+      const pl = playlistTracks(app, h, m, req, user.id, parse(idParam, body.id), maxTracks);
+      const limiter = h.svc.rateLimiters.shareCreate;
+      const hit = limiter.hit(user.id);
+      if (!hit.allowed) h.refuse(req, "share_create", hit.retryAfterSec);
+      let row: ReturnType<typeof sh.createPlaylist>;
+      try {
+        row = sh.createPlaylist({
+          userId: user.id,
+          playlistId: body.id,
+          name: pl.name,
+          tracks: pl.tracks,
+        });
+      } catch (err) {
+        limiter.release(user.id);
+        throw err;
+      }
+      h.audit(req, {
+        action: "share.create",
+        details: {
+          shareId: row.id,
+          kind: row.kind,
+          targetId: row.targetId,
+          title: row.title.slice(0, 120),
+          trackCount: pl.tracks.length,
+        },
+      });
+      return reply.code(201).send(sh.toOut(row, shareBase(h, req)));
+    }
+    if (body.startMs === undefined || body.endMs === undefined) {
+      throw new HttpError(400, "invalid_request", "startMs and endMs are required");
+    }
 
     // The same scopes the stream routes use: a hidden or foreign target is a 404, never a 403.
     let libraryIds: string[];
@@ -141,6 +249,7 @@ export function shareRoutes(
           shareId: row.id,
           kind: row.kind,
           title: row.title.slice(0, 120),
+          ...(row.kind === "playlist" ? { trackCount: sh.trackCount(row.id) } : {}),
           by: row.userId === user.id ? "owner" : "admin",
         },
       });

@@ -17,6 +17,10 @@ data class ShareTarget(
     val durationMs: Long,
     val coverId: String? = null,
     val coverHash: String? = null,
+    /** A playlist's song count (the sheet says it out loud). Unused for other kinds. */
+    val trackCount: Int = 0,
+    /** A playlist's longest song, when the screen holds every song; null when it does not know. */
+    val longestSongMs: Long? = null,
 )
 
 /**
@@ -28,6 +32,9 @@ interface ShareUi {
     /** False while the server has sharing off (or is not known yet): hide every Share action. */
     val enabled: StateFlow<Boolean>
 
+    /** True while sharing is on and the server allows playlist links (`maxPlaylistTracks` above 0). */
+    val playlistEnabled: StateFlow<Boolean>
+
     fun open(target: ShareTarget)
 
     /** Shares what the player has loaded (the player screen's button). Does nothing when nothing is loaded. */
@@ -36,6 +43,7 @@ interface ShareUi {
 
 object NoShareUi : ShareUi {
     override val enabled: StateFlow<Boolean> = MutableStateFlow(false)
+    override val playlistEnabled: StateFlow<Boolean> = MutableStateFlow(false)
     override fun open(target: ShareTarget) = Unit
     override fun openLoaded(state: PlayerState) = Unit
 }

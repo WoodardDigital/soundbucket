@@ -187,7 +187,8 @@ Both enrichment URLs must be `https`, except for `localhost` or a loopback addre
 
 A member can share a short clip of a song, podcast episode, audiobook or sermon as a link anyone can open (`/s/<token>`, no
 account). The server cuts the clip itself with `ffmpeg` (AAC-LC 128 kbit/s stereo `.m4a`, tags and cover removed), so a link
-never reaches the full file. See [API.md](API.md#sharing-routessharests-routesshares-publicts).
+never reaches the full file. A member can also share a whole playlist as one link (see
+[Playlist links](#playlist-links) below). See [API.md](API.md#sharing-routessharests-routesshares-publicts).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -196,6 +197,8 @@ never reaches the full file. See [API.md](API.md#sharing-routessharests-routessh
 | `SB_SHARE_MAX_SPOKEN_SECONDS` | `300` | Longest clip of an episode, audiobook or sermon, 5 to 7200 (2 hours). The shortest clip is 5 seconds, fixed. |
 | `SB_SHARE_TTL_DAYS` | `30` | How long a link works, 1 to 365. |
 | `SB_SHARE_MAX_ACTIVE_PER_USER` | `100` | Active (not expired, not revoked) links per member, 1 to 10000. More gives `409 too_many_shares`. |
+| `SB_SHARE_PLAYLIST_MAX_TRACKS` | `200` | Most songs in a shared playlist, 0 to 1000. A longer playlist gives `400 playlist_too_long` (it is never cut short). `0` turns playlist sharing off (`403 playlist_sharing_disabled`, clients hide "Share playlist") while clip sharing stays on. |
+| `SB_SHARE_CACHE_MAX_MB` | `4096` | Budget of the clip folder in MB, 256 to 1048576. Over it, the least recently served clips are deleted (they are rebuilt on demand). See below. |
 | `SB_SHARES_DIR` | `<SB_DATA_DIR>/shares` | Where the clips are kept. |
 
 - **The clips are a cache.** A missing clip is rebuilt on the first request, so the folder can be deleted at any time and
@@ -206,6 +209,13 @@ never reaches the full file. See [API.md](API.md#sharing-routessharests-routessh
   removes leftover temporary files. A rebuild that fails later does not affect the link; it is retried on the next public
   request (permanent causes never, others with a back-off from 1 minute to 1 hour), and a clip finished after its link was
   revoked is deleted at once.
+- **The cache budget.** `SB_SHARE_CACHE_MAX_MB` (default 4096) bounds the clip folder. Without it a member could fill it:
+  with 600-second caps, 200-song playlists and 100 active links, the worst case is about 190 GB (about 10 MB a song, 2 GB a
+  link, 200 GB for 100 links). Recency is each file's **atime**, which the server sets explicitly every time a clip is
+  served (mtime is kept, the ETag uses it), so it does not depend on mount options. The hourly job, and each build just before
+  it writes (when the new clip would take the folder over budget), delete the least recently used clips first. A clip written
+  or served in the last 5 minutes is never evicted, so a just-built clip is there for the request that waits for it and a clip
+  being served is safe; under a burst the folder may briefly exceed the budget. Evicted clips are cut again on demand.
 - **Who can open a link.** Anyone who has it, until it expires or is revoked. A link stops working at once, whatever its
   expiry, when the sharer is disabled or loses access to the library, when the item is removed, and when sharing is switched
   off. The public page never shows who shared it, the library name or anything else on the server. Admins can list and revoke
@@ -217,11 +227,44 @@ never reaches the full file. See [API.md](API.md#sharing-routessharests-routessh
   `ffmpeg` is never given a publisher URL, and nothing is fetched when `SB_PODCASTS_ENABLED=false`. At most two clips are cut at
   once and twenty wait (`503 share_busy` beyond that); only one enclosure download runs at a time, so a slot is always
   free for clips from stored files. A stored copy that is a video (`.mp4`, `.m4v`) is cut like any other (its sound only).
-- **Public limits.** The three public routes share one per-address limit of 120 requests a minute, apart from the invite
+- **Public limits.** The public routes share one per-address limit of 120 requests a minute, apart from the invite
   limit. Behind a proxy or Cloudflare, set `SB_TRUSTED_PROXIES` and `SB_CLIENT_IP_HEADER` so it sees the real address, and
   leave `/s/*` cacheable only as the responses say (the audio is `private, no-store`).
 - **Metrics:** `sb_shares_created_total`, `sb_share_plays_total`, `sb_share_clip_builds_total{result}`
-  (`ok`, `source_unavailable`, `unsupported_audio`, `too_large`, `build_failed`, `busy`).
+  (`ok`, `source_unavailable`, `unsupported_audio`, `too_large`, `build_failed`, `busy`). A playlist link counts as one in
+  `sb_shares_created_total`; each song cut counts in `sb_share_clip_builds_total`.
+
+#### Playlist links
+
+A member can share a whole playlist (manual, smart or Liked Songs) as one link. Anyone with it sees the track list on a public
+page and plays every song, in order, with no account.
+
+- **A snapshot.** The link holds the playlist as it was when shared (its name and its songs in order). Editing or deleting
+  the playlist later does not change the link; the member shares again to update. Songs the sharer cannot reach at that
+  moment are left out.
+- **Each song plays up to the music cap** (`SB_SHARE_MAX_MUSIC_SECONDS`, fixed when the link is made). With the default 60 a
+  playlist link is a sequence of 60-second previews; with `600` songs up to 10 minutes play whole (no fades when the clip is
+  the whole song). A longer song is cut at the cap, from its start, with a fade out.
+- **Cut on first play.** Creating the link cuts nothing. Each song is cut on its first public request into
+  `<SB_SHARES_DIR>/<shareId>.<n>.m4a` (a cache like the single clips; `n` is the song's position), one build per song, through
+  the same queue (two at a time, twenty waiting) and the same free-space guard. A 200-song playlist at the 10-minute cap can
+  therefore grow to about 2 GB of cache over time (about 1 MB per minute), up to the `SB_SHARE_CACHE_MAX_MB` budget; size
+  the data volume accordingly or lower `SB_SHARE_MAX_MUSIC_SECONDS` or `SB_SHARE_PLAYLIST_MAX_TRACKS`. The hourly job deletes these files when the link is
+  revoked or expired, and any file whose link is gone. It also deletes the files of songs that are no longer available (and
+  all of a link's files when its sharer is disabled or playlist sharing is off).
+- **Anonymous cutting is capped.** Opening a song of a playlist link starts a cut. At most 2 songs of one link and 6 songs of all
+  playlist links are cut at a time (the queue holds 2 running and 20 waiting), so visitors cannot starve member creates or
+  clip rebuilds; beyond that a request gets `503 share_preparing` and the page's script retries a started song once.
+- **Access is checked on every request, per song.** The sharer must still be enabled and still a listener of that song's
+  library, and the song must still be visible. A song that fails this answers `404 track_unavailable` (even if its clip is cached) and shows as
+  "Unavailable song" on the page, with no title or artist; the rest of the playlist keeps working. The link ends (the "ended" page) when it expires or is
+  revoked, sharing or playlist sharing is switched off, the sharer is disabled, or no song is left.
+- **Counts as one link** toward `SB_SHARE_MAX_ACTIVE_PER_USER` and the 20-an-hour create limit. Revoking works as for a clip
+  link (the sharer, or an admin under Admin, Shares).
+- **The public page** carries one small inline script (pauses the other players, plays the next song, marks the playing row;
+  no network, no storage). The page's `Content-Security-Policy` allows it by the hash of its exact text; there is no
+  `unsafe-inline` and no external script. The page works with the script blocked. If a proxy or CDN rewrites HTML or
+  adds its own script, make sure it leaves `/s/*` bodies alone, or the hash no longer matches and the script is dropped.
 
 ### Podcasts
 

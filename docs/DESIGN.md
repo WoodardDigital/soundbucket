@@ -541,6 +541,15 @@ Not in the approved mockups: the picker reuses the bottom Sheet, and My shares r
   item gone. The public page then says the link has ended.
 - **The public page** `/s/<token>` is server-rendered HTML with no script, a strict CSP, `noindex`, and its own per-IP
   rate limit. The service worker leaves `/s/` alone.
+- **Playlist links.** A member can share one of their playlists (or Liked Songs) as one link. The link is a snapshot:
+  the name and the songs as they were when it was made, so later edits and even deleting the playlist change nothing.
+  Each song plays from the start up to the music cap (a whole song when the cap allows, with no fades). Songs are cut
+  one at a time when first played, not when the link is made. A song the sharer can no longer reach shows as
+  "Unavailable song" with no title. The page lists the songs, each with its own player; a small script, allowed by a
+  CSP hash, plays them in order. An anonymous visitor can start at most 2 song cuts per link and 6 across all links,
+  so members' own shares are never blocked.
+- **The clip cache has a budget** (`SB_SHARE_CACHE_MAX_MB`, 4 GB by default): the least recently played clips are
+  deleted first and are cut again if someone plays them.
 - **Screens.** "Share a clip" in song and episode menus, on book and sermon pages and in both full-screen players
   opens a sheet with a two-handle slider, a preview and Create link. **Library → My shares** lists links with Copy and
   Revoke; **Admin → Shares** lists everyone's.

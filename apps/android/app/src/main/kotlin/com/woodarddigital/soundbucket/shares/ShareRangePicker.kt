@@ -59,6 +59,7 @@ object ShareTags {
     const val Link = "share_link"
     const val Done = "share_done"
     const val Retry = "share_retry"
+    const val PlaylistConfirm = "share_playlist_confirm"
     fun nudge(handle: String, deltaMs: Long) = "share_nudge_${handle}_${deltaMs}"
 }
 

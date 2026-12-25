@@ -2,13 +2,16 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Share } from "../../db/schema.js";
 import { parseRange } from "../../playback/range.js";
 import { serveLocalFile } from "../../podcasts/playback.js";
 import { artPath } from "../../scan/covers.js";
 import {
   PAGE_HEADERS,
   PLACEHOLDER_COVER,
+  PLAYLIST_PAGE_HEADERS,
   renderEndedPage,
+  renderPlaylistPage,
   renderSharePage,
 } from "../../shares/page.js";
 import type { SharesApi } from "../../shares/service.js";
@@ -56,16 +59,42 @@ export function sharePublicRoutes(
   /** The share when its link works, else the response status to answer with. */
   const check = (token: string) => {
     const c = sh.resolvePublic(token);
-    return c.status === "ok" ? c : ({ ended: c.status === "ended" ? 410 : 404 } as const);
+    return c.status === "ok" || c.status === "playlist"
+      ? c
+      : ({ ended: c.status === "ended" ? 410 : 404 } as const);
   };
   const gone = (status: number) =>
     new HttpError(status, status === 404 ? "not_found" : "share_ended", "this link has ended");
+  const notFound = () => new HttpError(404, "not_found", "not found");
+  const stillBuilding = () =>
+    new HttpError(503, "share_preparing", "the clip is being prepared; try again in a moment", {
+      "retry-after": "5",
+    });
 
   app.get<{ Params: { token: string } }>("/s/:token", pub, async (req, reply) => {
     limit(req);
     const c = check(req.params.token);
     if ("ended" in c) return sendEnded(reply, c.ended);
     const base = shareBase(h, req);
+    if (c.status === "playlist") {
+      return reply
+        .code(200)
+        .headers(PLAYLIST_PAGE_HEADERS)
+        .type("text/html; charset=utf-8")
+        .send(
+          renderPlaylistPage({
+            token: c.share.token,
+            title: c.share.title,
+            totalMs: c.tracks.reduce((n, t) => n + (t.available ? t.endMs : 0), 0),
+            origin: base || null,
+            tracks: c.tracks.map((t) =>
+              t.available
+                ? { title: t.title, subtitle: t.subtitle, lengthMs: t.endMs, available: true }
+                : { title: "", subtitle: null, lengthMs: 0, available: false },
+            ),
+          }),
+        );
+    }
     return reply
       .code(200)
       .headers(PAGE_HEADERS)
@@ -82,59 +111,123 @@ export function sharePublicRoutes(
       );
   });
 
-  app.get<{ Params: { token: string } }>("/s/:token/audio", pub, async (req, reply) => {
-    limit(req);
-    const c = check(req.params.token);
-    if ("ended" in c) throw gone(c.ended);
-    const { share } = c;
+  /**
+   * Serve a cached clip, cutting it first when it is missing: wait a while for the first listener, then
+   * answer 503. `key` names the build (the share, or one song of a playlist), `ensure` starts it and
+   * `recheck` says whether the link (and song) still work once the wait is over.
+   */
+  async function serveClip(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    o: {
+      share: Share;
+      file: string;
+      key: string;
+      etagSeed: string;
+      name: string;
+      ensure: () => Promise<void>;
+      recheck: () => void;
+    },
+  ) {
     reply.headers(COMMON);
-    const stillBuilding = () =>
-      new HttpError(503, "share_preparing", "the clip is being prepared; try again in a moment", {
-        "retry-after": "5",
-      });
-    let info = await stat(sh.clipFile(share)).catch(() => null);
+    let info = await stat(o.file).catch(() => null);
     if (!info) {
       // The file is a cache: rebuild it on demand, waiting a while for the first listener.
-      if (!sh.builder.building(share.id) && sh.builder.recentlyFailed(share.id)) {
-        throw stillBuilding();
-      }
-      await sh.waitFor(sh.ensure(share), sh.waitMs);
+      if (!sh.builder.building(o.key) && sh.builder.recentlyFailed(o.key)) throw stillBuilding();
+      await sh.waitFor(o.ensure(), sh.waitMs);
       // It may have been revoked or have expired while we waited.
-      const again = check(req.params.token);
-      if ("ended" in again) throw gone(again.ended);
-      info = await stat(sh.clipFile(share)).catch(() => null);
+      o.recheck();
+      info = await stat(o.file).catch(() => null);
       if (!info) throw stillBuilding();
     }
+    // Recency for the cache budget: the file is in use now.
+    await sh.touch(o.file, info.mtimeMs);
     // A play is a request from byte 0 (HEAD and later ranges do not count).
     if (req.method === "GET") {
       const range = parseRange(req.headers.range, info.size);
       if (range.kind === "full" || (range.kind === "partial" && range.start === 0)) {
-        sh.countPlay(share, h.clientIp(req));
+        sh.countPlay(o.share, h.clientIp(req));
       }
     }
     return serveLocalFile(
       req,
       reply,
       {
-        path: sh.clipFile(share),
+        path: o.file,
         size: info.size,
         etag: createHash("sha256")
-          .update(`${share.id}:${info.size}:${Math.round(info.mtimeMs)}`)
+          .update(`${o.etagSeed}:${info.size}:${Math.round(info.mtimeMs)}`)
           .digest("hex")
           .slice(0, 32),
         mime: "audio/mp4",
-        name: `${share.title.slice(0, 80)}.m4a`,
+        name: o.name,
       },
       { attachment: false, release: () => undefined, cacheControl: "private, no-store" },
     );
+  }
+
+  app.get<{ Params: { token: string } }>("/s/:token/audio", pub, async (req, reply) => {
+    limit(req);
+    const c = check(req.params.token);
+    if ("ended" in c) throw gone(c.ended);
+    // A playlist link has no single clip: its songs are at /audio/<idx>.
+    if (c.status !== "ok") throw notFound();
+    const { share } = c;
+    return serveClip(req, reply, {
+      share,
+      file: sh.clipFile(share),
+      key: share.id,
+      etagSeed: share.id,
+      name: `${share.title.slice(0, 80)}.m4a`,
+      ensure: () => sh.ensure(share),
+      recheck: () => {
+        const again = check(req.params.token);
+        if ("ended" in again) throw gone(again.ended);
+      },
+    });
   });
+
+  app.get<{ Params: { token: string; idx: string } }>(
+    "/s/:token/audio/:idx",
+    pub,
+    async (req, reply) => {
+      limit(req);
+      const c = check(req.params.token);
+      if ("ended" in c) throw gone(c.ended);
+      if (c.status !== "playlist" || !/^\d{1,4}$/.test(req.params.idx)) throw notFound();
+      const idx = Number(req.params.idx);
+      const track = c.tracks[idx];
+      if (!track) throw notFound();
+      const unavailable = () =>
+        new HttpError(404, "track_unavailable", "this song is no longer available");
+      if (!track.available) throw unavailable();
+      const share = c.share;
+      return serveClip(req, reply, {
+        share,
+        file: sh.trackClipFile(share, idx),
+        key: sh.trackJobKey(share.id, idx),
+        etagSeed: `${share.id}:${idx}`,
+        name: `${track.title.slice(0, 80)}.m4a`,
+        ensure: () => sh.ensureTrack(share, track),
+        recheck: () => {
+          const again = check(req.params.token);
+          if ("ended" in again) throw gone(again.ended);
+          if (again.status !== "playlist" || !again.tracks[idx]?.available) throw unavailable();
+        },
+      });
+    },
+  );
 
   app.get<{ Params: { token: string } }>("/s/:token/cover", pub, async (req, reply) => {
     limit(req);
     const c = check(req.params.token);
     if ("ended" in c) throw gone(c.ended);
     reply.headers(COMMON).header("cache-control", "private, max-age=300");
-    const hash = c.target.coverHash;
+    // A playlist: the first song that is still there; a clip: its own album or item.
+    const hash =
+      c.status === "playlist"
+        ? (c.tracks.find((t) => t.available && t.coverHash)?.coverHash ?? null)
+        : c.target.coverHash;
     if (hash) {
       const file = artPath(m.config.artDir, hash, "thumb");
       const info = await stat(file).catch(() => null);

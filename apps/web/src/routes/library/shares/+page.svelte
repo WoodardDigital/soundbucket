@@ -92,12 +92,13 @@ onMount(() => {
         </p>
         <p>
           Find <strong>Share a clip</strong> in the ⋯ menu of a song, on an episode, on an audiobook or sermon page,
-          or in the full-screen player.
+          or in the full-screen player. To share a whole playlist, open it and choose <strong>Share playlist</strong>
+          in its ⋯ menu.
         </p>
       </div>
     {:else}
       <p class="note">
-        Anyone with a link below can listen to its clip. Links stop working after {limits?.ttlDays ?? 30} days,
+        Anyone with a link below can listen to its clip or playlist. Links stop working after {limits?.ttlDays ?? 30} days,
         or as soon as you revoke them.
       </p>
       <ul class="list" aria-label="My shared clips">
@@ -107,8 +108,8 @@ onMount(() => {
       </ul>
     {/if}
     <p class="note fine">
-      Sharing only ever makes a short copy of the part you pick. Revoking a link deletes that copy, and the
-      link then shows a page saying it has ended.
+      Sharing only ever makes a copy of the part you pick, or of the songs in the playlist. Revoking a link
+      deletes those copies, and the link then shows a page saying it has ended.
     </p>
   {/if}
 </div>

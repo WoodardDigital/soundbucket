@@ -39,6 +39,7 @@ import com.woodarddigital.soundbucket.core.data.RefreshResult
 import com.woodarddigital.soundbucket.core.database.dao.LikedSort
 import com.woodarddigital.soundbucket.core.designsystem.SbEmptyState
 import com.woodarddigital.soundbucket.core.designsystem.SbLoading
+import com.woodarddigital.soundbucket.core.designsystem.SbIcon
 import com.woodarddigital.soundbucket.core.designsystem.SbScreenScaffold
 import com.woodarddigital.soundbucket.core.designsystem.SbTheme
 import com.woodarddigital.soundbucket.core.designsystem.formatAlbumLength
@@ -196,7 +197,26 @@ fun LikedContent(
     val c = SbTheme.colors
     SbScreenScaffold(
         "Liked Songs", modifier, onBack = onBack,
-        actions = { if (state.load is DetailState.Ready) PinToHomeMoreButton(Pin.liked(), "Liked Songs") },
+        actions = {
+            val ready = (state.load as? DetailState.Ready)?.data
+            if (ready != null) {
+                val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
+                val sharePlaylist = com.woodarddigital.soundbucket.shares.playlistShareEnabled()
+                // The list pages in as you scroll: the longest song is only known once every song is here.
+                val target = if (sharePlaylist) {
+                    com.woodarddigital.soundbucket.shares.playlistShareTarget(
+                        com.woodarddigital.soundbucket.shares.LikedPlaylistShareId, "Liked Songs",
+                        ready.total ?: ready.tracks.size, ready.tracks, complete = !state.hasMore,
+                    )
+                } else null
+                PinToHomeMoreButton(
+                    Pin.liked(), "Liked Songs",
+                    extra = listOfNotNull(
+                        target?.let { t -> MenuEntry(com.woodarddigital.soundbucket.shares.SharePlaylistLabel, SbIcon.Share, tag = "liked_share") { shareUi.open(t) } },
+                    ),
+                )
+            }
+        },
         onRefresh = onRefresh, refreshing = state.refreshing,
     ) {
         when (val load = state.load) {

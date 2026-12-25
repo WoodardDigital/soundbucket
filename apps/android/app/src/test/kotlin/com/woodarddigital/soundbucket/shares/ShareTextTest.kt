@@ -63,4 +63,55 @@ class ShareTextTest {
         assertEquals("5 minutes", ShareText.capText(300_000))
         assertEquals("5 seconds", ShareText.capText(5_000))
     }
+
+    @Test fun `the playlist confirm says the count, the days and the cap when songs may be cut`() {
+        val t = ShareText.playlistConfirm(12, 30, 60_000, null)
+        assertEquals(
+            "Anyone with the link can listen to the 12 songs in this playlist. It is a copy of the playlist as it is now; later changes are not included. " +
+                "It stops working after 30 days, or when you revoke it in My shares. Each song plays for up to 60 seconds.",
+            t,
+        )
+    }
+
+    @Test fun `the cap sentence is left out when every song fits`() {
+        assertTrue(!ShareText.playlistConfirm(3, 30, 60_000, 45_000).contains("Each song"))
+        assertTrue(ShareText.playlistConfirm(3, 30, 60_000, 61_000).contains("Each song plays for up to 60 seconds."))
+        // Unknown lengths: shown for any cap under ten minutes, not at ten.
+        assertTrue(ShareText.playlistConfirm(3, 30, 599_000, null).contains("Each song"))
+        assertTrue(!ShareText.playlistConfirm(3, 30, 600_000, null).contains("Each song"))
+        assertTrue(ShareText.playlistConfirm(3, 30, 600_000, 700_000).contains("up to 10 minutes"))
+    }
+
+    @Test fun `one song is not plural`() {
+        assertEquals("1 song", ShareText.songs(1))
+        assertEquals("2 songs", ShareText.songs(2))
+        assertTrue(ShareText.playlistConfirm(1, 7, 60_000, null).contains("the song in this playlist"))
+    }
+
+    @Test fun `playlist errors have friendly words`() {
+        assertEquals(
+            "This playlist has more than 200 songs, which is the most that can be shared.",
+            ShareText.error(ApiException(400, "playlist_too_long", "x", maxTracks = 200), ShareKind.Playlist, limits),
+        )
+        assertEquals(
+            "This playlist has more than 75 songs, which is the most that can be shared.",
+            ShareText.error(ApiException(400, "playlist_too_long", "x"), ShareKind.Playlist, limits.copy(maxPlaylistTracks = 75)),
+        )
+        assertEquals(ShareText.PlaylistEmpty, ShareText.error(api(400, "empty_playlist"), ShareKind.Playlist))
+        assertEquals(ShareText.PlaylistDisabled, ShareText.error(api(403, "playlist_sharing_disabled"), ShareKind.Playlist))
+        assertEquals("That playlist can't be shared any more.", ShareText.error(api(404, "not_found"), ShareKind.Playlist))
+    }
+
+    @Test fun `a list row names the kind and a playlist shows songs where a clip shows a range`() {
+        assertEquals("Playlist", ShareText.kindLabel("playlist"))
+        assertEquals("Song", ShareText.kindLabel("track"))
+        assertEquals("Audiobook", ShareText.kindLabel("book"))
+        assertEquals("Link", ShareText.kindLabel("something_new"))
+        val clock = { ms: Long -> "${ms / 1000}s" }
+        assertEquals("12 songs", ShareText.detail("playlist", 0, 720_000, 12, "12 songs", clock))
+        assertEquals("1 song", ShareText.detail("playlist", 0, 200_000, 1, null, clock))
+        assertEquals("4 songs", ShareText.detail("playlist", 0, 1, null, "4 songs", clock))
+        assertEquals("Playlist", ShareText.detail("playlist", 0, 1, null, null, clock))
+        assertEquals("10s to 40s · 30 seconds", ShareText.detail("track", 10_000, 40_000, null, "Band", clock))
+    }
 }

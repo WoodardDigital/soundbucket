@@ -23,7 +23,8 @@ data class AdminSharesPage(val shares: List<AdminShareOut>, val nextCursor: Stri
  */
 interface SharesRepository {
     suspend fun mine(): MyShares
-    suspend fun create(kind: String, id: String, startMs: Long, endMs: Long): ShareOut
+    /** [startMs] and [endMs] are null for a playlist, which has no range. */
+    suspend fun create(kind: String, id: String, startMs: Long? = null, endMs: Long? = null): ShareOut
     suspend fun get(id: String): ShareOut
     suspend fun revoke(id: String)
     suspend fun adminList(userId: String? = null, cursor: String? = null, limit: Int = 50): AdminSharesPage
@@ -40,7 +41,7 @@ class NetworkSharesRepository @Inject constructor(
         return MyShares(r.limits, r.shares.map { it.withUrl(base) })
     }
 
-    override suspend fun create(kind: String, id: String, startMs: Long, endMs: Long): ShareOut =
+    override suspend fun create(kind: String, id: String, startMs: Long?, endMs: Long?): ShareOut =
         api.create(CreateShareRequest(kind, id, startMs, endMs)).withUrl(settings.currentServer())
 
     override suspend fun get(id: String): ShareOut = api.get(id).withUrl(settings.currentServer())

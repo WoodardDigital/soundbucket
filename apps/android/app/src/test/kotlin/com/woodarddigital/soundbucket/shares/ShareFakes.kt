@@ -28,7 +28,7 @@ class FakeShares : SharesRepository {
     var limits = ShareLimits(enabled = true)
     var list = mutableListOf<ShareOut>()
     var mineError: Exception? = null
-    val created = mutableListOf<List<Any>>()
+    val created = mutableListOf<List<Any?>>()
     var createResult: () -> ShareOut = { share(state = ShareStates.READY) }
     var createError: Exception? = null
     val revoked = mutableListOf<String>()
@@ -45,7 +45,7 @@ class FakeShares : SharesRepository {
         return MyShares(limits, list.toList())
     }
 
-    override suspend fun create(kind: String, id: String, startMs: Long, endMs: Long): ShareOut {
+    override suspend fun create(kind: String, id: String, startMs: Long?, endMs: Long?): ShareOut {
         created += listOf(kind, id, startMs, endMs)
         createError?.let { throw it }
         return createResult()

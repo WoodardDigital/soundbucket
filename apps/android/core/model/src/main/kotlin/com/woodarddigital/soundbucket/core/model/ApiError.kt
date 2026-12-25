@@ -14,6 +14,8 @@ data class ApiErrorBody(val code: String, val message: String = "", val podcastI
     /** `invalid_range` (sharing): the longest and shortest clip for the kind, in ms. */
     val maxMs: Long? = null,
     val minMs: Long? = null,
+    /** `playlist_too_long` (sharing): the most songs a shared playlist may hold. */
+    val maxTracks: Int? = null,
 )
 
 /** Error codes clients branch on. */

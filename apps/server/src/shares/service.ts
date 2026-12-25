@@ -4,7 +4,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AdminShareOut,
@@ -14,15 +14,23 @@ import {
   type ShareOut,
   type ShareState,
 } from "@soundbucket/api";
-import { and, desc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { LibrariesService } from "../auth/libraries.js";
 import type { Config } from "../config.js";
 import type { Db } from "../db/client.js";
-import { type Share, shares, users } from "../db/schema.js";
+import { type Share, type ShareTrack, shares, shareTracks, users } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
 import type { Logger } from "../lib/logger.js";
 import type { Metrics } from "../metrics.js";
-import { BuildBusyError, type BuilderDeps, clipPath, createBuilder } from "./builder.js";
+import {
+  BuildBusyError,
+  type BuilderDeps,
+  clipPath,
+  createBuilder,
+  TrackBusyError,
+  trackClipPath,
+  trackJobKey,
+} from "./builder.js";
 import { buildClip, type ClipTools } from "./clip.js";
 import { MIN_CLIP_MS } from "./range.js";
 import { createTargets, type ShareTarget } from "./targets.js";
@@ -37,6 +45,10 @@ const STALE_TMP_MS = 3_600_000;
 /** 22 base64url characters: 128 random bits. Checked before any database lookup. */
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 const FAILURES: ReadonlySet<string> = new Set(SHARE_FAILURES);
+/** `<shareId>.m4a`, or `<shareId>.<idx>.m4a` for a song of a playlist link. */
+const CLIP_FILE = /^([0-9a-f-]{36})(?:\.(\d{1,4}))?\.m4a$/;
+/** A clip used (written or served) this recently is never evicted. */
+const EVICT_GRACE_MS = 5 * 60_000;
 
 export interface SharesDeps {
   db: Db;
@@ -59,10 +71,24 @@ export interface SharesDeps {
   headroomBytes?: number;
 }
 
+/** One song of a playlist link as it stands now: the snapshot row plus whether it can still be played. */
+export type PublicTrack = ShareTrack & { available: boolean; coverHash: string | null };
+
 export type PublicCheck =
   | { status: "unknown" }
   | { status: "ended" }
-  | { status: "ok"; share: Share; target: ShareTarget };
+  | { status: "ok"; share: Share; target: ShareTarget }
+  /** A playlist link that works: at least one song is still available. */
+  | { status: "playlist"; share: Share; tracks: PublicTrack[] };
+
+/** A song of a playlist share to put in the snapshot. */
+export interface PlaylistShareTrack {
+  trackId: string;
+  libraryId: string;
+  title: string;
+  subtitle: string | null;
+  durationMs: number;
+}
 
 export function createShares(deps: SharesDeps) {
   const { db, config, now } = deps;
@@ -88,8 +114,48 @@ export function createShares(deps: SharesDeps) {
     storeFor: deps.storeFor,
     build: deps.build ?? buildClip,
     headroomBytes: deps.headroomBytes,
+    makeRoom: (bytes) => makeRoom(bytes),
   });
   const plays = new Map<string, number>();
+
+  /**
+   * The clip cache budget (SB_SHARE_CACHE_MAX_MB). Recency is the file's atime, which `touch` sets
+   * explicitly on every serve (so it does not depend on mount options) and leaves mtime alone (the
+   * ETag uses it). A file used (served or written) in the last EVICT_GRACE_MS is never evicted, so a
+   * just-built clip is there for the request that waits for it, and a clip being served is safe.
+   */
+  const budgetBytes = () => config.cacheMaxMb * 1024 * 1024;
+  async function evict(needBytes: number): Promise<number> {
+    const files: { path: string; size: number; used: number; evictable: boolean }[] = [];
+    let total = 0;
+    const t = Date.now();
+    for (const name of await readdir(config.dir).catch(() => [] as string[])) {
+      const clip = CLIP_FILE.test(name);
+      if (!clip && !name.endsWith(".tmp")) continue;
+      const path = join(config.dir, name);
+      const s = await stat(path).catch(() => null);
+      if (!s) continue;
+      total += s.size;
+      const used = Math.max(s.atimeMs, s.mtimeMs);
+      files.push({ path, size: s.size, used, evictable: clip && t - used > EVICT_GRACE_MS });
+    }
+    let removed = 0;
+    for (const f of files.sort((a, b) => a.used - b.used)) {
+      if (total + needBytes <= budgetBytes()) break;
+      if (!f.evictable) continue;
+      await rm(f.path, { force: true });
+      total -= f.size;
+      removed++;
+    }
+    return removed;
+  }
+  let evicting: Promise<unknown> = Promise.resolve();
+  /** Make room for a clip of about `bytes`, one eviction pass at a time. */
+  function makeRoom(bytes: number): Promise<void> {
+    const run = evicting.then(() => evict(bytes)).catch(() => 0);
+    evicting = run;
+    return run.then(() => undefined);
+  }
 
   const activeWhere = (t: number) =>
     and(
@@ -119,6 +185,7 @@ export function createShares(deps: SharesDeps) {
         maxSpokenMs: config.maxSpokenSeconds * 1000,
         ttlDays: config.ttlDays,
         maxActive: config.maxActivePerUser,
+        maxPlaylistTracks: config.maxPlaylistTracks,
       };
     },
 
@@ -218,6 +285,89 @@ export function createShares(deps: SharesDeps) {
       return row;
     },
 
+    /**
+     * Insert a playlist link and its snapshot (the caller has resolved the playlist and the rate limit).
+     * Each song's clip is `0..min(duration, music cap)`; nothing is cut until it is first played.
+     */
+    createPlaylist(o: {
+      userId: string;
+      playlistId: string;
+      name: string;
+      tracks: PlaylistShareTrack[];
+    }): Share {
+      if (api.activeCount(o.userId) >= config.maxActivePerUser) {
+        throw new HttpError(
+          409,
+          "too_many_shares",
+          `you already have ${config.maxActivePerUser} active share links; revoke one first`,
+        );
+      }
+      const t = now();
+      const capMs = config.maxMusicSeconds * 1000;
+      const snapshot = o.tracks.map((tr, idx) => ({
+        shareId: "",
+        idx,
+        trackId: tr.trackId,
+        libraryId: tr.libraryId,
+        title: tr.title.slice(0, 300),
+        subtitle: tr.subtitle === null ? null : tr.subtitle.slice(0, 300),
+        durationMs: tr.durationMs,
+        endMs: Math.min(tr.durationMs, capMs),
+        builtAt: null,
+      }));
+      const n = snapshot.length;
+      const row: Share = {
+        id: randomUUID(),
+        token: randomBytes(16).toString("base64url"),
+        userId: o.userId,
+        libraryId: null,
+        targetType: "playlist",
+        targetId: o.playlistId,
+        kind: "playlist",
+        startMs: 0,
+        endMs: snapshot.reduce((sum, r) => sum + r.endMs, 0),
+        title: o.name.slice(0, 300),
+        subtitle: `${n} ${n === 1 ? "song" : "songs"}`,
+        createdAt: t,
+        expiresAt: t + config.ttlDays * DAY,
+        revokedAt: null,
+        playCount: 0,
+        lastPlayedAt: null,
+        builtAt: null,
+        buildError: null,
+      };
+      db.transaction((tx) => {
+        tx.insert(shares).values(row).run();
+        for (let i = 0; i < snapshot.length; i += 100) {
+          tx.insert(shareTracks)
+            .values(snapshot.slice(i, i + 100).map((r) => ({ ...r, shareId: row.id })))
+            .run();
+        }
+      });
+      deps.metrics.sharesCreated.inc();
+      return row;
+    },
+
+    /** A playlist link's songs in order. */
+    tracksOf(shareId: string): ShareTrack[] {
+      return db
+        .select()
+        .from(shareTracks)
+        .where(eq(shareTracks.shareId, shareId))
+        .orderBy(asc(shareTracks.idx))
+        .all();
+    },
+
+    trackCount(shareId: string): number {
+      return (
+        db
+          .select({ n: sql<number>`count(*)` })
+          .from(shareTracks)
+          .where(eq(shareTracks.shareId, shareId))
+          .get()?.n ?? 0
+      );
+    },
+
     /** Drop a row that never got going (the queue was full). */
     discard(id: string): void {
       db.delete(shares).where(eq(shares.id, id)).run();
@@ -229,11 +379,24 @@ export function createShares(deps: SharesDeps) {
         .where(and(eq(shares.id, share.id), isNull(shares.revokedAt)))
         .run();
       await rm(clipPath(config.dir, share.id), { force: true });
+      if (share.kind === "playlist") {
+        for (const st of api.tracksOf(share.id)) {
+          await rm(trackClipPath(config.dir, share.id, st.idx), { force: true });
+        }
+      }
     },
 
     clipFile: (share: Share) => clipPath(config.dir, share.id),
 
+    /** The cached clip of song `idx` of a playlist link. */
+    trackClipFile: (share: Share, idx: number) => trackClipPath(config.dir, share.id, idx),
+
+    /** The queue key of a playlist song's build (for `builder.building` and `recentlyFailed`). */
+    trackJobKey,
+
     state(share: Share): { state: ShareState; failure: ShareFailure | null } {
+      // A playlist link is ready at once: its songs are cut when first played.
+      if (share.kind === "playlist") return { state: "ready", failure: null };
       if (existsSync(clipPath(config.dir, share.id))) return { state: "ready", failure: null };
       if (builder.building(share.id)) return { state: "preparing", failure: null };
       if (share.buildError && share.builtAt === null) {
@@ -259,6 +422,7 @@ export function createShares(deps: SharesDeps) {
         subtitle: share.subtitle,
         startMs: share.startMs,
         endMs: share.endMs,
+        trackCount: share.kind === "playlist" ? api.trackCount(share.id) : null,
         createdAt: share.createdAt,
         expiresAt: share.expiresAt,
         state,
@@ -290,6 +454,33 @@ export function createShares(deps: SharesDeps) {
       }
     },
 
+    /** Start (or join) the build of one song of a playlist link. Throws 503 `share_busy` when full. */
+    ensureTrack(share: Share, st: ShareTrack): Promise<void> {
+      try {
+        return builder.ensureTrack(share, st);
+      } catch (err) {
+        if (err instanceof BuildBusyError) throw api.refuseBusy();
+        // Too many songs of playlist links are being cut: this visitor retries, members are not starved.
+        if (err instanceof TrackBusyError) {
+          throw new HttpError(
+            503,
+            "share_preparing",
+            "the clip is being prepared; try again in a moment",
+            { "retry-after": "5" },
+          );
+        }
+        throw err;
+      }
+    },
+
+    /** Mark a clip file as just used (its atime; mtime is kept). Called on every serve. */
+    async touch(path: string, mtimeMs: number): Promise<void> {
+      await utimes(path, Date.now() / 1000, mtimeMs / 1000).catch(() => undefined);
+    },
+
+    /** Evict least recently used clips until the folder fits the budget (hourly, and before a build). */
+    evict: () => evict(0),
+
     /** Wait for a build up to `ms`; true when it finished in time. */
     async waitFor(promise: Promise<void>, ms: number): Promise<boolean> {
       let timer: NodeJS.Timeout | undefined;
@@ -314,12 +505,43 @@ export function createShares(deps: SharesDeps) {
       const share = api.byToken(token);
       if (!share) return { status: "unknown" };
       if (share.revokedAt !== null || share.expiresAt <= now()) return { status: "ended" };
+      if (share.kind === "playlist") {
+        // Playlist sharing switched off, or no song is left that the sharer can still reach.
+        if (config.maxPlaylistTracks === 0) return { status: "ended" };
+        const tracks = api.publicTracks(share);
+        if (!tracks.some((t) => t.available)) return { status: "ended" };
+        return { status: "playlist", share, tracks };
+      }
+      if (share.libraryId === null) return { status: "ended" };
       if (!deps.libraries.hasRole(share.userId, share.libraryId, "listener")) {
         return { status: "ended" };
       }
       const target = targets.resolve(share.kind, share.targetId, [share.libraryId]);
       if (!target) return { status: "ended" };
       return { status: "ok", share, target };
+    },
+
+    /**
+     * The songs of a playlist link with whether each still plays: the track is there and visible, in the
+     * library it was shared from, and the sharer is still an enabled listener of that library.
+     */
+    publicTracks(share: Share): PublicTrack[] {
+      const rows = api.tracksOf(share.id);
+      const live = targets.liveTracks(rows.map((r) => r.trackId));
+      const access = new Map<string, boolean>();
+      const can = (libraryId: string) => {
+        let ok = access.get(libraryId);
+        if (ok === undefined) {
+          ok = deps.libraries.hasRole(share.userId, libraryId, "listener");
+          access.set(libraryId, ok);
+        }
+        return ok;
+      };
+      return rows.map((r) => {
+        const l = live.get(r.trackId);
+        const available = l !== undefined && l.libraryId === r.libraryId && can(r.libraryId);
+        return { ...r, available, coverHash: available ? l.coverHash : null };
+      });
     },
 
     /** True when this request should count as a play: once per token and address per 10 minutes. */
@@ -361,21 +583,39 @@ export function createShares(deps: SharesDeps) {
           ),
         )
         .run().changes;
-      const live = new Set(
-        db
-          .select({ id: shares.id })
-          .from(shares)
-          .where(and(isNull(shares.revokedAt), gt(shares.expiresAt, t)))
-          .all()
-          .map((r) => r.id),
+      const liveRows = db
+        .select()
+        .from(shares)
+        .where(and(isNull(shares.revokedAt), gt(shares.expiresAt, t)))
+        .all();
+      const live = new Set(liveRows.map((r) => r.id));
+      const playlists = new Map(
+        liveRows.filter((r) => r.kind === "playlist").map((r) => [r.id, r]),
       );
+      // Per live playlist link, which song files are still wanted (computed once, only if a file needs it).
+      const wanted = new Map<string, boolean[]>();
+      const songWanted = (id: string, idx: number): boolean => {
+        if (config.maxPlaylistTracks === 0) return false;
+        let w = wanted.get(id);
+        if (!w) {
+          w = api.publicTracks(playlists.get(id) as Share).map((x) => x.available);
+          wanted.set(id, w);
+        }
+        return w[idx] === true;
+      };
       let files = 0;
       for (const name of await readdir(config.dir).catch(() => [] as string[])) {
         const path = join(config.dir, name);
-        const clip = /^([0-9a-f-]{36})\.m4a$/.exec(name);
+        const clip = CLIP_FILE.exec(name);
         let drop = false;
-        if (clip) drop = !live.has(clip[1] as string);
-        else if (name.endsWith(".tmp")) {
+        if (clip) {
+          const id = clip[1] as string;
+          drop = !live.has(id);
+          // a song that is no longer available, or every song when playlist sharing is off
+          if (!drop && clip[2] !== undefined && playlists.has(id)) {
+            drop = !songWanted(id, Number(clip[2]));
+          }
+        } else if (name.endsWith(".tmp")) {
           const s = await stat(path).catch(() => null);
           drop = s !== null && t - s.mtimeMs > STALE_TMP_MS;
         }
@@ -384,6 +624,7 @@ export function createShares(deps: SharesDeps) {
           files++;
         }
       }
+      files += await evict(0);
       return { rows, files };
     },
 

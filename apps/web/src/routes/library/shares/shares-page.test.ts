@@ -15,6 +15,7 @@ const LIMITS = {
   maxSpokenMs: 300_000,
   ttlDays: 30,
   maxActive: 100,
+  maxPlaylistTracks: 200,
 };
 const share = (id: string, over: Record<string, unknown> = {}) => ({
   id,
@@ -30,6 +31,7 @@ const share = (id: string, over: Record<string, unknown> = {}) => ({
   failure: null,
   url: `https://sb.example/s/${id}`,
   path: `/s/${id}`,
+  trackCount: null,
   playCount: 3,
   lastPlayedAt: null,
   ...over,
@@ -60,6 +62,29 @@ describe("My shares", () => {
     expect(rows[1]).toHaveTextContent("Sermon");
     expect(rows[1]).toHaveTextContent("1 play");
     expect(sharesStore.enabled).toBe(true);
+  });
+
+  it("lists a playlist link with its icon and song count instead of a time range", async () => {
+    vi.spyOn(api, "shares").mockResolvedValue({
+      limits: LIMITS,
+      shares: [
+        share("p", {
+          kind: "playlist",
+          title: "Road trip",
+          subtitle: "12 songs",
+          startMs: 0,
+          endMs: 720_000,
+          trackCount: 12,
+        }),
+      ],
+    });
+    render(Shares);
+    const row = await screen.findByTestId("share-row");
+    expect(row).toHaveTextContent("Road trip");
+    expect(row).toHaveTextContent("Playlist · 12 songs");
+    expect(row).not.toHaveTextContent(" to ");
+    expect(within(row).getByTestId("share-playlist").querySelector("svg")).not.toBeNull();
+    expect(within(row).getByRole("button", { name: /Copy link/ })).toBeInTheDocument();
   });
 
   it("explains the feature when there are no links", async () => {

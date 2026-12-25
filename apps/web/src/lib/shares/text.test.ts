@@ -1,7 +1,8 @@
 import type { ShareLimits } from "@soundbucket/api";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { absoluteShareUrl, expiresText, failureText, shareErrorText } from "./text";
+import { songCapNote } from "./range";
+import { absoluteShareUrl, expiresText, failureText, kindLabel, shareErrorText } from "./text";
 
 const limits: ShareLimits = {
   enabled: true,
@@ -10,6 +11,7 @@ const limits: ShareLimits = {
   maxSpokenMs: 300_000,
   ttlDays: 30,
   maxActive: 100,
+  maxPlaylistTracks: 200,
 };
 const http = (status: number, code: string, extra: Partial<ApiError> = {}) =>
   Object.assign(new ApiError({ kind: "http", status, code, retryAfterSec: null }), extra);
@@ -86,5 +88,47 @@ describe("words", () => {
     expect(expiresText(now + 1.5 * 86_400_000, now)).toBe("Expires tomorrow");
     expect(expiresText(now + 3_600_000, now)).toBe("Expires today");
     expect(expiresText(now - 1, now)).toBe("Expired");
+  });
+});
+
+describe("playlist errors and labels", () => {
+  it("names the playlist size limit from the error, then from the server limits", () => {
+    expect(
+      shareErrorText(http(400, "playlist_too_long", { maxTracks: 150 }), {
+        kind: "playlist",
+        limits,
+      }),
+    ).toBe("This playlist has more than 150 songs, which is the most that can be shared.");
+    expect(shareErrorText(http(400, "playlist_too_long"), { kind: "playlist", limits })).toBe(
+      "This playlist has more than 200 songs, which is the most that can be shared.",
+    );
+    expect(shareErrorText(http(400, "playlist_too_long"), { kind: "playlist", limits: null })).toBe(
+      "This playlist has too many songs to share.",
+    );
+  });
+  it("says an empty playlist cannot be shared and when playlist sharing is off", () => {
+    expect(shareErrorText(http(400, "empty_playlist"), { kind: "playlist", limits })).toMatch(
+      /no songs/,
+    );
+    expect(
+      shareErrorText(http(403, "playlist_sharing_disabled"), { kind: "playlist", limits }),
+    ).toBe("Sharing playlists is turned off on this server.");
+  });
+  it("labels playlists, and a kind it does not know", () => {
+    expect(kindLabel("playlist")).toBe("Playlist");
+    expect(kindLabel("hologram")).toBe("Link");
+  });
+});
+
+describe("songCapNote", () => {
+  it("is said only when a song is longer than the cap", () => {
+    expect(songCapNote(60_000, 200_000)).toBe("Each song plays for up to 60 seconds.");
+    expect(songCapNote(60_000, 60_000)).toBeNull();
+    expect(songCapNote(600_000, 300_000)).toBeNull();
+    expect(songCapNote(600_000, 700_000)).toBe("Each song plays for up to 10 minutes.");
+  });
+  it("when the longest song is unknown, is said whenever the cap is below 10 minutes", () => {
+    expect(songCapNote(60_000, null)).toBe("Each song plays for up to 60 seconds.");
+    expect(songCapNote(600_000, null)).toBeNull();
   });
 });

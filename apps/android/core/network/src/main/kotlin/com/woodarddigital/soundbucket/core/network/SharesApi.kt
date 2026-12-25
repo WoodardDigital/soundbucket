@@ -14,7 +14,8 @@ import retrofit2.http.Query
 /**
  * Snippet sharing (`routes/shares.ts`). `GET api/shares` answers even when sharing is off (`limits.enabled` false).
  * Failures throw [ApiException]: 403 `sharing_disabled`, 400 `invalid_range` (with [ApiException.maxMs] and
- * [ApiException.minMs]), 400 `range_too_short`, 404 `not_found`, 409 `too_many_shares`, 429 `rate_limited`, 503 `share_busy`.
+ * [ApiException.minMs]), 400 `range_too_short`, 400 `playlist_too_long` (with [ApiException.maxTracks]), 400 `empty_playlist`, 403 `playlist_sharing_disabled`,
+ * 404 `not_found`, 409 `too_many_shares`, 429 `rate_limited`, 503 `share_busy`.
  */
 interface SharesApi {
     @GET("api/shares")

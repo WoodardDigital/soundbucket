@@ -204,7 +204,18 @@ Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link
   from `GET /api/shares` (`ShareRange.kt`; the slider's window is 10 minutes, or the server's cap when that is longer), and a preview that plays the chosen range on its own player (`core/player/SnippetPreview.kt`)
   without touching the queue. Create link calls `POST /api/shares` and polls `GET /api/shares/:id` while the clip is `preparing`,
   then offers Copy and the system share chooser (`ShareIntents.kt`).
-- **Lists** (`ShareLists.kt`, `MySharesViewModel.kt`): Account → My shares (copy, revoke) and a Shares section in Admin.
+- **Lists** (`ShareLists.kt`, `MySharesViewModel.kt`): Account → My shares (copy, revoke) and a Shares section in Admin. A row shows the kind (Song, Episode, Audiobook, Sermon, Playlist; a kind this app does not know reads "Link"), and a playlist link shows "N songs" where a clip shows its time range.
+- **Share a playlist**: a whole playlist (manual or smart) or Liked Songs becomes one public link to a snapshot of its songs, each
+  playing up to the server's music cap. "Share playlist" is in the playlist page's menu (`music/PlaylistScreen.kt`) and the Liked Songs
+  menu (`music/LikedScreen.kt`, through `PinToHomeMoreButton(extra = ...)`), shown only when sharing is on and `limits.maxPlaylistTracks`
+  is above 0 (an older server omits it, so it reads as 0 and the action stays hidden). The sheet is a confirmation, not a picker: the
+  real song count, the lifetime in days and, when a song may be cut, "Each song plays for up to N seconds" (shown when the screen knows
+  a song is longer than the music cap, or does not know the lengths, as on a Liked Songs list still paging in, and the cap is under
+  10 minutes). Create link posts `{"kind":"playlist","id":"<playlist id or liked>"}` with no range keys (`CreateShareRequest.startMs` and
+  `endMs` are null and left out by the app's `explicitNulls = false`); the link is `ready` at once, so there is no polling. New errors
+  have their own words in `ShareText.error`: `playlist_too_long` (with `maxTracks`), `empty_playlist`, `playlist_sharing_disabled`.
+  Models: `ShareOut.trackCount`, `ShareLimits.maxPlaylistTracks`. Tests: `SharePlaylistViewModelTest` (MockWebServer, exact body),
+  `SharePlaylistUiTest`, `PlaylistShareMenuTest`, `ShareModelTest`.
 - **Needs the server**: creating, listing and revoking are online only; nothing goes through the outbox.
 - `/s/...` links are not app links: they open in the browser, so a friend without the app hears the clip.
 

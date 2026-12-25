@@ -151,6 +151,7 @@ import {
   SessionResponse as SessionResponseSchema,
   type SetupStatus,
   SetupStatus as SetupStatusSchema,
+  SHARE_KINDS,
   type ShareCreate,
   type ShareOut,
   ShareOut as ShareOutSchema,
@@ -204,6 +205,8 @@ export class ApiError extends Error {
   details?: unknown;
   /** Set on `invalid_range` (snippet sharing): the cap for the kind and the shortest clip, in ms. */
   maxMs?: number;
+  /** `playlist_too_long`: the most songs a shared playlist may have. */
+  maxTracks?: number;
   minMs?: number;
   /** Set on `already_in_library`: the album that is already there. */
   itemId?: string;
@@ -329,6 +332,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     let reason: string | null | undefined;
     let maxMs: number | undefined;
     let minMs: number | undefined;
+    let maxTracks: number | undefined;
     try {
       const data = (await res.json()) as Partial<ErrorBody> & { podcastId?: string };
       if (data?.error) {
@@ -345,6 +349,8 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
         if (typeof inMax === "number") maxMs = inMax;
         const inMin = (data.error as { minMs?: unknown }).minMs;
         if (typeof inMin === "number") minMs = inMin;
+        const inTracks = (data.error as { maxTracks?: unknown }).maxTracks;
+        if (typeof inTracks === "number") maxTracks = inTracks;
         // `already_subscribed` carries the existing show's id (top level or inside `error`)
         const inner = (data.error as { podcastId?: unknown }).podcastId;
         const id = typeof inner === "string" ? inner : data.podcastId;
@@ -367,6 +373,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     if (reason !== undefined) err.reason = reason;
     if (maxMs !== undefined) err.maxMs = maxMs;
     if (minMs !== undefined) err.minMs = minMs;
+    if (maxTracks !== undefined) err.maxTracks = maxTracks;
     if (res.status === 401 && !opts.public && code === "unauthorized") hooks.onUnauthorized?.();
     throw err;
   }
@@ -400,6 +407,34 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
 }
 
 const enc = encodeURIComponent;
+
+/**
+ * A list of shares that survives a link kind this app does not know yet (a newer server): the schema
+ * is checked with each unknown kind swapped for a known one, then the real kind is put back. The row
+ * then draws generically instead of the whole list failing as "Unexpected response".
+ */
+function tolerateUnknownKinds(schema: NonNullable<Opts["schema"]>): NonNullable<Opts["schema"]> {
+  const known = new Set<string>(SHARE_KINDS);
+  return {
+    safeParse(data) {
+      const list = (data as { shares?: unknown } | null)?.shares;
+      if (!Array.isArray(list)) return schema.safeParse(data);
+      const kinds = list.map((s) => (s as { kind?: unknown } | null)?.kind);
+      const swapped = list.map((s, i) =>
+        typeof kinds[i] === "string" && !known.has(kinds[i] as string)
+          ? { ...(s as object), kind: "track" }
+          : s,
+      );
+      const res = schema.safeParse({ ...(data as object), shares: swapped });
+      if (!res.success) return res;
+      const out = res.data as { shares: { kind: string }[] };
+      out.shares.forEach((s, i) => {
+        if (typeof kinds[i] === "string") s.kind = kinds[i] as string;
+      });
+      return res;
+    },
+  };
+}
 
 /** The status schema plus the `browse` flag (a server that has the folder browser sends it). */
 const DriveStatusWithBrowseSchema = DriveStatusSchema.extend({
@@ -697,7 +732,8 @@ export const api = {
 
   // ---- snippet sharing ----
   /** Works with sharing off (`limits.enabled: false`, no shares): the Share entry points hide on it. */
-  shares: () => request<SharesResponse>("/api/shares", { schema: SharesResponseSchema }),
+  shares: () =>
+    request<SharesResponse>("/api/shares", { schema: tolerateUnknownKinds(SharesResponseSchema) }),
   createShare: (body: ShareCreate) =>
     request<ShareOut>("/api/shares", { method: "POST", body, schema: ShareOutSchema }),
   share: (id: string) => request<ShareOut>(`/api/shares/${enc(id)}`, { schema: ShareOutSchema }),
@@ -705,7 +741,7 @@ export const api = {
   adminShares: (q: Partial<AdminSharesQuery> = {}) =>
     request<AdminSharesResponse>("/api/admin/shares", {
       query: q as Record<string, string | number | undefined>,
-      schema: AdminSharesResponseSchema,
+      schema: tolerateUnknownKinds(AdminSharesResponseSchema),
     }),
 
   // ---- album requests (phase 7) ----

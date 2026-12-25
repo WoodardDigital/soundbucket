@@ -38,6 +38,7 @@ describe("Library: My shares row", () => {
       maxSpokenMs: 300_000,
       ttlDays: 30,
       maxActive: 100,
+      maxPlaylistTracks: 200,
     };
     render(Library);
     expect(screen.getByRole("link", { name: /My shares/ })).toHaveAttribute(

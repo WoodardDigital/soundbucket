@@ -40,6 +40,7 @@ import com.woodarddigital.soundbucket.core.designsystem.SbTheme
 import com.woodarddigital.soundbucket.core.designsystem.formatClock
 import com.woodarddigital.soundbucket.core.designsystem.timeAgo
 import com.woodarddigital.soundbucket.core.model.AdminShareOut
+import com.woodarddigital.soundbucket.core.model.ShareKinds
 import com.woodarddigital.soundbucket.core.model.ShareOut
 import com.woodarddigital.soundbucket.core.model.ShareStates
 
@@ -55,7 +56,7 @@ object ShareListTags {
 @Composable
 private fun ShareRow(
     id: String, kind: String, title: String, subtitle: String?, startMs: Long, endMs: Long, createdAt: Long, expiresAt: Long,
-    plays: Int, state: String, url: String, owner: String?, busy: Boolean, onRevoke: () -> Unit, canCopy: Boolean = true,
+    plays: Int, state: String, url: String, owner: String?, busy: Boolean, onRevoke: () -> Unit, canCopy: Boolean = true, trackCount: Int? = null,
 ) {
     val c = SbTheme.colors
     val context = LocalContext.current
@@ -66,8 +67,9 @@ private fun ShareRow(
             Text(title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.weight(1f))
             KitPill(ShareText.kindLabel(kind))
         }
-        if (!subtitle.isNullOrBlank()) Text(subtitle, color = c.text2, fontSize = 13.sp, maxLines = 1)
-        Text("${formatClock(startMs)} to ${formatClock(endMs)} · ${ShareText.capText(endMs - startMs)}", color = c.muted, fontSize = 12.sp)
+        // A playlist's subtitle is its song count, which the detail line already says.
+        if (kind != ShareKinds.PLAYLIST && !subtitle.isNullOrBlank()) Text(subtitle, color = c.text2, fontSize = 13.sp, maxLines = 1)
+        Text(ShareText.detail(kind, startMs, endMs, trackCount, subtitle, ::formatClock), color = c.muted, fontSize = 12.sp)
         val now = System.currentTimeMillis()
         Text(
             listOfNotNull(owner, "Shared ${timeAgo(createdAt, now)}", ShareText.expires(expiresAt, now), ShareText.plays(plays)).joinToString(" · "),
@@ -121,12 +123,12 @@ fun MySharesContent(
                 if (state.offline) SbBanner(ShareText.Offline, kind = SbBannerKind.Offline)
                 if (!state.enabled) SbBanner(ShareText.Disabled)
                 Text(
-                    "Anyone with a link can listen to that clip. Links stop working after ${state.ttlDays} days.",
+                    "Anyone with a link can listen to that clip or playlist. Links stop working after ${state.ttlDays} days.",
                     color = SbTheme.colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                if (state.shares.isEmpty()) SbEmptyState("No shared clips", ShareText.Empty)
+                if (state.shares.isEmpty()) SbEmptyState("No shared links", ShareText.Empty)
                 state.shares.forEach { s ->
-                    ShareRow(s.id, s.kind, s.title, s.subtitle, s.startMs, s.endMs, s.createdAt, s.expiresAt, s.playCount, s.state, s.url, null, s.id in state.revoking, { onRevoke(s.id) })
+                    ShareRow(s.id, s.kind, s.title, s.subtitle, s.startMs, s.endMs, s.createdAt, s.expiresAt, s.playCount, s.state, s.url, null, s.id in state.revoking, { onRevoke(s.id) }, trackCount = s.trackCount)
                 }
             }
         }
@@ -155,11 +157,11 @@ fun AdminSharesContent(state: AdminSharesState, onRetry: () -> Unit, onMore: () 
         state.loading && state.shares.isEmpty() -> SbLoading()
         state.error != null && state.shares.isEmpty() -> SbErrorState(state.error, onRetry)
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            if (state.shares.isEmpty()) SbEmptyState("No shared clips", ShareText.EmptyAdmin)
+            if (state.shares.isEmpty()) SbEmptyState("No shared links", ShareText.EmptyAdmin)
             state.shares.forEach { s: AdminShareOut ->
                 ShareRow(
                     s.id, s.kind, s.title, s.subtitle, s.startMs, s.endMs, s.createdAt, s.expiresAt, s.playCount, s.state, s.url,
-                    s.username.ifBlank { null }, s.id in state.revoking, { onRevoke(s.id) },
+                    s.username.ifBlank { null }, s.id in state.revoking, { onRevoke(s.id) }, trackCount = s.trackCount,
                 )
             }
             if (state.nextCursor != null) SbSecondaryButton("Load more", onMore, Modifier.padding(16.dp), enabled = !state.loadingMore)

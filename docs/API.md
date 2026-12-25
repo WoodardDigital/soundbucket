@@ -1826,14 +1826,16 @@ a video episode can be downloaded for offline listening, also when the bucket is
 Snippet sharing: a member picks a short range of a song, podcast episode, audiobook or sermon and gets a link. Anyone with the
 link hears that clip on a small public page; no account is needed. The server cuts the clip itself (AAC-LC, 128 kbit/s, stereo,
 44.1 kHz, `.m4a`, a short fade in and out), so a link never reaches the full file. Links last `SB_SHARE_TTL_DAYS` (30) and can be
-revoked by the sharer or an admin. Wire types: `packages/api/src/shares.ts`. Settings: [OPERATIONS.md](OPERATIONS.md#snippet-sharing).
+revoked by the sharer or an admin. A member can also share a whole playlist (manual, smart or Liked Songs) as one link: see
+[Playlist links](#playlist-links) below. Wire types: `packages/api/src/shares.ts`. Settings: [OPERATIONS.md](OPERATIONS.md#snippet-sharing).
 
 ```json
-ShareKind  = "track" | "episode" | "book" | "sermon"        // "book" is an audiobook; sermons are told apart by items.kind
+ShareKind  = "track" | "episode" | "book" | "sermon" | "playlist"   // "book" is an audiobook; sermons are told apart by items.kind
 ShareState = "preparing" | "ready" | "failed"               // derived, not stored
-ShareLimits = { "enabled": true, "minMs": 5000, "maxMusicMs": 60000, "maxSpokenMs": 300000, "ttlDays": 30, "maxActive": 100 }
+ShareLimits = { "enabled": true, "minMs": 5000, "maxMusicMs": 60000, "maxSpokenMs": 300000, "ttlDays": 30, "maxActive": 100,
+  "maxPlaylistTracks": 200 }                                // 0: playlist sharing is off (hide "Share playlist")
 ShareOut = { "id": "...", "kind": ShareKind, "targetId": "...", "title": "...", "subtitle": "..." | null,
-  "startMs": 0, "endMs": 0, "createdAt": 0, "expiresAt": 0,
+  "startMs": 0, "endMs": 0, "trackCount": 0 | null, "createdAt": 0, "expiresAt": 0,
   "state": ShareState, "failure": "source_unavailable" | "unsupported_audio" | "too_large" | "build_failed" | null,
   "url": "https://.../s/<token>", "path": "/s/<token>", "playCount": 0, "lastPlayedAt": 0 | null }
 ```
@@ -1843,6 +1845,9 @@ ShareOut = { "id": "...", "kind": ShareKind, "targetId": "...", "title": "...", 
 creation. `startMs` and `endMs` are positions in the whole item (the track, the episode, the whole audiobook or sermon) and are
 the range actually used. `state` is `ready` when the clip file exists, `preparing` while it is being cut (or will be cut on the
 first request, because the clip files are a cache), `failed` after a failed build; `failure` then says why.
+`trackCount` is the number of songs in a playlist link and `null` for every other kind. A playlist link is always `ready`
+(its songs are cut when first played); there `targetId` is the playlist id (`liked` for Liked Songs), `title` the playlist
+name, `subtitle` "N songs" (or "1 song"), `startMs` is 0 and `endMs` the total playing time of the clips.
 
 ### GET /api/shares
 
@@ -1854,7 +1859,9 @@ first request, because the clip files are a cache), `failed` after a failed buil
 ### POST /api/shares
 
 - Access: any session.
-- Body: `{ "kind": ShareKind, "id": "<track, episode or item id>", "startMs": 0, "endMs": 30000 }`.
+- Body: `{ "kind": ShareKind, "id": "<track, episode or item id>", "startMs": 0, "endMs": 30000 }`. For `kind: "playlist"`
+  the body is `{ "kind": "playlist", "id": "<playlist id>" }` (or `"liked"`) and `startMs`/`endMs` must be left out; see
+  [Playlist links](#playlist-links). For every other kind both are required.
 - Response `201`: `ShareOut`. The call waits up to 20 seconds for the clip: `state` is `ready`, or `preparing` when the
   build is still running (the link already works; the public page waits too). Poll `GET /api/shares/:id` once a second.
   A failed first build still answers `201` with `state: "failed"` and a `failure` code; that row is hidden from the lists,
@@ -1874,14 +1881,38 @@ first request, because the clip files are a cache), `failed` after a failed buil
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `invalid_request` | A malformed body (missing field, a number sent as text). |
+| 400 | `invalid_request` | A malformed body (missing field, a number sent as text, `startMs`/`endMs` missing for a clip or sent for a playlist). |
 | 400 | `invalid_range` | The range breaks a rule above. The error object also carries `maxMs` (the cap for this kind) and `minMs` (5000). |
 | 400 | `range_too_short` | A book or sermon range that starts less than 5 seconds before the end of its file. Move the start earlier. |
+| 400 | `empty_playlist` | A playlist link of a playlist with no song the member can share. |
+| 400 | `playlist_too_long` | The playlist has more than `SB_SHARE_PLAYLIST_MAX_TRACKS` songs. The error object also carries `maxTracks`. |
 | 403 | `sharing_disabled` | `SB_SHARES_ENABLED=false`. |
-| 404 | `not_found` | Unknown, hidden or foreign target, or a wrong `kind`. |
+| 403 | `playlist_sharing_disabled` | `SB_SHARE_PLAYLIST_MAX_TRACKS=0` (clip sharing still works). |
+| 404 | `not_found` | Unknown, hidden or foreign target (for a playlist: not the member's own), or a wrong `kind`. |
 | 409 | `too_many_shares` | The member already has `SB_SHARE_MAX_ACTIVE_PER_USER` active links. |
 | 429 | `rate_limited` | More than 20 creates in an hour. |
 | 503 | `share_busy` | Too many clips are waiting to be cut (2 at a time, 20 waiting). `Retry-After: 5`. |
+
+### Playlist links
+
+`POST /api/shares` with `{ "kind": "playlist", "id": "<playlist id>" }` shares a whole playlist of the caller (manual or smart; `id`
+`liked` is Liked Songs; someone else's playlist is `404`). Anyone with the link sees the track list on a public page and can
+play every song, in order, with no account.
+
+- **Snapshot.** The link holds the playlist as it was when shared: its name and its songs in order (smart playlists: their
+  result at that moment). Renaming, editing or deleting the playlist later changes nothing; share again to update.
+- **Songs.** Only songs the caller can reach are put in (the same rule as sharing one song: visible, in a library where the
+  caller is a listener); others are skipped silently. None left is `400 empty_playlist`; more than `SB_SHARE_PLAYLIST_MAX_TRACKS`
+  (default 200) is `400 playlist_too_long` with `maxTracks`, never cut short. `0` turns playlist sharing off
+  (`403 playlist_sharing_disabled`, `limits.maxPlaylistTracks: 0`).
+- **Each song plays from its start up to `maxMusicMs`** (`SB_SHARE_MAX_MUSIC_SECONDS`, 60 by default, up to 600), fixed when the
+  link is made. A longer song is cut at the cap with a fade out; a song that fits plays whole, with no fades. Songs shorter than
+  5 seconds are shared whole.
+- **Nothing is cut at creation.** `POST` answers `201` at once with `state: "ready"`. A song is cut on its first public request.
+- One playlist link counts as one link toward `SB_SHARE_MAX_ACTIVE_PER_USER` and one toward the 20-an-hour create limit.
+  Lifetime, revoking and the lists (`GET /api/shares`, `GET /api/admin/shares`) are the same as for a clip link; clients
+  tell playlist links apart by `kind: "playlist"`.
+- Audit: `share.create` and `share.revoke` carry `kind: "playlist"` and `trackCount`.
 
 ### GET /api/shares/:id
 
@@ -1901,7 +1932,7 @@ first request, because the clip files are a cache), `failed` after a failed buil
 
 ### Public routes
 
-No session, no cookie, `config.public`. All three share one per-address limiter, `share_public`: 120 requests a minute
+No session, no cookie, `config.public`. All routes share one per-address limiter, `share_public`: 120 requests a minute
 (separate from the invite and reset limiter; `429 rate_limited` with `Retry-After`). A link works when sharing is on, the
 row exists, is not revoked or expired, the sharer is not disabled and still has the `listener` role on the library, and the
 target still exists and is playable. Otherwise the answer is the same "This link has ended" page, `404` for a token that
@@ -1912,12 +1943,27 @@ has ended. These paths are never the web app: the app's service worker and SPA f
 | --- | --- |
 | `GET /s/:token` | A server-rendered HTML page with no JavaScript: cover, title, subtitle, kind (Song, Podcast episode, Audiobook, Sermon), clip length, "Shared with SoundBucket" and `<audio controls preload="metadata">`. Open Graph tags (`og:title`, `og:description`, `og:image`, `og:audio`, `og:audio:type`, `og:type`) and `twitter:card=summary`. It never shows who shared it, the library or anything else on the server. Library text is HTML-escaped. |
 | `GET /s/:token/audio` | The clip: `audio/mp4`, `Accept-Ranges`, `Range` and `If-Range`, `Content-Disposition: inline`, `Cache-Control: private, no-store`. A missing file is rebuilt: the request waits up to 20 seconds, else `503 share_preparing` with `Retry-After: 5` (`503 share_busy` when the queue is full). A rebuild that failed is not retried by public requests when the cause is permanent (not audio, too large) and otherwise only after 1 minute, doubling to 1 hour. A link revoked while the request waited answers `410`. Counts a play when a request starts at byte 0, at most once per token and address per 10 minutes. |
-| `GET /s/:token/cover` | The target's cover (thumbnail size) or a placeholder image. `Cache-Control: private, max-age=300`. |
+| `GET /s/:token/cover` | The target's cover (thumbnail size) or a placeholder image. `Cache-Control: private, max-age=300`. A playlist link: the cover of the first song that is still available and has art. |
+| `GET /s/:token/audio/:idx` | Playlist links only: the clip of song `idx` (0-based, in the snapshot's order), with the same headers, `Range` support, on-demand cutting (`503 share_preparing`, `503 share_busy`) and play counting as `/audio`. At most 2 songs of one link, and 6 songs of all playlist
+links together, are being cut at a time; a request beyond that gets `503 share_preparing` with `Retry-After: 5` (never `share_busy`), so
+visitors cannot fill the build queue that member creates need. `404 not_found` for an index outside the snapshot, a non-numeric one, or on a link that is not a playlist. `404 track_unavailable` when that song has gone away, is hidden, or the sharer can no longer reach its library; the other songs keep working. |
 
-The page is sent with `Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+A playlist link answers `GET /s/:token` with a playlist page instead: the name, "N songs · total time", the cover and an ordered list
+of rows (number, title, artists, length), each with its own `<audio controls preload="none" src="./<token>/audio/<idx>">`. It works
+with no JavaScript. Songs that are unavailable when the page is rendered show only "Unavailable song" (numbering is kept) with no title, artist,
+length or player, and the total time counts only the available songs; nothing else on the page reveals them. Open Graph:
+`og:title` is the playlist name, `og:description` "N songs", `og:type` `music.playlist`, no `og:audio`. One inline script (it
+pauses the other players when one starts, starts the next song when one ends, marks the playing row and retries a started
+song once, after 5 seconds, if it failed to load; no network, no storage) is allowed by a `script-src 'sha256-...'` hash in that page's CSP, computed from its exact text; there is no `unsafe-inline`.
+Song titles come from file tags and are HTML-escaped, never put into the script. A playlist link ends (the "ended" page, `410`)
+when it expires, is revoked, sharing or playlist sharing is off, or the sharer is disabled; it does not end when single songs
+become unavailable, unless none is left. A play counts on the first request from byte 0 of any song, once per token and
+address per 10 minutes.
+
+The clip page is sent with `Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
 `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 
-Audit events: `share.create` (`details`: `shareId`, `kind`, `targetId`, `title`, `startMs`, `endMs`) and `share.revoke`.
+Audit events: `share.create` (`details`: `shareId`, `kind`, `targetId`, `title`, `startMs`, `endMs`; for a playlist link `trackCount` instead of the range) and `share.revoke` (`trackCount` too for a playlist link).
 Every response under `/s/`, errors included, carries `Cache-Control: no-store` (or its own, see above), `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
 Metrics: `sb_shares_created_total`, `sb_share_plays_total`, `sb_share_clip_builds_total{result}`.
 

@@ -32,8 +32,8 @@ import { Selection } from "$lib/music/selection.svelte";
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
-import { shareMenuItems } from "$lib/shares/menu";
-import { trackShareTarget } from "$lib/shares/targets";
+import { playlistShareMenuItems, shareMenuItems } from "$lib/shares/menu";
+import { playlistShareTarget, trackShareTarget } from "$lib/shares/targets";
 import Cover from "$lib/ui/Cover.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 import Sheet from "$lib/ui/Sheet.svelte";
@@ -616,6 +616,9 @@ const idle = "Streams from the server · tap the download icon to keep it offlin
     title={detail.name}
     items={[
       { label: "Rename", icon: "edit", disabled: offline, onselect: openRename },
+      ...(detail && !virtual
+        ? playlistShareMenuItems(playlistShareTarget(detail, detail.tracks, detail.tracks.length))
+        : []),
       {
         label: "Choose cover",
         icon: "album",

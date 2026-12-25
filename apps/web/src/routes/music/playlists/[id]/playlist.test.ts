@@ -78,6 +78,7 @@ vi.mock(
 );
 
 import { ApiError } from "$lib/api/client";
+import { sharesStore } from "$lib/shares/store.svelte";
 import { fakeLikes } from "$lib/testing/likes-mock";
 import Page from "./+page.svelte";
 
@@ -313,5 +314,54 @@ describe("Playlist detail", () => {
     render(Page);
     expect(await screen.findByRole("button", { name: "Reorder Song 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reorder Song 2" })).toBeInTheDocument();
+  });
+});
+
+describe("Playlist: Share playlist", () => {
+  const limits = {
+    enabled: true,
+    minMs: 5000,
+    maxMusicMs: 60_000,
+    maxSpokenMs: 300_000,
+    ttlDays: 30,
+    maxActive: 100,
+    maxPlaylistTracks: 200,
+  };
+  const items = async () => {
+    render(Page);
+    await screen.findByRole("heading", { name: "Road trip" });
+    await fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  };
+  afterEach(() => sharesStore.reset());
+
+  it("is not in the menu until the server allows playlist sharing", async () => {
+    sharesStore.reset();
+    await items();
+    expect(screen.queryByRole("button", { name: "Share playlist" })).toBeNull();
+    cleanup();
+    sharesStore.limits = { ...limits, maxPlaylistTracks: 0 };
+    await items();
+    expect(screen.queryByRole("button", { name: "Share playlist" })).toBeNull();
+  });
+
+  it("opens the sheet for the whole playlist with its song count and longest song", async () => {
+    sharesStore.limits = { ...limits };
+    await items();
+    await fireEvent.click(screen.getByRole("button", { name: "Share playlist" }));
+    expect(sharesStore.target).toMatchObject({
+      kind: "playlist",
+      id: "p1",
+      title: "Road trip",
+      playlist: { trackCount: 2, longestMs: 60_000, liked: false },
+    });
+  });
+
+  it("is there for a smart playlist too", async () => {
+    sharesStore.limits = { ...limits };
+    h.playlist.mockResolvedValue(
+      pl({ kind: "smart", rules: { sort: { field: "title", dir: "asc" } } }),
+    );
+    await items();
+    expect(screen.getByRole("button", { name: "Share playlist" })).toBeInTheDocument();
   });
 });

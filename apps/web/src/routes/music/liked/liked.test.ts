@@ -58,6 +58,7 @@ vi.mock(
 
 import { session } from "$lib/auth/session.svelte";
 import { clearPagedCache } from "$lib/music/paged.svelte";
+import { sharesStore } from "$lib/shares/store.svelte";
 import { fakeLikes } from "$lib/testing/likes-mock";
 import Page from "./+page.svelte";
 
@@ -294,5 +295,46 @@ describe("Liked Songs page offline", () => {
     expect(await screen.findByText("You're offline")).toBeInTheDocument();
     expect(h.listLikes).not.toHaveBeenCalled();
     expect(screen.queryByText("Tap the heart on any song to save it here.")).toBeNull();
+  });
+});
+
+describe("Liked Songs: Share playlist", () => {
+  afterEach(() => sharesStore.reset());
+  const on = (max = 200) => {
+    sharesStore.limits = {
+      enabled: true,
+      minMs: 5000,
+      maxMusicMs: 60_000,
+      maxSpokenMs: 300_000,
+      ttlDays: 30,
+      maxActive: 100,
+      maxPlaylistTracks: max,
+    };
+  };
+
+  it("has no menu button when playlist sharing is off", async () => {
+    sharesStore.reset();
+    render(Page);
+    await screen.findByRole("button", { name: /^One/ });
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+    cleanup();
+    on(0);
+    render(Page);
+    await screen.findByRole("button", { name: /^One/ });
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+  });
+
+  it("opens the sheet for Liked Songs", async () => {
+    on();
+    render(Page);
+    await screen.findByRole("button", { name: /^One/ });
+    await fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Share playlist" }));
+    expect(sharesStore.target).toMatchObject({
+      kind: "playlist",
+      id: "liked",
+      title: "Liked Songs",
+      playlist: { trackCount: 2, liked: true },
+    });
   });
 });

@@ -8,9 +8,9 @@ import { mkdir, mkdtemp, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { ShareFailure } from "@soundbucket/api";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { type Share, shares } from "../db/schema.js";
+import { type Share, type ShareTrack, shares, shareTracks } from "../db/schema.js";
 import type { ItemsService } from "../items/service.js";
 import type { Logger } from "../lib/logger.js";
 import type { Metrics } from "../metrics.js";
@@ -22,6 +22,7 @@ import { FetchError } from "../podcasts/safe-fetch.js";
 import { drivePodcastStoreFor } from "../podcasts/store.js";
 import {
   type BuildFn,
+  type ClipFades,
   type ClipSource,
   type ClipStore,
   type ClipTools,
@@ -41,6 +42,19 @@ export class BuildBusyError extends Error {
  * A "heavy" job (an enclosure download) runs alone among the heavy ones, so with two slots one is
  * always free for a clip cut from a stored source.
  */
+/** Too many songs of playlist links are being cut (per link or in total); the public request retries. */
+export class TrackBusyError extends Error {
+  constructor() {
+    super("too many playlist songs are being prepared");
+    this.name = "TrackBusyError";
+  }
+}
+
+/** In flight (running or waiting) song builds of one link. */
+export const MAX_TRACK_JOBS_PER_SHARE = 2;
+/** In flight song builds of all links: well under the queue's 22 slots, so creates and rebuilds always fit. */
+export const MAX_TRACK_JOBS_TOTAL = 6;
+
 export class ClipQueue {
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly waiting: { heavy: boolean; go: () => void }[] = [];
@@ -126,9 +140,16 @@ export interface BuilderDeps {
   build: BuildFn;
   /** Test seam: shorter limits for the enclosure download. */
   headroomBytes?: number;
+  /** Called before a clip is written: the cache budget evicts old clips to make room for `bytes`. */
+  makeRoom?: (bytes: number) => Promise<void>;
 }
 
 export const clipPath = (dir: string, shareId: string) => join(dir, `${shareId}.m4a`);
+/** The clip of one song of a playlist share. */
+export const trackClipPath = (dir: string, shareId: string, idx: number) =>
+  join(dir, `${shareId}.${idx}.m4a`);
+/** The queue and failure-memory key of a playlist song's build. */
+export const trackJobKey = (shareId: string, idx: number) => `${shareId}.${idx}`;
 
 /** Why a source could not be set up (the clip is not even attempted). */
 type SourceFailure = { failure: ShareFailure };
@@ -208,9 +229,12 @@ export function createBuilder(d: BuilderDeps) {
 
   /** The file (or store object) a share reads from and the range inside it. */
   async function prepare(share: Share): Promise<Prepared | SourceFailure> {
-    const libs = [share.libraryId];
+    // Playlist shares are built per song (`produceTrack`), never through here.
+    if (share.libraryId === null) return { failure: "source_unavailable" };
+    const libraryId = share.libraryId;
+    const libs = [libraryId];
     const store = () => {
-      const s = d.storeFor(share.libraryId);
+      const s = d.storeFor(libraryId);
       s.assertPlayable?.();
       return s;
     };
@@ -282,9 +306,12 @@ export function createBuilder(d: BuilderDeps) {
     }
   }
 
-  async function produce(share: Share): Promise<ShareFailure | null> {
-    const prepared = await prepare(share);
-    if ("failure" in prepared) return prepared.failure;
+  /** Cut `prepared` into `out`, guarded by the free-space check. */
+  async function cut(
+    prepared: Prepared,
+    out: string,
+    fades?: ClipFades,
+  ): Promise<ShareFailure | null> {
     try {
       // Clips share the data volume with the database: never build one into the last of the space.
       await mkdir(d.dir, { recursive: true });
@@ -295,13 +322,10 @@ export function createBuilder(d: BuilderDeps) {
         d.logger.warn({ needBytes: need }, "share build skipped: not enough free space");
         return "build_failed";
       }
-      const r = await d.build(
-        prepared.source,
-        prepared.startMs,
-        prepared.endMs,
-        clipPath(d.dir, share.id),
-        d.tools,
-      );
+      await d.makeRoom?.(estimateClipBytes(prepared.endMs - prepared.startMs));
+      const r = await (fades
+        ? d.build(prepared.source, prepared.startMs, prepared.endMs, out, d.tools, fades)
+        : d.build(prepared.source, prepared.startMs, prepared.endMs, out, d.tools));
       return r.ok ? null : r.failure;
     } catch (err) {
       d.logger.error({ err: err instanceof Error ? err.message : String(err) }, "share build");
@@ -311,21 +335,91 @@ export function createBuilder(d: BuilderDeps) {
     }
   }
 
+  async function produce(share: Share): Promise<ShareFailure | null> {
+    const prepared = await prepare(share);
+    if ("failure" in prepared) return prepared.failure;
+    return cut(prepared, clipPath(d.dir, share.id));
+  }
+
+  /** One song of a playlist share: always `0..endMs` of the file, faded out only when it was cut short. */
+  async function produceTrack(share: Share, st: ShareTrack): Promise<ShareFailure | null> {
+    let prepared: Prepared;
+    try {
+      const t = d.music.trackFile([st.libraryId], st.trackId);
+      if (!t) return "source_unavailable";
+      const store = d.storeFor(st.libraryId);
+      store.assertPlayable?.();
+      prepared = {
+        source: { kind: "store", store, key: t.key, ttlSec: d.probeTtlSec },
+        startMs: 0,
+        endMs: st.endMs,
+      };
+    } catch (err) {
+      d.logger.warn({ err: err instanceof Error ? err.message : String(err) }, "share source");
+      return "source_unavailable";
+    }
+    return cut(prepared, trackClipPath(d.dir, share.id, st.idx), {
+      fadeIn: false,
+      fadeOut: st.endMs < st.durationMs,
+    });
+  }
+
   /** Failures of builds, in memory only: they steer the public retry rule, never a row's fate. */
   const failures = new Map<string, { at: number; failure: ShareFailure; count: number }>();
   const DETERMINISTIC: ReadonlySet<ShareFailure> = new Set(["unsupported_audio", "too_large"]);
 
-  async function run(share: Share): Promise<void> {
-    const failure = await produce(share);
+  const trackJobs = new Map<string, number>();
+  let trackJobsTotal = 0;
+
+  /** Count the result and remember (or forget) the failure under the job's key. */
+  function recordResult(key: string, failure: ShareFailure | null): number {
     d.metrics.shareClipBuilds.inc({ result: failure ?? "ok" });
     const t = d.now();
-    const prev = failures.get(share.id);
+    const prev = failures.get(key);
     if (failure) {
-      if (failures.size > 5000) failures.clear();
-      failures.set(share.id, { at: t, failure, count: (prev?.count ?? 0) + 1 });
+      // oldest first out (a Map keeps insertion order; re-setting a key makes it the newest)
+      failures.delete(key);
+      for (const k of failures.keys()) {
+        if (failures.size < 5000) break;
+        failures.delete(k);
+      }
+      failures.set(key, { at: t, failure, count: (prev?.count ?? 0) + 1 });
     } else {
-      failures.delete(share.id);
+      failures.delete(key);
     }
+    return t;
+  }
+
+  async function runTrack(share: Share, st: ShareTrack): Promise<void> {
+    const failure = await produceTrack(share, st);
+    const t = recordResult(trackJobKey(share.id, st.idx), failure);
+    let fresh: Share | undefined;
+    try {
+      fresh = d.db.select().from(shares).where(eq(shares.id, share.id)).get();
+      if (fresh && !failure) {
+        d.db
+          .update(shareTracks)
+          .set({ builtAt: t })
+          .where(
+            and(
+              eq(shareTracks.shareId, share.id),
+              eq(shareTracks.idx, st.idx),
+              isNull(shareTracks.builtAt),
+            ),
+          )
+          .run();
+      }
+    } catch {
+      // the row went away while the clip was being cut
+    }
+    if (!fresh || fresh.revokedAt !== null || fresh.expiresAt <= t) {
+      await rm(trackClipPath(d.dir, share.id, st.idx), { force: true });
+    }
+  }
+
+  async function run(share: Share): Promise<void> {
+    const failure = await produce(share);
+    const t = recordResult(share.id, failure);
     let fresh: Share | undefined;
     try {
       fresh = d.db.select().from(shares).where(eq(shares.id, share.id)).get();
@@ -353,7 +447,7 @@ export function createBuilder(d: BuilderDeps) {
   /** A stream-only episode needs a download first: that is the heavy kind of build. */
   function isHeavy(share: Share): boolean {
     const p = d.podcasts;
-    if (share.targetType !== "episode" || !p) return false;
+    if (share.targetType !== "episode" || !p || share.libraryId === null) return false;
     try {
       const row = p.queries.playbackRow([share.libraryId], share.targetId);
       return !!row && !row.copy && !row.youtube;
@@ -368,6 +462,33 @@ export function createBuilder(d: BuilderDeps) {
     ensure(share: Share): Promise<void> {
       return queue.run(share.id, () => run(share), isHeavy(share));
     },
+    /** Start (or join) the build of one song of a playlist share (one build per `(share, idx)`). */
+    ensureTrack(share: Share, st: ShareTrack): Promise<void> {
+      const key = trackJobKey(share.id, st.idx);
+      if (queue.has(key)) return queue.run(key, () => runTrack(share, st));
+      // Anonymous visitors start these: they may never fill the queue other work needs.
+      const mine = trackJobs.get(share.id) ?? 0;
+      if (mine >= MAX_TRACK_JOBS_PER_SHARE || trackJobsTotal >= MAX_TRACK_JOBS_TOTAL) {
+        throw new TrackBusyError();
+      }
+      trackJobs.set(share.id, mine + 1);
+      trackJobsTotal++;
+      const done = () => {
+        trackJobsTotal--;
+        const n = (trackJobs.get(share.id) ?? 1) - 1;
+        if (n <= 0) trackJobs.delete(share.id);
+        else trackJobs.set(share.id, n);
+      };
+      try {
+        const p = queue.run(key, () => runTrack(share, st));
+        void p.finally(done);
+        return p;
+      } catch (err) {
+        done();
+        throw err;
+      }
+    },
+    /** `id` is a share id, or a `trackJobKey` for a playlist song. */
     building: (id: string) => queue.has(id),
     accepts: (id: string) => queue.accepts(id),
     /**

@@ -37,8 +37,32 @@ const list = (ids: string[]) =>
 
 const clip = (s: string | null, n: number): string | null => (s === null ? null : s.slice(0, n));
 
+/** What a playlist link needs to know about one of its songs right now. */
+export interface LiveTrack {
+  libraryId: string;
+  coverHash: string | null;
+}
+
 export function createTargets(db: Db) {
   return {
+    /**
+     * The snapshot's songs that still exist and are visible, by track id, with their current library
+     * and album art. A song missing from the map has gone away. No access check: the caller does it.
+     */
+    liveTracks(ids: string[]): Map<string, LiveTrack> {
+      const out = new Map<string, LiveTrack>();
+      for (let i = 0; i < ids.length; i += 400) {
+        const part = ids.slice(i, i + 400);
+        const rows = db.all<{ id: string; library_id: string; hash: string | null }>(
+          sql`SELECT t.id, t.library_id, ar.hash AS hash
+            FROM tracks t JOIN files tf ON tf.id = t.file_id JOIN items i ON i.id = t.album_item_id LEFT JOIN art ar ON ar.id = i.cover_art_id
+            WHERE t.id IN (${list(part)}) AND ${TRACK_VISIBLE}`,
+        );
+        for (const r of rows) out.set(r.id, { libraryId: r.library_id, coverHash: r.hash });
+      }
+      return out;
+    },
+
     /** A visible target of this kind inside `libraryIds`, or null. */
     resolve(kind: ShareKindName, id: string, libraryIds: string[]): ShareTarget | null {
       if (libraryIds.length === 0) return null;

@@ -83,6 +83,37 @@ describe("clip arguments", () => {
     expect(af).toBe("afade=t=in:st=0:d=0.150,afade=t=out:st=29.600:d=0.400");
   });
 
+  it("can skip either fade, or both (a whole song), and still never adds an audio filter it does not need", () => {
+    const af = (o: { fadeIn?: boolean; fadeOut?: boolean }) => {
+      const a = buildClipArgs({
+        inputGuard: [],
+        input: "x",
+        startMs: 0,
+        endMs: 30_000,
+        output: "/x/out.tmp",
+        ...o,
+      });
+      return a.includes("-af") ? a[a.indexOf("-af") + 1] : null;
+    };
+    expect(af({})).toBe("afade=t=in:st=0:d=0.150,afade=t=out:st=29.600:d=0.400");
+    expect(af({ fadeIn: true, fadeOut: true })).toBe(af({}));
+    expect(af({ fadeIn: false })).toBe("afade=t=out:st=29.600:d=0.400");
+    expect(af({ fadeOut: false })).toBe("afade=t=in:st=0:d=0.150");
+    expect(af({ fadeIn: false, fadeOut: false })).toBeNull();
+    // everything else is the same with or without fades
+    const plain = buildClipArgs({
+      inputGuard: ["-f", "mp3"],
+      input: "x",
+      startMs: 0,
+      endMs: 30_000,
+      output: "/x/out.tmp",
+      fadeIn: false,
+      fadeOut: false,
+    });
+    expect(plain).toContain("-map_metadata");
+    expect(plain.slice(-3)).toEqual(["-f", "mp4", "/x/out.tmp"]);
+  });
+
   it("hands a local file only the file protocol", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sb-clip-args-"));
     try {
@@ -600,5 +631,94 @@ describe.skipIf(!hasFfmpeg)("real ffmpeg", () => {
     const part = await x.api.get(`${share.path}/audio`, { headers: { range: "bytes=0-99" } });
     expect(part.statusCode).toBe(206);
     expect(part.rawPayload).toEqual(audio.rawPayload.subarray(0, 100));
+  });
+
+  it("makes a playlist link end to end: a capped song fades out, a whole song does not", async () => {
+    const x = makeMediaEnv({
+      shares: { config: { dir: join(dir, "shares-pl"), maxMusicSeconds: 10 } },
+      store: {
+        presignGet: async (key: string) => `${base}/${key}`,
+        getObject: async () => {
+          throw new Error("not used");
+        },
+      },
+    });
+    env = x;
+    await x.addUser("admin", { admin: true });
+    const lib = x.svc.libraries.create({ name: "Music", kind: "music", prefix: "music/" });
+    const u = await x.addUser("listener");
+    x.svc.libraries.setGrant({ libraryId: lib.id, userId: u.id, role: "listener" });
+    const album = seedAlbum(x, {
+      libraryId: lib.id,
+      title: "A",
+      albumArtist: "B",
+      // the file is 30 s long; the second song is "8 s" (the whole of it is shared)
+      tracks: [
+        { title: "Long", durationMs: 30_000 },
+        { title: "Short", durationMs: 8000 },
+      ],
+    });
+    const cookie = await x.cookieFor(u);
+    const requestsBefore = requests.length;
+    const made = await x.api.post(
+      "/api/playlists",
+      { name: "Tones", trackIds: album.trackIds },
+      { cookie },
+    );
+    const created = await x.api.post(
+      "/api/shares",
+      { kind: "playlist", id: (made.json() as { id: string }).id },
+      { cookie },
+    );
+    expect(created.statusCode, created.body).toBe(201);
+    const share = ShareOut.parse(created.json());
+    expect(share).toMatchObject({ trackCount: 2, endMs: 18_000, state: "ready" });
+    // nothing is cut until a song is played
+    expect(requests.length).toBe(requestsBefore);
+    const tail = (file: string, from: number) => {
+      const r = spawnSync(
+        "ffmpeg",
+        ["-v", "info", "-ss", String(from), "-i", file, "-af", "volumedetect", "-f", "null", "-"],
+        { encoding: "utf8" },
+      );
+      const m = /max_volume: (-?[\d.]+) dB/.exec(r.stderr);
+      return m ? Number(m[1]) : Number.NaN;
+    };
+    const out: Record<number, { file: string; duration: number }> = {};
+    for (const i of [0, 1]) {
+      const r = await x.api.get(`${share.path}/audio/${i}`);
+      expect(r.statusCode).toBe(200);
+      const file = join(dir, `pl-${i}.m4a`);
+      writeFileSync(file, r.rawPayload);
+      const p = probe(file);
+      expect(p.streams[0]?.codec_name).toBe("aac");
+      out[i] = { file, duration: Number(p.format.duration) };
+    }
+    expect(Math.abs((out[0]?.duration ?? 0) - 10)).toBeLessThan(0.2);
+    expect(Math.abs((out[1]?.duration ?? 0) - 8)).toBeLessThan(0.2);
+    // the last 100 ms: faded out at the cap, full level when the whole song plays
+    const capped = tail(out[0]?.file as string, 9.9);
+    const whole = tail(out[1]?.file as string, 7.9);
+    expect(capped).toBeLessThan(whole - 6);
+    // and the start of a song is not faded in
+    const start = spawnSync(
+      "ffmpeg",
+      [
+        "-v",
+        "info",
+        "-t",
+        "0.05",
+        "-i",
+        out[1]?.file as string,
+        "-af",
+        "volumedetect",
+        "-f",
+        "null",
+        "-",
+      ],
+      { encoding: "utf8" },
+    );
+    const startDb = Number(/max_volume: (-?[\d.]+) dB/.exec(start.stderr)?.[1]);
+    expect(startDb).toBeGreaterThan(whole - 3);
   });
 });

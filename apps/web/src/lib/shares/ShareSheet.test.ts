@@ -21,6 +21,7 @@ const LIMITS = {
   maxSpokenMs: 300_000,
   ttlDays: 30,
   maxActive: 100,
+  maxPlaylistTracks: 200,
 };
 const song: ShareTarget = {
   kind: "track",
@@ -54,6 +55,7 @@ const out = (over: Record<string, unknown> = {}) => ({
   failure: null,
   url: "https://sb.example/s/abcdefghijklmnopqrstuv",
   path: "/s/abcdefghijklmnopqrstuv",
+  trackCount: null,
   playCount: 0,
   lastPlayedAt: null,
   ...over,
@@ -459,5 +461,110 @@ describe("Share sheet: creating the link", () => {
     expect(await screen.findByText("Sharing needs a connection.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create link" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^Preview$/ })).toBeDisabled();
+  });
+});
+
+describe("Share sheet: a whole playlist", () => {
+  const playlist = (over: Partial<NonNullable<ShareTarget["playlist"]>> = {}): ShareTarget => ({
+    kind: "playlist",
+    id: "p1",
+    title: "Road trip",
+    subtitle: null,
+    durationMs: null,
+    coverId: "",
+    coverHash: null,
+    playlist: { trackCount: 12, longestMs: 200_000, liked: false, ...over },
+  });
+  const made = (over: Record<string, unknown> = {}) =>
+    out({
+      kind: "playlist",
+      targetId: "p1",
+      title: "Road trip",
+      subtitle: "12 songs",
+      endMs: 720_000,
+      trackCount: 12,
+      ...over,
+    });
+  async function openPlaylist(t = playlist()) {
+    render(ShareSheet);
+    sharesStore.open(t);
+    return await screen.findByTestId("playlist-note");
+  }
+
+  it("has no slider or preview, and says what the link is", async () => {
+    const note = await openPlaylist();
+    expect(screen.getByRole("dialog", { name: "Share playlist" })).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Preview/ })).toBeNull();
+    expect(note).toHaveTextContent(
+      "Anyone with the link can listen to the 12 songs in this playlist. It is a copy of the playlist as it is now; later changes are not included. It stops working after 30 days, or when you revoke it in My shares.",
+    );
+    expect(note).toHaveTextContent("Each song plays for up to 60 seconds.");
+  });
+
+  it("leaves the per-song sentence out when every song fits under the cap", async () => {
+    const note = await openPlaylist(playlist({ longestMs: 50_000 }));
+    expect(note).not.toHaveTextContent("Each song plays");
+  });
+
+  it("uses the real cap and day count", async () => {
+    sharesStore.limits = { ...LIMITS, maxMusicMs: 600_000, ttlDays: 7 };
+    const note = await openPlaylist(playlist({ longestMs: 700_000 }));
+    expect(note).toHaveTextContent("after 7 days");
+    expect(note).toHaveTextContent("Each song plays for up to 10 minutes.");
+  });
+
+  it("says the sentence when the longest song is unknown and the cap is short", async () => {
+    const note = await openPlaylist(playlist({ longestMs: null }));
+    expect(note).toHaveTextContent("Each song plays for up to 60 seconds.");
+  });
+
+  it("creates the link without a range, then offers Copy", async () => {
+    const create = vi.spyOn(api, "createShare").mockResolvedValue(made());
+    await openPlaylist();
+    await fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect(create).toHaveBeenCalledWith({ kind: "playlist", id: "p1" });
+    const done = await screen.findByTestId("share-done");
+    expect(within(done).getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+    expect(screen.getByTestId("share-used")).toHaveTextContent("12 songs");
+    expect(done).toHaveTextContent("listen to this playlist");
+  });
+
+  it("copies the link", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: write },
+      configurable: true,
+    });
+    vi.spyOn(api, "createShare").mockResolvedValue(made());
+    await openPlaylist();
+    await fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await fireEvent.click(await screen.findByRole("button", { name: /Copy/ }));
+    expect(write).toHaveBeenCalledWith("https://sb.example/s/abcdefghijklmnopqrstuv");
+  });
+
+  it("shows the friendly message for a playlist that is too long", async () => {
+    vi.spyOn(api, "createShare").mockRejectedValue(
+      httpErr(400, "playlist_too_long", { maxTracks: 200 }),
+    );
+    await openPlaylist();
+    await fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This playlist has more than 200 songs, which is the most that can be shared.",
+    );
+    expect(screen.getByRole("button", { name: "Create link" })).toBeEnabled();
+  });
+
+  it("shows the message for an empty playlist", async () => {
+    vi.spyOn(api, "createShare").mockRejectedValue(httpErr(400, "empty_playlist"));
+    await openPlaylist();
+    await fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no songs/);
+  });
+
+  it("cannot create offline", async () => {
+    session.onlineFlag = false;
+    await openPlaylist();
+    expect(screen.getByRole("button", { name: "Create link" })).toBeDisabled();
   });
 });

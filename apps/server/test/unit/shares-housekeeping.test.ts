@@ -197,6 +197,8 @@ describe("configuration", () => {
       maxSpokenSeconds: 300,
       ttlDays: 30,
       maxActivePerUser: 100,
+      maxPlaylistTracks: 200,
+      cacheMaxMb: 4096,
       dir: "/data/shares",
     });
     expect(
@@ -207,6 +209,8 @@ describe("configuration", () => {
         SB_SHARE_MAX_SPOKEN_SECONDS: "7200",
         SB_SHARE_TTL_DAYS: "365",
         SB_SHARE_MAX_ACTIVE_PER_USER: "5",
+        SB_SHARE_PLAYLIST_MAX_TRACKS: "0",
+        SB_SHARE_CACHE_MAX_MB: "256",
         SB_SHARES_DIR: "/clips",
       }).shares,
     ).toEqual({
@@ -215,6 +219,8 @@ describe("configuration", () => {
       maxSpokenSeconds: 7200,
       ttlDays: 365,
       maxActivePerUser: 5,
+      maxPlaylistTracks: 0,
+      cacheMaxMb: 256,
       dir: "/clips",
     });
     for (const [k, v] of [
@@ -223,6 +229,10 @@ describe("configuration", () => {
       ["SB_SHARE_MAX_SPOKEN_SECONDS", "7201"],
       ["SB_SHARE_TTL_DAYS", "0"],
       ["SB_SHARE_TTL_DAYS", "366"],
+      ["SB_SHARE_PLAYLIST_MAX_TRACKS", "-1"],
+      ["SB_SHARE_PLAYLIST_MAX_TRACKS", "1001"],
+      ["SB_SHARE_CACHE_MAX_MB", "255"],
+      ["SB_SHARE_CACHE_MAX_MB", "1048577"],
     ] as const) {
       expect(() => loadConfig({ ...base, [k]: v }), `${k}=${v}`).toThrow();
     }
@@ -235,7 +245,7 @@ describe("migration 0033: shares", () => {
     cpSync(MIGRATIONS_FOLDER, old, { recursive: true });
     const jp = join(old, "meta", "_journal.json");
     const journal = JSON.parse(readFileSync(jp, "utf8")) as { entries: { tag: string }[] };
-    expect(journal.entries.at(-1)?.tag).toBe("0033_shares");
+    expect(journal.entries.at(-1)?.tag).toBe("0034_share_playlists");
     journal.entries = journal.entries.filter((e) => e.tag < "0033");
     writeFileSync(jp, JSON.stringify(journal));
 
@@ -286,6 +296,154 @@ describe("migration 0033: shares", () => {
       ["libraries", "CASCADE"],
       ["users", "CASCADE"],
     ]);
+    close();
+  });
+});
+
+describe("migration 0034: playlist shares", () => {
+  it("keeps existing share rows and indexes, makes library_id nullable and adds share_tracks", () => {
+    const old = join(scratch, "old-migrations-34");
+    cpSync(MIGRATIONS_FOLDER, old, { recursive: true });
+    const jp = join(old, "meta", "_journal.json");
+    const journal = JSON.parse(readFileSync(jp, "utf8")) as { entries: { tag: string }[] };
+    expect(journal.entries.at(-1)?.tag).toBe("0034_share_playlists");
+    journal.entries = journal.entries.filter((e) => e.tag < "0034");
+    writeFileSync(jp, JSON.stringify(journal));
+
+    const { sqlite, db, close } = openDatabase(join(scratch, "m34.db"));
+    migrate(db, old);
+    expect(
+      (
+        sqlite.prepare("PRAGMA table_info(shares)").all() as { name: string; notnull: number }[]
+      ).find((c) => c.name === "library_id")?.notnull,
+    ).toBe(1);
+    sqlite
+      .prepare(
+        "INSERT INTO users (id, username, password_hash, is_admin, password_changed_at, created_at, updated_at) VALUES ('u1', 'one', 'x', 0, 1, 1, 1)",
+      )
+      .run();
+    for (const id of ["l1", "l2"]) {
+      sqlite
+        .prepare(
+          "INSERT INTO libraries (id, name, kind, prefix, created_at, updated_at) VALUES (?, ?, 'music', ?, 1, 1)",
+        )
+        .run(id, `Lib ${id}`, `${id}/`);
+    }
+    const ins = sqlite.prepare(
+      `INSERT INTO shares (id, token, user_id, library_id, target_type, target_id, kind, start_ms, end_ms, title, subtitle, created_at, expires_at, revoked_at, play_count, last_played_at, built_at, build_error)
+       VALUES (?, ?, 'u1', ?, ?, ?, ?, ?, ?, ?, ?, 10, 20, ?, ?, ?, ?, ?)`,
+    );
+    ins.run(
+      "s1",
+      "tok1",
+      "l1",
+      "track",
+      "t1",
+      "track",
+      1000,
+      31_000,
+      "Song",
+      "Artist",
+      null,
+      3,
+      15,
+      11,
+      null,
+    );
+    ins.run(
+      "s2",
+      "tok2",
+      "l2",
+      "book",
+      "b1",
+      "sermon",
+      0,
+      60_000,
+      "On Grace",
+      null,
+      12,
+      0,
+      null,
+      null,
+      "build_failed",
+    );
+    const before = sqlite.prepare("SELECT * FROM shares ORDER BY id").all();
+    expect(before).toHaveLength(2);
+
+    migrate(db);
+    // every row and value survives the table rebuild
+    expect(sqlite.prepare("SELECT * FROM shares ORDER BY id").all()).toEqual(before);
+    const cols = sqlite.prepare("PRAGMA table_info(shares)").all() as {
+      name: string;
+      notnull: number;
+    }[];
+    expect(cols.find((c) => c.name === "library_id")?.notnull).toBe(0);
+    expect(cols.filter((c) => c.notnull === 1 && c.name !== "id").map((c) => c.name)).toContain(
+      "user_id",
+    );
+    expect(cols.map((c) => c.name)).toHaveLength(18);
+    const idx = (
+      sqlite.prepare("PRAGMA index_list(shares)").all() as { name: string; unique: number }[]
+    ).map((i) => [i.name, i.unique]);
+    expect(idx).toEqual(
+      expect.arrayContaining([
+        ["shares_token_unique", 1],
+        ["shares_user_created_idx", 0],
+        ["shares_expires_idx", 0],
+      ]),
+    );
+    const fks = sqlite.prepare("PRAGMA foreign_key_list(shares)").all() as {
+      table: string;
+      on_delete: string;
+    }[];
+    expect(fks.map((f) => [f.table, f.on_delete]).sort()).toEqual([
+      ["libraries", "CASCADE"],
+      ["users", "CASCADE"],
+    ]);
+    expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(
+      (sqlite.prepare("PRAGMA table_info(share_tracks)").all() as { name: string }[]).map(
+        (c) => c.name,
+      ),
+    ).toEqual([
+      "share_id",
+      "idx",
+      "track_id",
+      "library_id",
+      "title",
+      "subtitle",
+      "duration_ms",
+      "end_ms",
+      "built_at",
+    ]);
+
+    // a playlist share has no library, its songs cascade with it, and old rows still cascade with theirs
+    sqlite
+      .prepare(
+        `INSERT INTO shares (id, token, user_id, library_id, target_type, target_id, kind, start_ms, end_ms, title, created_at, expires_at)
+         VALUES ('p1', 'tok3', 'u1', NULL, 'playlist', 'pl', 'playlist', 0, 90000, 'Mix', 30, 40)`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        "INSERT INTO share_tracks (share_id, idx, track_id, library_id, title, duration_ms, end_ms) VALUES ('p1', 0, 't9', 'l1', 'T', 90000, 60000)",
+      )
+      .run();
+    expect(() =>
+      sqlite
+        .prepare(
+          "INSERT INTO share_tracks (share_id, idx, track_id, library_id, title, duration_ms, end_ms) VALUES ('p1', 0, 't8', 'l1', 'T', 1, 1)",
+        )
+        .run(),
+    ).toThrow(/UNIQUE|PRIMARY/);
+    sqlite.prepare("DELETE FROM libraries WHERE id = 'l1'").run();
+    expect(
+      (sqlite.prepare("SELECT id FROM shares ORDER BY id").all() as { id: string }[]).map(
+        (r) => r.id,
+      ),
+    ).toEqual(["p1", "s2"]);
+    sqlite.prepare("DELETE FROM shares WHERE id = 'p1'").run();
+    expect(sqlite.prepare("SELECT count(*) AS n FROM share_tracks").get()).toEqual({ n: 0 });
     close();
   });
 });

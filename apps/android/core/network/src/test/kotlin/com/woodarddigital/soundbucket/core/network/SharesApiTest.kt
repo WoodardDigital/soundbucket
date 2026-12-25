@@ -127,4 +127,27 @@ class SharesApiTest {
         assertEquals("share_busy", busy.code)
         assertEquals(5, busy.retryAfterSec)
     }
+
+    @Test
+    fun aPlaylistCreateSendsOnlyKindAndId() = runBlocking {
+        json("""{"id":"p1","kind":"playlist","targetId":"pl1","title":"Mix","subtitle":"2 songs","startMs":0,"endMs":120000,"state":"ready","url":"https://x.example/s/t","path":"/s/t","trackCount":2}""", 201)
+        val s = api.create(com.woodarddigital.soundbucket.core.model.CreateShareRequest("playlist", "pl1"))
+        val raw = server.takeRequest().body.readUtf8()
+        assertEquals("""{"kind":"playlist","id":"pl1"}""", raw)
+        assertEquals(2, s.trackCount)
+        assertEquals("ready", s.state)
+    }
+
+    @Test
+    fun theNewPlaylistErrorsKeepTheirCodes() = runBlocking {
+        val req = com.woodarddigital.soundbucket.core.model.CreateShareRequest("playlist", "pl1")
+        json("""{"error":{"code":"playlist_too_long","message":"x","maxTracks":200}}""", 400)
+        val long = assertThrows(ApiException::class.java) { runBlocking { api.create(req) } }
+        assertEquals("playlist_too_long", long.code)
+        assertEquals(200, long.maxTracks)
+        json("""{"error":{"code":"empty_playlist","message":"x"}}""", 400)
+        assertEquals("empty_playlist", assertThrows(ApiException::class.java) { runBlocking { api.create(req) } }.code)
+        json("""{"error":{"code":"playlist_sharing_disabled","message":"x"}}""", 403)
+        assertEquals("playlist_sharing_disabled", assertThrows(ApiException::class.java) { runBlocking { api.create(req) } }.code)
+    }
 }

@@ -10,6 +10,9 @@ object ShareKinds {
     const val EPISODE = "episode"
     const val BOOK = "book"
     const val SERMON = "sermon"
+
+    /** A whole playlist (or Liked Songs): a snapshot of its songs, each up to the music cap. */
+    const val PLAYLIST = "playlist"
 }
 
 /** `state` of a share: `preparing` while the clip is cut, `ready`, or `failed` (with a [ShareOut.failure]). */
@@ -28,6 +31,8 @@ data class ShareLimits(
     val maxSpokenMs: Long = 300_000,
     val ttlDays: Int = 30,
     val maxActive: Int = 100,
+    /** The most songs a shared playlist may hold; 0 means playlist links are off. An older server omits it. */
+    val maxPlaylistTracks: Int = 0,
 )
 
 @Serializable
@@ -50,13 +55,19 @@ data class ShareOut(
     val path: String = "",
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
+    /** A playlist link's song count; null or absent for every other kind. */
+    val trackCount: Int? = null,
 )
 
 @Serializable
 data class SharesResponse(val limits: ShareLimits = ShareLimits(), val shares: List<ShareOut> = emptyList())
 
+/**
+ * The create body. A playlist share has no range and the server rejects one, so [startMs] and [endMs] are null for it
+ * and are left out of the JSON (the app's Json has `explicitNulls = false`).
+ */
 @Serializable
-data class CreateShareRequest(val kind: String, val id: String, val startMs: Long, val endMs: Long)
+data class CreateShareRequest(val kind: String, val id: String, val startMs: Long? = null, val endMs: Long? = null)
 
 /** One row of the admin list: a share plus whose it is. */
 @Serializable
@@ -76,6 +87,7 @@ data class AdminShareOut(
     val path: String = "",
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
+    val trackCount: Int? = null,
     val userId: String = "",
     val username: String = "",
 )
