@@ -3,9 +3,10 @@
  * The Android app implements the same rules; keep the two in step.
  *
  * - A clip is at least 5 s and at most the cap of its kind (songs: the server's music cap, everything
- *   else: the spoken cap). The cap never exceeds the item or the 10-minute window.
- * - Items up to 10 minutes: the slider spans the whole item. Longer items: the slider spans a
- *   10-minute window and a thin overview bar moves the window (the selection moves with it).
+ *   else: the spoken cap). The cap never exceeds the item.
+ * - The slider's window is 10 minutes, or the cap of the kind when that is longer (so a clip can
+ *   always reach its cap). Items up to the window: the slider spans the whole item. Longer items:
+ *   the slider spans the window and a thin overview bar moves it (the selection moves with it).
  * - A handle that would break the minimum or the maximum length pushes the other handle along.
  * - Defaults: 30 s for songs, 60 s for spoken items, starting at the player position when this item
  *   is the one loaded, else at 0.
@@ -14,7 +15,7 @@
 import type { ShareKind, ShareLimits } from "@soundbucket/api";
 
 export const MIN_CLIP_MS = 5000;
-/** The span of the two-handle slider for items longer than this. */
+/** The shortest span of the two-handle slider for long items; a cap above it widens the span. */
 export const WINDOW_MS = 10 * 60_000;
 export const DEFAULT_MUSIC_MS = 30_000;
 export const DEFAULT_SPOKEN_MS = 60_000;
@@ -55,9 +56,9 @@ export function capFor(kind: ShareKind, limits: RangeLimits): number {
   return kind === "track" ? limits.maxMusicMs : limits.maxSpokenMs;
 }
 
-/** The longest clip the picker can make: the cap, never more than the item or the slider span. */
+/** The longest clip the picker can make: the cap, never more than the item. */
 export function maxClipMs(kind: ShareKind, durationMs: number, limits: RangeLimits): number {
-  return Math.max(0, Math.min(capFor(kind, limits), windowSpan(durationMs)));
+  return Math.max(0, Math.min(capFor(kind, limits), durationMs));
 }
 
 /** An item shorter than the minimum clip cannot be shared. */
@@ -70,13 +71,17 @@ export const clamp = (n: number, lo: number, hi: number): number => Math.min(Mat
 /** Whole milliseconds, never NaN. */
 const whole = (n: number): number => (Number.isFinite(n) ? Math.round(n) : 0);
 
-export const hasOverview = (durationMs: number): boolean => durationMs > WINDOW_MS;
+/** True when the item is longer than the slider's span: the overview bar is shown. */
+export const hasOverview = (r: Pick<Range, "durationMs" | "windowMs">): boolean =>
+  r.durationMs > r.windowMs;
 
-export const windowSpan = (durationMs: number): number => Math.min(durationMs, WINDOW_MS);
+/** The slider's span for an item: all of it, or a window of 10 minutes or the cap, whichever is longer. */
+export const windowSpan = (durationMs: number, capMs = 0): number =>
+  Math.min(durationMs, Math.max(WINDOW_MS, capMs));
 
 /** Largest legal left edge of the span. */
-const maxWindowStart = (durationMs: number): number =>
-  Math.max(0, durationMs - windowSpan(durationMs));
+const maxWindowStart = (r: Pick<Range, "durationMs" | "windowMs">): number =>
+  Math.max(0, r.durationMs - r.windowMs);
 
 /**
  * The starting selection: `positionMs` (the player, when this item is loaded) or 0, 30 s for songs
@@ -106,7 +111,7 @@ export function defaultRange(opts: {
     startMs,
     endMs: startMs + len,
     windowStartMs: 0,
-    windowMs: windowSpan(durationMs),
+    windowMs: windowSpan(durationMs, capFor(opts.kind, limits)),
   };
   return { ...base, windowStartMs: windowStartFor(base) };
 }
@@ -119,7 +124,7 @@ function windowStartFor(r: Range, currentStartMs = 0): number {
   const inside = r.startMs >= currentStartMs && r.endMs <= currentStartMs + r.windowMs;
   if (inside) return currentStartMs;
   const mid = (r.startMs + r.endMs) / 2;
-  return clamp(Math.round(mid - r.windowMs / 2), 0, maxWindowStart(r.durationMs));
+  return clamp(Math.round(mid - r.windowMs / 2), 0, maxWindowStart(r));
 }
 
 export const clipLengthMs = (r: Pick<Range, "startMs" | "endMs">): number => r.endMs - r.startMs;
@@ -175,7 +180,7 @@ export function msAtFraction(r: Range, fraction: number): number {
 
 /** Slide the span (the overview bar). The selection travels with it, so it stays inside the item. */
 export function moveWindow(r: Range, windowStartMs: number): Range {
-  const next = clamp(whole(windowStartMs), 0, maxWindowStart(r.durationMs));
+  const next = clamp(whole(windowStartMs), 0, maxWindowStart(r));
   const delta = next - r.windowStartMs;
   return { ...r, windowStartMs: next, startMs: r.startMs + delta, endMs: r.endMs + delta };
 }
@@ -231,12 +236,14 @@ export function rangeProblem(r: Range, kind: ShareKind, limits: RangeLimits): st
 
 // ---- words ---------------------------------------------------------------------------------------
 
-/** 5000 -> "5 seconds", 60000 -> "1 minute", 90000 -> "1 minute 30 seconds". */
+/** 5000 -> "5 seconds", 60000 -> "1 minute", 90000 -> "1 minute 30 seconds", 7200000 -> "2 hours". */
 export function seconds(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(total / 60);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   const parts: string[] = [];
+  if (h) parts.push(`${h} ${h === 1 ? "hour" : "hours"}`);
   if (m) parts.push(`${m} ${m === 1 ? "minute" : "minutes"}`);
   if (s || parts.length === 0) parts.push(`${s} ${s === 1 ? "second" : "seconds"}`);
   return parts.join(" ");

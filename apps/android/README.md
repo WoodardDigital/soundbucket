@@ -201,7 +201,7 @@ Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link
 - **Where it is** (`shares/`): the song More menu, episode rows, the book and sermon detail screens and both full players
   (`ShareEntry.kt`). Every entry is hidden when the server has sharing off or the item has no known length.
 - **The sheet** (`ShareSheet.kt`, `ShareRangePicker.kt`, `ShareViewModel.kt`): a two-handle range slider with nudge buttons, limits
-  from `GET /api/shares` (`ShareRange.kt`), and a preview that plays the chosen range on its own player (`core/player/SnippetPreview.kt`)
+  from `GET /api/shares` (`ShareRange.kt`; the slider's window is 10 minutes, or the server's cap when that is longer), and a preview that plays the chosen range on its own player (`core/player/SnippetPreview.kt`)
   without touching the queue. Create link calls `POST /api/shares` and polls `GET /api/shares/:id` while the clip is `preparing`,
   then offers Copy and the system share chooser (`ShareIntents.kt`).
 - **Lists** (`ShareLists.kt`, `MySharesViewModel.kt`): Account → My shares (copy, revoke) and a Shares section in Admin.

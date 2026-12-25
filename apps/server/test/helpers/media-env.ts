@@ -339,7 +339,7 @@ export function makeMediaEnv(opts: MediaEnvOptions = {}) {
           tools: { ffmpegPath: "ffmpeg", ffprobePath: "ffprobe" },
           version: "test",
           build: so.build,
-          headroomBytes: so.headroomBytes,
+          headroomBytes: so.headroomBytes ?? 0,
           waitMs: so.waitMs,
         });
       }

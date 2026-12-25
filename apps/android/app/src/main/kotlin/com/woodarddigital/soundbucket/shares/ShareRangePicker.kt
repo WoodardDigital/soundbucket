@@ -191,7 +191,7 @@ private fun OverviewBar(range: ShareRange, enabled: Boolean, onMoveWindow: (Long
                 contentDescription = "Visible part of the item"
                 stateDescription = "From ${formatClock(range.windowStartMs)} to ${formatClock(range.sliderEndMs)} of ${formatClock(range.durationMs)}"
                 setProgress { target ->
-                    val max = (range.durationMs - ShareRange.WINDOW_MS).coerceAtLeast(1)
+                    val max = (range.durationMs - range.windowMs).coerceAtLeast(1)
                     onMoveWindow((target * max).toLong().coerceIn(0, max))
                     true
                 }
@@ -208,7 +208,7 @@ private fun OverviewBar(range: ShareRange, enabled: Boolean, onMoveWindow: (Long
                 if (!enabled) return@pointerInput
                 detectTapGestures { p ->
                     val centre = (p.x / size.width * d).toLong()
-                    onMoveWindow(centre - ShareRange.WINDOW_MS / 2)
+                    onMoveWindow(centre - range.windowMs / 2)
                 }
             },
     ) {
@@ -216,7 +216,7 @@ private fun OverviewBar(range: ShareRange, enabled: Boolean, onMoveWindow: (Long
         val top = (size.height - h) / 2
         drawRoundRect(c.chip, Offset(0f, top), Size(size.width, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
         val x0 = size.width * range.windowStartMs / d
-        val x1 = size.width * (range.windowStartMs + ShareRange.WINDOW_MS) / d
+        val x1 = size.width * (range.windowStartMs + range.windowMs) / d
         drawRoundRect(c.accent.copy(alpha = 0.35f), Offset(x0, top - 3), Size(x1 - x0, h + 6), androidx.compose.ui.geometry.CornerRadius(h / 2))
         val s0 = size.width * range.startMs / d
         val s1 = size.width * range.endMs / d

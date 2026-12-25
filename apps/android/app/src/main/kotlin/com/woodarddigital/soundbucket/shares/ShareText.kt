@@ -18,10 +18,18 @@ object ShareText {
 
     fun expiryNote(ttlDays: Int): String = "Anyone with the link can listen to this clip. It stops working after $ttlDays days, or when you revoke it in My shares."
 
-    /** "60 seconds", "5 minutes". */
+    /** "60 seconds", "5 minutes", "2 hours", "1 hour 30 minutes". */
     fun capText(ms: Long): String {
         val s = (ms / 1000).coerceAtLeast(0)
-        return if (s < 120 || s % 60 != 0L) "$s seconds" else "${s / 60} minutes"
+        if (s < 120 || s % 60 != 0L) return "$s seconds"
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val hours = if (h == 1L) "1 hour" else "$h hours"
+        return when {
+            h == 0L -> "$m minutes"
+            m == 0L -> hours
+            else -> "$hours $m ${if (m == 1L) "minute" else "minutes"}"
+        }
     }
 
     /** What the server's `invalid_range` means in plain words. */

@@ -41,7 +41,7 @@ describe("defaults", () => {
     expect([r.startMs, r.endMs]).toEqual([0, 30_000]);
     expect(r.minMs).toBe(MIN);
     expect(r.maxMs).toBe(60_000);
-    expect(hasOverview(r.durationMs)).toBe(false);
+    expect(hasOverview(r)).toBe(false);
     expect(r.windowStartMs).toBe(0);
     expect(r.windowMs).toBe(SONG);
   });
@@ -93,7 +93,7 @@ describe("defaults", () => {
 
   it("a long item: the span is 10 minutes and is centred on a selection outside the first 10", () => {
     const r = make("book", BOOK, 3_600_000);
-    expect(hasOverview(r.durationMs)).toBe(true);
+    expect(hasOverview(r)).toBe(true);
     expect(r.windowMs).toBe(WINDOW_MS);
     expect(r.windowStartMs).toBe(3_630_000 - 300_000);
     expect(r.startMs).toBe(3_600_000);
@@ -107,11 +107,28 @@ describe("defaults", () => {
     expect(len(r)).toBe(60_000);
   });
 
-  it("the cap never exceeds the item or the span", () => {
+  it("the cap never exceeds the item, and a cap above 10 minutes widens the span to hold it", () => {
     expect(maxClipMs("episode", 3000, FALLBACK_LIMITS)).toBe(3000);
-    expect(maxClipMs("episode", PODCAST, { ...FALLBACK_LIMITS, maxSpokenMs: 1_800_000 })).toBe(
-      WINDOW_MS,
-    );
+    const two = { ...FALLBACK_LIMITS, maxMusicMs: 600_000, maxSpokenMs: 7_200_000 };
+    expect(maxClipMs("episode", PODCAST, two)).toBe(PODCAST);
+    // a 45-minute episode under a two-hour cap: one slider over all of it, the whole thing selectable
+    const ep = defaultRange({ kind: "episode", durationMs: PODCAST, limits: two }) as Range;
+    expect(ep.windowMs).toBe(PODCAST);
+    expect(hasOverview(ep)).toBe(false);
+    const all = setEnd(setStart(ep, 0), PODCAST);
+    expect([all.startMs, all.endMs]).toEqual([0, PODCAST]);
+    expect(rangeProblem(all, "episode", two)).toBeNull();
+    // an 11-hour audiobook: a two-hour span with an overview, and a two-hour clip fits
+    const book = defaultRange({ kind: "book", durationMs: BOOK, limits: two }) as Range;
+    expect(book.windowMs).toBe(7_200_000);
+    expect(hasOverview(book)).toBe(true);
+    const max = setEnd(book, 7_200_000);
+    expect(max.endMs - max.startMs).toBe(7_200_000);
+    const moved = moveWindow(max, 3_600_000);
+    expect([moved.startMs, moved.endMs]).toEqual([3_600_000, 10_800_000]);
+    // a whole ten-minute song
+    const song = defaultRange({ kind: "track", durationMs: 600_000, limits: two }) as Range;
+    expect(setEnd(song, 600_000).endMs - setEnd(song, 600_000).startMs).toBe(600_000);
   });
 });
 
@@ -231,7 +248,7 @@ describe("the 10-minute window", () => {
 
   it("a 45-minute item gets a 10-minute span and an overview", () => {
     const r = long();
-    expect(hasOverview(r.durationMs)).toBe(true);
+    expect(hasOverview(r)).toBe(true);
     expect(r.windowMs).toBe(WINDOW_MS);
   });
 

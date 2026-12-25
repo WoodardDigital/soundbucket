@@ -13,6 +13,8 @@ import {
   buildClip,
   buildClipArgs,
   classifyFailure,
+  clipTimeoutMs,
+  estimateClipBytes,
   FADE_IN_MS,
   FADE_OUT_MS,
 } from "../../src/shares/clip.js";
@@ -120,6 +122,18 @@ describe("clip arguments", () => {
     expect(f("Connection refused")).toBe("source_unavailable");
     expect(f("something odd")).toBe("build_failed");
     expect(f("Invalid data found", true)).toBe("build_failed");
+  });
+
+  it("gives a long clip more time to encode, and never less than the base", () => {
+    expect(clipTimeoutMs(120_000, 60_000)).toBe(120_000);
+    expect(clipTimeoutMs(120_000, 600_000)).toBe(120_000);
+    // Two hours of audio: 20 minutes.
+    expect(clipTimeoutMs(120_000, 7_200_000)).toBe(1_200_000);
+  });
+
+  it("estimates a clip at a little over 128 kbit/s", () => {
+    expect(estimateClipBytes(60_000)).toBe(1_020_000);
+    expect(estimateClipBytes(7_200_000)).toBe(122_400_000);
   });
 });
 

@@ -38,7 +38,7 @@ let over = $state<HTMLDivElement | null>(null);
 let dragging = $state<"start" | "end" | null>(null);
 
 const L = $derived(layout(range));
-const overview = $derived(hasOverview(range.durationMs));
+const overview = $derived(hasOverview(range));
 const marker = $derived(
   markerMs !== null && markerMs >= range.windowStartMs && markerMs <= windowEndMs(range)
     ? ((markerMs - range.windowStartMs) / range.windowMs) * 100

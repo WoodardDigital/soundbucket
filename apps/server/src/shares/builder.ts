@@ -20,7 +20,13 @@ import { pinDemuxer, probeLocal } from "../podcasts/extract.js";
 import type { PodcastsApi } from "../podcasts/index.js";
 import { FetchError } from "../podcasts/safe-fetch.js";
 import { drivePodcastStoreFor } from "../podcasts/store.js";
-import type { BuildFn, ClipSource, ClipStore, ClipTools } from "./clip.js";
+import {
+  type BuildFn,
+  type ClipSource,
+  type ClipStore,
+  type ClipTools,
+  estimateClipBytes,
+} from "./clip.js";
 import { planBookRange } from "./range.js";
 
 export class BuildBusyError extends Error {
@@ -280,6 +286,15 @@ export function createBuilder(d: BuilderDeps) {
     const prepared = await prepare(share);
     if ("failure" in prepared) return prepared.failure;
     try {
+      // Clips share the data volume with the database: never build one into the last of the space.
+      await mkdir(d.dir, { recursive: true });
+      const fs = await statfs(d.dir).catch(() => null);
+      const need =
+        estimateClipBytes(prepared.endMs - prepared.startMs) + (d.headroomBytes ?? 1024 * MB);
+      if (fs && fs.bavail * fs.bsize < need) {
+        d.logger.warn({ needBytes: need }, "share build skipped: not enough free space");
+        return "build_failed";
+      }
       const r = await d.build(
         prepared.source,
         prepared.startMs,

@@ -383,7 +383,10 @@ describe("creating a share", () => {
     expect(r.json().error.code).toBe("share_busy");
     expect(r.headers["retry-after"]).toBe("5");
     expect(w.x.shares.listActive(w.sharer.id)).toHaveLength(0);
-    expect(w.fb.built).toHaveLength(2); // only two were ever cutting
+    // only two ever cut at once (each checks free space first, so give them a moment to start)
+    await vi.waitFor(() => expect(w.fb.built).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.fb.built).toHaveLength(2);
     expect(await w.x.metrics.registry.metrics()).toMatch(
       /^sb_share_clip_builds_total\{result="busy"\} 1$/m,
     );
@@ -1001,5 +1004,39 @@ describe("link lifecycle", () => {
     expect(m).toMatch(/^sb_share_plays_total 2$/m);
     expect(m).toMatch(/^sb_shares_created_total 2$/m);
     expect(m).toMatch(/^sb_share_clip_builds_total\{result="unsupported_audio"\} 1$/m);
+  });
+});
+
+describe("long clips", () => {
+  it("allows a two-hour clip of a sermon when the spoken cap is two hours", async () => {
+    const w = await setup({ shares: { config: { maxSpokenSeconds: 7200, maxMusicSeconds: 600 } } });
+    const long = w.x.seed({
+      libraryId: w.s1.id,
+      sourceKey: "sermons/long/",
+      title: "A Long One",
+      authors: ["Pastor Pat"],
+      files: [{ key: "sermons/long/a.mp3", size: 1000, durationMs: 9_000_000 }],
+    });
+    const s = await w.share({ kind: "sermon", id: long.itemId, startMs: 0, endMs: 7_200_000 });
+    expect(s).toMatchObject({ state: "ready", startMs: 0, endMs: 7_200_000 });
+    const over = await w.create(w.cookies.sharer, {
+      kind: "sermon",
+      id: long.itemId,
+      startMs: 0,
+      endMs: 7_201_000,
+    });
+    expect(over.statusCode).toBe(400);
+    expect(over.json()).toMatchObject({ error: { code: "invalid_range" } });
+    // A whole ten-minute song.
+    const whole = await w.share(w.track(0, 0, 180_000));
+    expect(whole).toMatchObject({ state: "ready", startMs: 0, endMs: 180_000 });
+  });
+
+  it("does not cut a clip into the last of the disk", async () => {
+    const w = await setup({ shares: { headroomBytes: 1e18 } });
+    const s = await w.share(w.track(0));
+    expect(s).toMatchObject({ state: "failed", failure: "build_failed" });
+    expect(w.fb.built).toHaveLength(0);
+    expect(existsSync(join(w.x.shares.config.dir, `${s.id}.m4a`))).toBe(false);
   });
 });

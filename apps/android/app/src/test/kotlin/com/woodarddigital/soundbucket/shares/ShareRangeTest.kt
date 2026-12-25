@@ -217,6 +217,34 @@ class ShareRangeTest {
         assertEquals(600_000L, r.sliderEndMs)
     }
 
+    @Test fun `a cap above ten minutes widens the window so a clip can reach it`() {
+        val long = ShareLimits(enabled = true, minMs = 5_000, maxMusicMs = 600_000, maxSpokenMs = 7_200_000)
+        // A 45-minute episode under a two-hour cap: one slider over all of it, and the whole thing can be picked.
+        val ep = ShareRange.initial(2_700_000, long, ShareKind.Episode)
+        assertFalse(ep.windowed)
+        assertEquals(2_700_000L, ep.sliderEndMs)
+        val all = ep.setStart(0).setEnd(2_700_000)
+        assertEquals(0L, all.startMs)
+        assertEquals(2_700_000L, all.endMs)
+        all.assertValid()
+        // An 11-hour audiobook: a two-hour window, and a two-hour clip that moves with it.
+        val book = ShareRange.initial(39_600_000, long, ShareKind.Book)
+        assertTrue(book.windowed)
+        assertEquals(7_200_000L, book.sliderEndMs)
+        val max = book.setEnd(7_200_000)
+        assertEquals(7_200_000L, max.lengthMs)
+        val moved = max.moveWindow(3_600_000)
+        assertEquals(3_600_000L, moved.startMs)
+        assertEquals(10_800_000L, moved.endMs)
+        moved.assertValid()
+        // A whole ten-minute song.
+        val song = ShareRange.initial(600_000, long, ShareKind.Track).setEnd(600_000)
+        assertEquals(600_000L, song.lengthMs)
+        assertEquals("2 hours", ShareText.capText(7_200_000))
+        assertEquals("1 hour 30 minutes", ShareText.capText(5_400_000))
+        assertEquals("10 minutes", ShareText.capText(600_000))
+    }
+
     @Test fun `handles cannot leave the window`() {
         val r = spoken(3_600_000)
         assertEquals(600_000L, r.setEnd(900_000).endMs)

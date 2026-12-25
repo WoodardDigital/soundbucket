@@ -22,10 +22,11 @@ enum class ShareKind(val wire: String, val spoken: Boolean, val noun: String) {
  * The range picker's rules, as plain values (the web sheet follows the same text, SHARES-SPEC 7 and 8).
  *
  * The selection is [startMs] to [endMs] in the whole item. It is never shorter than [minMs] nor longer than [capMs],
- * and moving one handle pushes the other along. An item up to [WINDOW_MS] (10 minutes) is picked on one slider that
- * spans all of it; a longer item is picked inside a [WINDOW_MS] window that [moveWindow] slides over an overview bar
- * (the selection moves with it). Handles stay inside the window, which always holds the whole selection because the
- * cap is smaller than the window.
+ * and moving one handle pushes the other along. The slider's window ([windowMs]) is [WINDOW_MS] (10 minutes), or the
+ * cap when that is longer, so a clip can always reach its cap. An item up to the window is picked on one slider that
+ * spans all of it; a longer item is picked inside the window, which [moveWindow] slides over an overview bar (the
+ * selection moves with it). Handles stay inside the window, which always holds the whole selection because the cap
+ * is never larger than the window.
  *
  * Every operation returns a new, valid value; one that cannot change anything returns an equal one (so a nudge button
  * can be disabled by comparing).
@@ -38,12 +39,15 @@ data class ShareRange(
     val endMs: Long,
     val windowStartMs: Long = 0,
 ) {
+    /** The span of the slider on a long item: ten minutes, or the cap when that is longer. */
+    val windowMs: Long get() = maxOf(WINDOW_MS, capMs)
+
     /** True for an item longer than the window: the overview bar and the sliding window are shown. */
-    val windowed: Boolean get() = durationMs > WINDOW_MS
+    val windowed: Boolean get() = durationMs > windowMs
 
     /** What the slider spans: all of a short item, else the window. */
     val sliderStartMs: Long get() = windowStartMs
-    val sliderEndMs: Long get() = if (windowed) minOf(windowStartMs + WINDOW_MS, durationMs) else durationMs
+    val sliderEndMs: Long get() = if (windowed) minOf(windowStartMs + windowMs, durationMs) else durationMs
 
     val lengthMs: Long get() = endMs - startMs
 
@@ -87,7 +91,7 @@ data class ShareRange(
     /** Slides the window so it starts at [newStartMs] (kept inside the item); the selection moves by the same amount. */
     fun moveWindow(newStartMs: Long): ShareRange {
         if (!windowed) return this
-        val ws = newStartMs.coerceIn(0, durationMs - WINDOW_MS)
+        val ws = newStartMs.coerceIn(0, durationMs - windowMs)
         val delta = ws - windowStartMs
         return copy(windowStartMs = ws, startMs = startMs + delta, endMs = endMs + delta)
     }
@@ -103,8 +107,8 @@ data class ShareRange(
     /** Shifts the window, when the item needs one, so that it holds the selection. */
     private fun withWindowAround(): ShareRange {
         if (!windowed) return this
-        if (startMs >= windowStartMs && endMs <= windowStartMs + WINDOW_MS) return this
-        val ws = (startMs - (WINDOW_MS - lengthMs) / 2).coerceIn(0, durationMs - WINDOW_MS)
+        if (startMs >= windowStartMs && endMs <= windowStartMs + windowMs) return this
+        val ws = (startMs - (windowMs - lengthMs) / 2).coerceIn(0, durationMs - windowMs)
         return copy(windowStartMs = ws)
     }
 

@@ -204,7 +204,7 @@ describe("configuration", () => {
         ...base,
         SB_SHARES_ENABLED: "false",
         SB_SHARE_MAX_MUSIC_SECONDS: "600",
-        SB_SHARE_MAX_SPOKEN_SECONDS: "1800",
+        SB_SHARE_MAX_SPOKEN_SECONDS: "7200",
         SB_SHARE_TTL_DAYS: "365",
         SB_SHARE_MAX_ACTIVE_PER_USER: "5",
         SB_SHARES_DIR: "/clips",
@@ -212,7 +212,7 @@ describe("configuration", () => {
     ).toEqual({
       enabled: false,
       maxMusicSeconds: 600,
-      maxSpokenSeconds: 1800,
+      maxSpokenSeconds: 7200,
       ttlDays: 365,
       maxActivePerUser: 5,
       dir: "/clips",
@@ -220,7 +220,7 @@ describe("configuration", () => {
     for (const [k, v] of [
       ["SB_SHARE_MAX_MUSIC_SECONDS", "4"],
       ["SB_SHARE_MAX_MUSIC_SECONDS", "601"],
-      ["SB_SHARE_MAX_SPOKEN_SECONDS", "1801"],
+      ["SB_SHARE_MAX_SPOKEN_SECONDS", "7201"],
       ["SB_SHARE_TTL_DAYS", "0"],
       ["SB_SHARE_TTL_DAYS", "366"],
     ] as const) {

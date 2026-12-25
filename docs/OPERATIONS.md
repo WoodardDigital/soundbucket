@@ -192,14 +192,16 @@ never reaches the full file. See [API.md](API.md#sharing-routessharests-routessh
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SB_SHARES_ENABLED` | `true` | `false`: no new links (`403 sharing_disabled`) and every public link answers "ended". Clients hide the Share button. |
-| `SB_SHARE_MAX_MUSIC_SECONDS` | `60` | Longest clip of a track, 5 to 600. |
-| `SB_SHARE_MAX_SPOKEN_SECONDS` | `300` | Longest clip of an episode, audiobook or sermon, 5 to 1800. The shortest clip is 5 seconds, fixed. |
+| `SB_SHARE_MAX_MUSIC_SECONDS` | `60` | Longest clip of a track, 5 to 600. `600` lets a member share a whole song of up to 10 minutes. |
+| `SB_SHARE_MAX_SPOKEN_SECONDS` | `300` | Longest clip of an episode, audiobook or sermon, 5 to 7200 (2 hours). The shortest clip is 5 seconds, fixed. |
 | `SB_SHARE_TTL_DAYS` | `30` | How long a link works, 1 to 365. |
 | `SB_SHARE_MAX_ACTIVE_PER_USER` | `100` | Active (not expired, not revoked) links per member, 1 to 10000. More gives `409 too_many_shares`. |
 | `SB_SHARES_DIR` | `<SB_DATA_DIR>/shares` | Where the clips are kept. |
 
 - **The clips are a cache.** A missing clip is rebuilt on the first request, so the folder can be deleted at any time and
-  is **not part of backups**. A clip is about 1 MB per minute. An hourly job deletes the clips of revoked and expired links
+  is **not part of backups**. A clip is about 1 MB per minute, so a 2-hour clip is about 120 MB: with long caps, size the
+  data volume for the links you expect. A clip is not cut when that would leave less than 1 GB free on the volume (the link
+  shows as failed and is retried later). An hourly job deletes the clips of revoked and expired links
   and any file with no row, deletes rows 30 days after the link ended (a link whose first build failed, after a day), and
   removes leftover temporary files. A rebuild that fails later does not affect the link; it is retried on the next public
   request (permanent causes never, others with a back-off from 1 minute to 1 hour), and a clip finished after its link was
@@ -209,7 +211,7 @@ never reaches the full file. See [API.md](API.md#sharing-routessharests-routessh
   off. The public page never shows who shared it, the library name or anything else on the server. Admins can list and revoke
   everyone's links (Admin, `GET /api/admin/shares`).
 - **How the clip is cut.** `ffmpeg` gets the same care as scanning: a pinned demuxer, a protocol whitelist, no shell, a
-  timeout (120 seconds) and only an input this server chose: the store's own read URL, or a file it wrote itself. A podcast
+  timeout (120 seconds, or a sixth of the clip's length when that is longer: 20 minutes for a 2-hour clip) and only an input this server chose: the store's own read URL, or a file it wrote itself. A podcast
   episode that is not stored is downloaded through the same guarded fetch as every podcast download (address policy,
   `SB_PODCAST_MAX_EPISODE_MB`, a free-space check) into a private folder under `<SB_DATA_DIR>/tmp/shares`, cut, and deleted;
   `ffmpeg` is never given a publisher URL, and nothing is fetched when `SB_PODCASTS_ENABLED=false`. At most two clips are cut at

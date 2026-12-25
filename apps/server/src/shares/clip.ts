@@ -49,6 +49,16 @@ export type ClipResult = { ok: true; bytes: number } | { ok: false; failure: Sha
 
 const sec = (ms: number) => (ms / 1000).toFixed(3);
 
+/**
+ * How long one ffmpeg run may take: the configured base, or a sixth of the clip's own length when that
+ * is more (a two-hour clip gets 20 minutes), so a long clip on a slow CPU is not cut off mid-encode.
+ */
+export const clipTimeoutMs = (baseMs: number, clipMs: number): number =>
+  Math.max(baseMs, Math.ceil(clipMs / 6));
+
+/** Rough size of a finished clip: 128 kbit/s audio plus the container. */
+export const estimateClipBytes = (clipMs: number): number => Math.ceil((clipMs / 1000) * 17_000);
+
 /** The ffmpeg arguments. Pure, so a test can assert on them (no URL for a local input, no metadata). */
 export function buildClipArgs(o: {
   /** `-protocol_whitelist` and `-f` (and anything else that is an input option). */
@@ -171,7 +181,7 @@ export async function buildClip(
           endMs,
           output: tmp,
         }),
-        timeoutMs: tools.timeoutMs,
+        timeoutMs: clipTimeoutMs(tools.timeoutMs, endMs - startMs),
         maxStdout: 1024,
         cwd: dirname(outPath),
       });
