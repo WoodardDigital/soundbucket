@@ -80,7 +80,9 @@ Compose sets `SB_DATA_DIR: /data` in its `environment` block. That value overrid
 | `SB_PUBLIC_URL` | **required** | The public address of the server, for example `https://sb.example.com`. When it is `https`, every response carries `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no `preload`). It builds invite and reset links, and it is used for the CSRF origin check. The trailing slash is removed. The server refuses to start without it. |
 | `SB_LOG_LEVEL` | `info` | One of `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`. |
 | `SB_LOG_PRETTY` | `false` | Readable log lines instead of JSON. Keep `false` in production. |
-| `SB_ANDROID_CERT_SHA256` | empty | Signing-certificate fingerprints of the Android app, for App Links. See [Android App Links](#android-app-links). |
+| `SB_ALLOW_SCHEMA_DOWNGRADE` | `false` | Start even when the database was migrated by a newer version. Unsupported; see [Rollback](#rollback-manual). |
+| `SB_SHUTDOWN_DEADLINE_MS` | `25000` | Total time shutdown may take. Keep it below the stop grace period (Compose 30 s, Kubernetes 45 s). See [Startup and shutdown](#startup-and-shutdown). |
+| `SB_ANDROID_CERT_SHA256` | empty | Signing-certificate fingerprints of the Android app, for App Links and the app's passkeys. See [Android App Links](#android-app-links). |
 
 #### Android App Links
 
@@ -103,6 +105,11 @@ browser.
   `adb shell pm verify-app-links --re-verify com.woodarddigital.soundbucket`.
 - A proxy in front (Cloudflare, Nginx) must pass `/.well-known/assetlinks.json` through without redirects: Android
   refuses a redirected or non-200 answer.
+- The same fingerprints let the app (Android 14+) use this server's passkeys: the file also grants
+  `get_login_creds`, and the server accepts the app's `android:apk-key-hash:` origin for each listed key. Someone
+  running the official APK against their own server must list the official release fingerprint. Google Password
+  Manager checks the file from Google's servers, so app passkeys need a server reachable from the internet; the PWA
+  in Chrome works without that.
 
 ### Auth
 
@@ -110,6 +117,7 @@ browser.
 | --- | --- | --- |
 | `SB_SECRET_KEY` | required | At least 32 characters. It encrypts TOTP secrets and keys the recovery code hashes. See [Secret key](#secret-key). |
 | `SB_REQUIRE_TOTP` | `admins` | Who must use 2FA: `none`, `admins` or `all`. |
+| `SB_PASSKEYS` | `auto` | `auto` or `off`. See [Passkeys](#passkeys). |
 | `SB_SESSION_IDLE_DAYS` | `30` | Sessions expire after this many idle days. The timer resets on each use. Range 1 to 3650. |
 | `SB_SESSION_MAX_DAYS` | `90` | Sessions end after this many days, whatever the activity. Range 1 to 3650. |
 | `SB_INVITE_DEFAULT_HOURS` | `72` | How long an invite link is valid by default. Range 1 to 8760. |
@@ -153,6 +161,8 @@ Audiobook scanning, playback and downloads (phase 2). See [Scanning and covers](
 | `SB_SCAN_PROBE_CONCURRENCY` | `3` | Parallel `ffprobe`/`ffmpeg` processes, 1 to 8. |
 | `SB_PROBE_TIMEOUT_SECONDS` | `60` | Limit for one probe or cover extraction. The process is killed and the file is marked failed. |
 | `SB_SCAN_MISSING_GRACE_HOURS` | `72` | A file missing from the bucket hides its book at once. It is purged from the database after this long. |
+| `SB_SCAN_PURGE_HOLD_PERCENT` | `20` | A scan run that marks more than this percent of a library's files missing (and more than `SB_SCAN_PURGE_HOLD_MIN_FILES`) has its purge held for an admin. 1 to 100; 100 turns the hold off. |
+| `SB_SCAN_PURGE_HOLD_MIN_FILES` | `50` | See above: small deletions are never held. |
 | `SB_STREAM_URL_TTL_SECONDS` | `1800` | Lifetime of presigned stream URLs, 60 to 604800. |
 | `SB_DOWNLOAD_MAX_PER_USER` | `2` | Concurrent `/download` streams per user, 1 to 8. More gives `429 too_many_downloads`. |
 | `SB_DOWNLOAD_MAX_BG_PER_USER` | `6` | Separate cap, 1 to 16, for download requests marked `?bg=1` (Background Fetch in the PWA). |
@@ -293,6 +303,7 @@ the bucket, and makes outbound requests to publishers. See [Podcast libraries](#
 | `SB_PODCAST_POLL_BATCH` | `20` | Feeds per pass, 1 to 200. |
 | `SB_PODCAST_POLL_CONCURRENCY` | `2` | Feeds fetched at once, 1 to 4. At most one request per publisher host at a time. |
 | `SB_PODCAST_MAX_FEED_MB` | `5` | Largest feed (after decompression), 1 to 20. |
+| `SB_PODCAST_MAX_FEED_ELEMENTS` | `400000` | A feed with more XML elements than this fails to refresh (`not_a_feed`), 1000 to 2000000. Parsing blocks the server while it runs. The default is generous on purpose: it will be lowered in a later release, once the `sb_podcast_feed_elements` histogram shows real feed sizes. |
 | `SB_PODCAST_MAX_EPISODES_PER_FEED` | `5000` | The newest episodes are kept when a feed is larger, 50 to 20000. |
 | `SB_PODCAST_MAX_EPISODE_MB` | `1024` | Largest episode for a preserve download or an audio extraction, 16 to 8192. |
 | `SB_PODCAST_PRESERVE_CONCURRENCY` | `1` | Episodes copied to the bucket at once, 1 to 3. |
@@ -301,7 +312,7 @@ the bucket, and makes outbound requests to publishers. See [Podcast libraries](#
 | `SB_PODCAST_PROXY_ALL` | `false` | Play every episode through the server instead of from the publisher. |
 | `SB_PODCAST_PROXY_MAX_PER_USER` | `2` | Concurrent proxy playback streams per user, 1 to 16. More gives `429 too_many_downloads`. Downloads use the phase 2 caps. |
 | `SB_PODCAST_ALLOW_HOSTS` | empty | Host names, IPs, `host:port` entries or CIDRs, comma separated, exempt from the address and port rules. An IP or CIDR entry without a port allows ports 80 and 443 only; write `ip:*` for every port. For a feed on your own network. Environment only, never settable through the API. See [The outbound address policy](#the-outbound-address-policy). |
-| `SB_YT_AUTO_UPDATE` | `false` | `true` makes the server update its own yt-dlp daily. Off by default so the yt-dlp pinned in the image is the one that runs. The admin "Update now" button still works; either way the download is checked only against the SHA2-256SUMS file published with the same release (an integrity check, not a signature). |
+| `SB_YT_AUTO_UPDATE` | `false` | `true` makes the server update its own yt-dlp daily, and also (at most every 6 hours) after `SB_YT_BREAK_THRESHOLD` downloads in a row fail as "extractor broken". Off by default so the yt-dlp pinned in the image is the one that runs: after such failures the backend only shows as degraded until an admin presses "Update now". The admin "Update now" button still works; either way the download is checked only against the SHA2-256SUMS file published with the same release (an integrity check, not a signature). |
 | `SB_WORKER_ALLOW_IPS` | empty | IPs or CIDRs, comma separated, that may call `/api/worker/*` (the remote fetch worker). Empty means any address. Other clients get `403` before any token is checked. The client address is the one the server already trusts (`SB_TRUSTED_PROXIES`, `SB_CLIENT_IP_HEADER`). An entry that does not parse stops the server at startup. |
 | `SB_PODCAST_SEARCH_ENABLED` | `true` | `false` turns off discovery (the directory search when adding a show). |
 | `SB_PODCAST_SEARCH_URL` | `https://itunes.apple.com/search` | The directory search endpoint. Must be `https` unless its host is on the allow-list. |
@@ -512,6 +523,34 @@ Notes:
 - `SB_PUBLIC_URL` is required, so invite and reset links are always built from it.
 - By default (`SB_REQUIRE_TOTP=admins`), an admin without 2FA gets a restricted session. It can only turn on 2FA until they enrol. Enrolment gives 10 one-time recovery codes. Store them safely.
 
+### Passkeys
+
+Members can add passkeys (a phone or computer's screen lock, a password manager such as 1Password, or a security
+key) in Account & security and sign in with them without a username or password. Every passkey checks a PIN,
+fingerprint or face. Passwords, 2FA and recovery codes keep working.
+
+- **Where they work.** Only at the host of `SB_PUBLIC_URL`, and only when it is `https://` with a domain name (or
+  `http://localhost` for development). On plain http or an IP address they are off; at start-up the log says
+  `passkeys: off (<reason>)`, and admins see the reason in Account & security. Reasons: `off` (`SB_PASSKEYS=off`),
+  `public_url_not_https`, `public_url_is_ip`, `no_public_url`. A second name for the same server (a tailnet name)
+  shows no passkey button. Cloudflare in front changes nothing.
+- **Changing the public host name.** A passkey belongs to the host name it was made for. After a change of host name
+  (scheme, port or path do not matter), the old ones stop working: they are listed as made for the old host and can
+  only be removed; nothing is deleted. Changing back makes them work again. Start-up logs one warning with the
+  count of such passkeys.
+- **2FA policy.** A passkey sign-in replaces the password and the 2FA code. `SB_REQUIRE_TOTP` still requires 2FA
+  enrolment, because password sign-in stays possible.
+- **Admin resets do not remove passkeys.** A password-reset link and a 2FA reset leave the user's passkeys alone.
+  If an account may be compromised: reset the password, reset 2FA, remove all passkeys (admin page, or
+  `user remove-passkey <name> --all`), and revoke sessions.
+- **Backups.** Passkeys are in the database, so backups carry them. Their public keys are not secrets and do not
+  depend on `SB_SECRET_KEY`. After restoring an older backup, passkeys added since are gone from the server (the
+  device still offers them; sign-in fails) and members add them again.
+- **Logs and audit.** `passkey.add`, `passkey.rename`, `passkey.remove`, `passkey.counter_regression` (a passkey
+  whose signature counter went backwards, which can mean a copied security key; the sign-in is refused and the
+  passkey kept, so check with the member). Sign-ins are `login.ok` / `login.fail` with `method: "passkey"`. No
+  credential ids, keys or challenges are logged.
+
 ## Backups
 
 Backups copy the SQLite database, the only state outside the media bucket. Media files are not copied.
@@ -532,13 +571,14 @@ A backup run never overlaps another one. If a backup is already running, the new
 
 ### How a backup is made
 
-1. The server writes a consistent copy of the database with `VACUUM INTO`, in the temporary folder.
-2. It checks the copy with an integrity check. If the check fails, the backup stops.
+1. The server writes a consistent copy of the database with SQLite's online backup, in the temporary folder. The copy runs in steps and yields to requests between them.
+2. A worker thread checks the copy (full `integrity_check`, `foreign_key_check`, table counts), so the server keeps answering requests. If the check fails, the backup stops.
 3. It compresses the copy with zstd and computes a SHA-256.
 4. It uploads the file as `soundbucket-<UTC time>.sqlite.zst`. The metadata holds the SHA-256, the app version and the migration count.
 5. It reads the uploaded object back and checks the size and SHA-256.
 6. It records the run in the `backup_runs` table and updates the metrics.
-7. It deletes backups that the retention policy no longer keeps.
+7. It compares the table counts with the last healthy backup (kept in `backup-counts.json` next to the backups). If `play_history`, `progress`, `track_likes`, `playlist_tracks`, `items`, `tracks` or `users` lost more than 20% (and more than 100 rows), it logs an error, counts it in `sb_backup_shrink_total{table}` and skips step 8 for that run, so the older backups survive. After 14 held runs (about a week) the smaller counts become the baseline.
+8. It deletes backups that the retention policy no longer keeps.
 
 If any step fails, the server logs the error and counts it in `sb_backup_failures_total`.
 
@@ -738,13 +778,26 @@ Stop the server first, as in step 2 of method A. The lock also covers another co
    docker compose up -d
    ```
 
-   Compose stops the old container with `SIGTERM`. It waits up to 30 seconds. The server waits up to 20 seconds for a running backup to finish before it closes the database.
+   Compose stops the old container with `SIGTERM`. It waits up to 30 seconds. The server finishes its shutdown within `SB_SHUTDOWN_DEADLINE_MS` (25 seconds), waiting for a running backup within that time before it closes the database.
 
 6. Watch the log:
 
    ```sh
    docker compose logs -f soundbucket
    ```
+
+### Deploy order (step-up)
+
+The server now asks for a step-up (current password and two-factor code, or a passkey) before new
+recovery codes, an admin password-reset link, an admin TOTP reset, creating or promoting an admin,
+and an admin invite. Clients must send the step-up fields for these to work; older ones get
+`403 step_up_required` and show a generic error (nothing else breaks). The PWA is served by the
+server, so it updates with it (a cached old copy refreshes on the next load). Release the Android
+app that knows step-up before the server, or together with it, and say so in the release notes.
+
+Also from this version, over https a browser still holding only the old `sb_session` cookie is moved
+to `__Host-sb_session` for one idle period (`SB_SESSION_IDLE_DAYS`) after the first start; after that
+it simply has to sign in again.
 
 ### What the server does before a migration
 
@@ -757,11 +810,21 @@ On start, if the database already exists and has migrations that are not applied
 
 A new database, with no migrations applied yet, gets no snapshot.
 
-Local snapshots are not pruned. Only backups in the backup store are pruned. Delete old `pre-migrate-*.sqlite` files by hand when you no longer need them.
+Only the newest three `pre-migrate-*.sqlite` snapshots are kept; older ones are deleted when a new one is written.
+Copy one elsewhere if you need it longer.
+
+At startup the server warns when the cache budgets (`SB_SHARE_CACHE_MAX_MB`, `SB_PODCAST_CACHE_MB`, and
+`SB_DRIVE_CACHE_BYTES` when Drive is on) plus 1 GiB for the database do not fit the data volume. It is a warning only:
+readiness is not affected. Lower the budgets or grow the volume, because a full disk stops every database write.
 
 ### Rollback (manual)
 
 The server does not roll back for you. Use this only when the new version fails before users make changes: changes made after the upgrade are lost.
+
+An older version refuses to start on a database that a newer version has migrated. The log says
+`Refusing to start: database schema is newer than this build`. Run the newer image again, or restore the
+pre-migration snapshot as below. `SB_ALLOW_SCHEMA_DOWNGRADE=true` overrides the check: old code may then misread or
+rewrite rows it does not understand, so use it only to read data out, and remove it afterwards.
 
 1. Stop the server:
 
@@ -822,6 +885,19 @@ and `GetObject`), so it works with `SB_S3_READ_ONLY=true`.
   listing is empty while files are known, the run fails with `refusing to mark N of M files missing` and writes
   nothing. A library admin or server admin can scan with `{"force": true}` to override. Files that were
   re-linked do not count.
+- **Large purges are held.** The guard above only stops a run that would lose half the library. A run that marks
+  more than `SB_SCAN_PURGE_HOLD_PERCENT` (20) of a library's files missing, and more than
+  `SB_SCAN_PURGE_HOLD_MIN_FILES` (50), still marks them missing (they are hidden) but their automatic purge after
+  the grace period is held until an admin decides. The server logs an error line (`purge held until an admin
+  releases or cancels it`), counts `sb_scan_purge_held_total` (alert on `increase(...[1h]) > 0`) and adds a warning
+  to the scan run. Nothing is deleted while a hold stands, and nothing needs doing for normal small deletions.
+  Review and decide with the CLI (works while the server runs) or the API:
+  `soundbucket scan holds` lists holds; `soundbucket scan release-hold <library id or name>` lets the next scan
+  purge them; `soundbucket scan cancel-hold <library>` keeps them (clears the missing flag; if the bucket still
+  lacks the files a later scan marks and holds them again). `GET /api/libraries/:id/scans` shows `purgeHolds`;
+  `POST /api/libraries/:id/scan-hold/release` and `/cancel` do the same (library admin). If the listing fails,
+  times out or ends early with an error, the run fails and marks nothing missing. Play history is never touched by a purge.
+  Hold state lives in `app_settings` (`scan.purge_holds`).
 - **Probe-failure guard (books and music).** Probing happens first and nothing is written until it is done. If a
   run ran at least 5 probes and more than half of them failed, it fails with `refusing to write: N of M probes
   failed` and writes nothing (an outage of the bucket or `ffprobe` must not damage the library). `{"force": true}`
@@ -958,7 +1034,9 @@ A folder whose files (keys, ETags, sizes) and sidecar cover are unchanged is not
 that changed in any way is re-probed **in full**: all of its files, not just the changed ones, because tags are not
 stored between scans. Re-uploading one track of a 12-track album therefore probes 12 files. Probing is
 `ffprobe` range reads at up to `SB_SCAN_PROBE_CONCURRENCY` at a time. The first scan of a large library is slow
-by design; it runs as a background job and the app stays usable. A corrupt file is a `probe_failed` warning and
+by design; it runs as a background job and the app stays usable: each album (or book) is written in its own short
+transaction and the server serves requests between them, so a member may briefly see a rescan half applied. A
+shutdown during the write phase stops it between two albums; the next scan finishes the rest. A corrupt file is a `probe_failed` warning and
 does not stop the other tracks of its album. The probe-failure guard and the keep-on-transient-failure rule
 under the book safety guard apply to music too.
 
@@ -1324,6 +1402,21 @@ works read-only). The server builds one on demand when a user with download perm
   guarantees it.
 - Feed URLs (which can contain secrets) are never logged or audited (host only) and are visible only to managers.
 
+### Held episodes (GUID churn)
+
+When a refresh of a `preserve` feed finds that most of its episodes are new at once (more than 25 and more than half
+of what the feed had, as when a host rewrites its GUIDs), the new episodes are added but **not queued for download**;
+the server logs a warning and counts `sb_podcast_guid_churn_total`. Nothing else decides to download them later, so
+an admin queues them when the feed is judged sane:
+
+- `soundbucket podcast held` lists feeds with held episodes.
+- `soundbucket podcast release-held <podcast id or exact title> [--limit N]` queues them for download, newest first
+  (`--limit` queues only the newest N; the rest stay held). Retention still expires copies it would not keep.
+- API (feed owner or library admin): `POST /api/podcasts/:id/held/release` with optional `{ "limit": N }`, answering
+  `{ "queued": n, "stillHeld": m }`.
+
+The holds are kept in `app_settings` (`podcast.churn_holds`).
+
 ### Podcast metrics
 
 Podcast metrics are listed with the others under [Metrics](#metrics). No label holds a title, URL, host name, key or user.
@@ -1457,6 +1550,18 @@ The delete prompt (Admin tab for server admins; the routes also serve a user's o
   the "I understand the files will be permanently deleted from storage" tick, and shows the number and total size
   of the objects it will delete. Drive libraries get only **Remove from SoundBucket**: their files stay in the owner's
   Google Drive, and purge is never offered for them.
+
+Removing a library an admin created (either choice) also deletes every member's progress, bookmarks, likes and
+playlist entries for it; play history is kept. Before that, the server writes a local snapshot of the database to
+`data/backups/pre-library-delete-<timestamp>.sqlite` (the newest three are kept). If the snapshot cannot be written,
+for example because the disk is full, the library is not deleted. To undo a mistaken delete, restore that snapshot
+like a pre-migration snapshot (see [Rollback](#rollback-manual)); anything written after it is lost.
+
+The snapshot is a `VACUUM INTO` that runs on the server's main thread, because the library delete is synchronous in
+every caller. While it runs (under a second for a few hundred MB on NVMe, several seconds on slow block storage) the
+server answers nothing, including streams and `/healthz`. Library deletes are rare admin actions, so this was accepted;
+keep the probe timeouts above that. Together with the three `pre-migrate-*` snapshots, up to about six copies of the
+database can sit in `data/backups`, so size the data volume for roughly six times the database file.
 
 A purge deletes only objects SoundBucket has a row for: the library's `files` rows (including podcast preserved
 copies) and its live upload-ledger rows, and of those only keys under the library's prefix. It does not list the
@@ -1649,9 +1754,12 @@ The compose file runs a health check against `/readyz`. Docker marks the contain
 | `sb_backup_last_success_timestamp_seconds` | gauge | Unix time of the last successful backup. Reads `0` until the first backup. |
 | `sb_backup_last_size_bytes` | gauge | Size of the last successful backup. |
 | `sb_backup_failures_total{kind}` | counter | Failures by kind: `backup`, `verify`, `prune`, `scheduler` or `podcasts` (a scheduled podcast pass failed). |
+| `sb_backup_duration_seconds` | histogram | Wall time of one backup. |
+| `sb_backup_shrink_total{table}` | counter | Backups where a watched table shrank sharply since the last healthy backup (pruning was skipped). Investigate any increase. |
 | `sb_backup_last_verify_ok` | gauge | `1` if the last verify passed, `0` if it failed. |
 | `sb_backup_last_verify_timestamp_seconds` | gauge | Unix time of the last verify. |
 | `sb_db_size_bytes` | gauge | Size of the database and its WAL file. |
+| `sb_process_errors_total` | counter | Unhandled promise rejections and uncaught exceptions, by `kind`. Any increase is a bug: see [Startup and shutdown](#startup-and-shutdown). |
 | `sb_auth_logins_total{outcome}` | counter | Login attempts by outcome, such as `ok`, `invalid_credentials`, `mfa_required`, `mfa_failed`, `rate_limited`. |
 | `sb_auth_rate_limited_total{scope}` | counter | Requests refused by a rate limiter, by scope. |
 | `sb_sessions_active` | gauge | Live sessions. |
@@ -1682,6 +1790,9 @@ The compose file runs a health check against `/readyz`. Docker marks the contain
 | `sb_progress_writes_total{result}` | counter | Progress writes, `applied` or `stale`. Book and episode progress both count. |
 | `sb_podcast_polls_total{outcome}` | counter | Feed polls: `ok`, `not_modified`, `error`, `blocked`, `gone`. |
 | `sb_podcast_poll_duration_seconds` | histogram | Time to poll one feed. |
+| `sb_podcast_feed_elements` | histogram | XML elements in each parsed feed. |
+| `sb_podcast_feed_parse_seconds` | histogram | Parse time of each feed (blocks the event loop). |
+| `sb_podcast_guid_churn_total` | counter | Refreshes of a preserve feed whose new episodes were held back because most of the feed changed at once (a host that rewrote its GUIDs). The rows are added; nothing is downloaded until someone queues them. |
 | `sb_podcast_feeds{status}` | gauge | Shows by feed status: `ok`, `error`, `gone`, `pending`. Read at scrape time. |
 | `sb_podcast_episodes` | gauge | Episodes known. Read at scrape time. |
 | `sb_podcast_new_episodes_total` | counter | New episodes found by polls and adds. |
@@ -1727,7 +1838,7 @@ Do not expose `/metrics` to the internet. Keep it on your internal network, or s
 
 The server writes one JSON object per line to stdout.
 
-**Request lines** (`"msg":"request"`, one per request): `method`, `route` (the route template, or `unmatched`), `status`, `ms`, `ip`, `user` (the signed-in user's id; left out when signed out) and `device` (a short label such as `Android Chrome 130` or `iPhone Safari 26`, derived from the User-Agent; the raw User-Agent is never logged). For an `unmatched` route the line also has `path`: the requested path without its query string, cut to 200 characters. Health and metrics requests (`/healthz`, `/readyz`, `/metrics`) are logged at `debug` level.
+**Request lines** (`"msg":"request"`, one per request): `method`, `route` (the route template, or `unmatched`), `status`, `ms`, `ip`, `user` (the signed-in user's id; left out when signed out) and `device` (a short label such as `Android Chrome 130` or `iPhone Safari 26`, derived from the User-Agent; the raw User-Agent is never logged). For an `unmatched` route the line also has `path`: the requested path without its query string, cut to 200 characters. The secret last segment of `/reset/<token>`, `/invite/<code>` and `/s/<token>` is logged as `[redacted]`; a reverse proxy's own access log, if enabled, still sees the full path. Health and metrics requests (`/healthz`, `/readyz`, `/metrics`) are logged at `debug` level.
 
 **Client error lines** (`"msg":"client error"`, level `warn`): failures the app reports about itself, such as a download that failed on a phone, a playback error or an uncaught exception. The `clientError` object holds `kind`, `message`, `stack`, `page` (path only), `appVersion` and a small `context`; `user` and `device` say who and on what. Query strings, bearer tokens and presigned-URL parameters are removed before the line is written. Nothing is stored in the database, and the metric `sb_client_errors_total{kind}` counts them. The endpoint is rate limited (30 per 10 minutes per session, or per IP when signed out), so a broken client cannot flood the log.
 
@@ -1884,7 +1995,7 @@ Setup is already done, so a user exists. Check with `user list`. To add an admin
 A user already exists, or the token is wrong or was replaced. Use the last `FIRST-RUN` line in the log, or run `setup-token`.
 
 **Logins return `429` with `Retry-After`.**
-The rate limit is in memory. Wait for `Retry-After`. Restarting the container also clears the limits. If every client shows the same `ip`, fix the proxy settings first. If an admin is locked out, reset the password from the CLI. It prints a one-time link:
+The rate limit is in memory. Wait for `Retry-After`. Restarting the container also clears the limits. If every client shows the same `ip`, fix the proxy settings first. Anyone who knows a username can pause password sign-in for it (`login_account`, 20 wrong passwords per 10 minutes from any addresses); the pause does not apply at an address where that member already has a live session, and passkey sign-in is never paused, so suggest a passkey to members who are targeted. If an admin is locked out, reset the password from the CLI. It prints a one-time link:
 
 ```sh
 docker compose exec soundbucket node dist/index.js user reset-password <username>
@@ -1961,10 +2072,21 @@ Startup runs these steps in order:
 Shutdown on `SIGTERM` or `SIGINT`:
 
 1. Stop the schedules.
-2. Refuse new backup work. Wait up to 20 seconds for a running backup or verify.
-3. Stop the HTTP server.
-4. Checkpoint the WAL and close the database.
-5. Release the lock and exit with code `0`.
+2. Stop taking HTTP requests: new connections are refused and idle keep-alive connections are closed.
+3. Refuse new backup work. Wait, all at the same time, for a running backup or verify, a running scan, upload commits,
+   podcast copies and clip builds.
+4. Close the connections that are still open, such as audio streams.
+5. Write the bandwidth counters, checkpoint the WAL and close the database.
+6. Release the lock and exit with code `0`.
+
+The whole shutdown has one deadline, `SB_SHUTDOWN_DEADLINE_MS` (default 25 seconds). Step 3 gets that time minus a
+few seconds kept for steps 4 to 6; work still running then is cut off and the log names it
+(`shutdown deadline reached`). Keep the deadline below the stop grace period: Compose waits 30 seconds, the
+Kubernetes manifest 45 seconds.
+
+An uncaught exception logs `uncaught exception; shutting down`, runs this shutdown (at most 10 seconds) and exits
+with code `1`. An unhandled promise rejection is logged (`unhandled promise rejection (kept running)`) and the server
+keeps running. Both count in `sb_process_errors_total{kind="exception"|"rejection"}`; alert on any increase.
 
 A second signal forces an exit. Use `docker compose stop`, not `kill -9`.
 

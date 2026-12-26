@@ -295,7 +295,8 @@ albums(item_id, album_artist_id, year, type[album|compilation|single|ep|other], 
        mbid_release, mbid_release_group, mb_status[pending|matched|nomatch|error], mb_attempted_at,
        metadata_source[scan|musicbrainz])
 tracks(id, library_id, album_item_id, file_id[unique], disc, number, title, sort_title, duration_ms,
-       mbid_recording, added_at)              -- the id follows the file, so it survives renames (file re-link)
+       mbid_recording, added_at, first_artist_sort)  -- the id follows the file, so it survives renames (file re-link);
+                                              -- first_artist_sort is kept by triggers on track_artists (sort by artist)
 track_artists(track_id, artist_id, idx)       -- a track can have several artists
 playlists(id, user_id, name, kind, rules_json, cover_album_id?, created_at, updated_at)
                                                            -- unique(user_id, name) ignoring case; cover_album_id has no foreign key
@@ -345,6 +346,13 @@ append-only so a wrong LWW decision is recoverable.
 
 - Local accounts, **argon2id** hashes, per-IP + per-account login rate limiting.
 - **TOTP 2FA** (RFC 6238) with 10 single-use recovery codes. Admin can reset a user's 2FA.
+- **Passkeys** (WebAuthn, `@simplewebauthn/server`): an extra way to sign in (username-less, user verification
+  always required, replaces password + TOTP in one step) and to confirm sensitive actions (a fresh assertion in
+  place of password + code). Relying party = the host of `SB_PUBLIC_URL` only, never derived from request
+  headers; the Android app's `android:apk-key-hash` origin is accepted for the configured fingerprints. One
+  `passkeys` table (random per-user handle, `rp_id` per row so a host change leaves old rows unusable, not
+  deleted); challenges live in memory (single process), single use, bound to purpose, user and session. At most
+  10 per user; admin resets never remove them. Passwordless-only accounts are out of scope.
 - **No email:** users join via **admin-generated invite links** that can carry library
   grants. Password resets are admin-initiated (one-time reset link the admin hands over).
 - Web: HttpOnly secure session cookie. Android: device-bound refresh token + short access
@@ -363,9 +371,9 @@ SQLite in WAL mode on a local Docker volume (never on NFS).
 **Backup job** (default every 12 h, configurable, plus on-demand and **before every schema
 migration**):
 
-1. `VACUUM INTO /data/tmp/backup.sqlite` (consistent snapshot, no downtime).
-2. Verify the copy: `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, row counts on key
-   tables sane vs. live DB.
+1. Online backup (`db.backup()`, copies in steps and yields) to `/data/tmp/`: consistent, no downtime.
+2. Verify the copy in a worker thread: `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, row counts on key
+   tables sane vs. live DB; a sharp drop against the last healthy backup holds pruning (`backup-counts.json`).
 3. Compress (zstd), upload to `_system/backups/`, then `HeadObject` to confirm size/checksum.
 4. Retention: keep e.g. 14 × 12-hourly, 8 weekly, 6 monthly.
 
@@ -430,6 +438,12 @@ the ABS folders, so path matching should be near 100%.
 - One audio engine plays either a book or music. Starting music while a book is loaded saves the book's progress
   first and never resumes it automatically. Offline downloads cover books, albums, playlists and (phase 8b) Liked
   Songs and smart playlists as snapshots.
+- **Passkeys**: "Sign in with a passkey" on the login page (and in the username autofill where the browser
+  supports conditional UI), a Passkeys section in Account & security, "Use a passkey instead" in every step-up
+  and on the MCP consent screen for admin scopes, admin removal in the user detail, and a skippable offer after
+  invite or first-run sign-up. The WebAuthn code is one small hand-written module loaded on first use (no
+  library, base64url converted by hand); options are fetched before the tap because Safari wants the prompt
+  to start inside it. Shown only when the server reports passkeys for this host and the browser has WebAuthn.
 
 ### 8.1 Themes and responsive layout
 
@@ -583,7 +597,7 @@ SQLite means **exactly one writer**, so the server is a singleton:
   `emptyDir`.
 - Probes: `startupProbe` on `/healthz` with a generous budget (auto-restore + migrations run
   before the port opens), `livenessProbe` on `/healthz`, `readinessProbe` on `/readyz`.
-- `terminationGracePeriodSeconds: 45` (the server waits up to 20 s for an in-flight backup).
+- `terminationGracePeriodSeconds: 45` (the server finishes shutdown within one `SB_SHUTDOWN_DEADLINE_MS` deadline, default 25 s, of which an in-flight backup gets about 20 s; Compose's stop timeout is 30 s).
 - Config from a `Secret` (S3 keys, `SB_SECRET_KEY`) + `ConfigMap`. Metrics via a
   `ServiceMonitor` when the Prometheus operator is present.
 - **Losing the node or PVC is a normal recovery path:** a fresh PVC + `SB_AUTO_RESTORE=true`

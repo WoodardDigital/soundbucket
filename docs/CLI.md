@@ -63,6 +63,8 @@ Errors are printed to stderr as `error: <message>`.
 | `user reset-totp <username>` | Yes | No | Yes |
 | `user disable <username>` | Yes | No | Yes |
 | `user enable <username>` | Yes | No | Yes |
+| `user passkeys <username>` | Yes | No | No |
+| `user remove-passkey <username> <id\|--all>` | Yes | No | Yes |
 | `user quota <username>` | Yes | No | Yes with options |
 | `user drive-limit <username> <n\|default>` | Yes | No | Yes |
 | `drive list` | Yes | No | No |
@@ -312,6 +314,28 @@ Re-enables a disabled user. It does not restore sessions. The user logs in again
 ```sh
 docker compose exec soundbucket node dist/index.js user enable bob
 kubectl -n soundbucket exec deploy/soundbucket -- node dist/index.js user enable bob
+```
+
+## user passkeys <username>
+
+Lists a user's passkeys: one line each with the id, name, when it was created and last used, whether it
+is synced, and the host it was made for (`(other host)` when that is not the host of `SB_PUBLIC_URL`, so
+it cannot sign in here). No credential ids or keys are shown. The CLI never registers passkeys.
+
+```sh
+docker compose exec soundbucket node dist/index.js user passkeys bob
+```
+
+## user remove-passkey <username> <id>
+
+Removes one passkey by the id `user passkeys` shows, or all of them with `--all` (and no id). Sessions
+are not ended (use the admin page's "Revoke sessions" for that). Audited as `passkey.remove`.
+
+- Exit: 1 when the user or the passkey does not exist, or when neither an id nor `--all` is given.
+
+```sh
+docker compose exec soundbucket node dist/index.js user remove-passkey bob 6f1c...
+docker compose exec soundbucket node dist/index.js user remove-passkey bob --all
 ```
 
 ## setup-token

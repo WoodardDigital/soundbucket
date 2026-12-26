@@ -199,10 +199,11 @@ Google Drive settings (`SB_DRIVE_*`) are in [OPERATIONS.md](OPERATIONS.md#google
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SB_DATA_DIR` | `/data` | SQLite DB, lock, tmp, local backups. **Local disk only**, never NFS/SMB. |
-| `SB_HOST` / `SB_PORT` | `0.0.0.0` / `8080` | |
+| `SB_HOST` / `SB_PORT` | `0.0.0.0` / `8080` | In Compose the port is published on all interfaces. With a reverse proxy on the same host, publish `127.0.0.1:8080:8080` instead (see the comment in `docker-compose.yml`). |
 | `SB_PUBLIC_URL` | **required** | Public origin of this server: builds invite/reset links, CSRF origin check, secure-cookie default. |
 | `SB_SECRET_KEY` | **required** | At least 32 characters; encrypts TOTP secrets and keys recovery-code hashes. See [Secret key](#secret-key). |
 | `SB_REQUIRE_TOTP` | `admins` | `none` / `admins` / `all`. Users it applies to without TOTP get a session that can only enrol TOTP. |
+| `SB_PASSKEYS` | `auto` | `auto` or `off`. Passkey sign-in works only when `SB_PUBLIC_URL` is `https://` with a domain name (or `http://localhost`), and only at that host. See [OPERATIONS.md](OPERATIONS.md#passkeys). |
 | `SB_SESSION_IDLE_DAYS` / `SB_SESSION_MAX_DAYS` | `30` / `90` | Sliding idle expiry / absolute lifetime of sessions (device sessions too). |
 | `SB_INVITE_DEFAULT_HOURS` | `72` | Default invite validity. |
 | `SB_COOKIE_SECURE` | auto | `true` if `SB_PUBLIC_URL` is https, else `false`; set `true`/`false` to override. |
@@ -233,7 +234,7 @@ Google Drive settings (`SB_DRIVE_*`) are in [OPERATIONS.md](OPERATIONS.md#google
 | `SB_PODCASTS_ENABLED` | `true` | Podcast polling, discovery, proxy, preserve and extraction. `false` makes no podcast outbound request. All `SB_PODCAST_*` settings (poll schedule, size caps, retention grace, proxy, audio cache, discovery) are in [OPERATIONS.md](OPERATIONS.md#podcasts). |
 | `SB_PODCAST_ALLOW_HOSTS` | empty | Hosts, IPs or CIDRs exempt from the podcast address and port rules (a feed on your own network). A security decision. See [OPERATIONS.md](OPERATIONS.md#the-outbound-address-policy). |
 | `SB_DEV_NO_CACHE` | `false` | Development only: no-store web files, per-request file lookup, and devices drop their app caches. Never in production. See [OPERATIONS.md](OPERATIONS.md). |
-| `SB_ANDROID_CERT_SHA256` | empty | SHA-256 fingerprints (comma-separated, `AA:BB:...`) of the Android app's signing certificates. When set, the server serves `/.well-known/assetlinks.json` so the app can open this server's links. See [OPERATIONS.md](OPERATIONS.md#android-app-links). |
+| `SB_ANDROID_CERT_SHA256` | empty | SHA-256 fingerprints (comma-separated, `AA:BB:...`) of the Android app's signing certificates. When set, the server serves `/.well-known/assetlinks.json` so the app can open this server's links and use its passkeys (Android 14+). See [OPERATIONS.md](OPERATIONS.md#android-app-links). |
 
 ### Secret key
 
@@ -259,8 +260,8 @@ The full first-run walkthrough, including the web setup page, is in [OPERATIONS.
 ## Users, sign-in and 2FA
 
 - **Sessions** are random 32-byte tokens; only their SHA-256 is stored. Web clients get the cookie
-  `sb_session` (HttpOnly, SameSite=Lax, Path=/, `Secure` when `SB_PUBLIC_URL` is https or
-  `SB_COOKIE_SECURE=true`; Max-Age is the idle window). Devices (the Android app) log in with
+  `__Host-sb_session` (HttpOnly, SameSite=Lax, Path=/, Secure; `sb_session` without Secure when
+  `SB_PUBLIC_URL` is plain http and `SB_COOKIE_SECURE` is not true; Max-Age is the idle window). Devices (the Android app) log in with
   `"client": "device"` and receive `{token}` once in the body, then send `Authorization: Bearer <token>`
   (the bearer wins if a cookie is sent too). Idle expiry slides (`SB_SESSION_IDLE_DAYS`), the absolute
   lifetime is `SB_SESSION_MAX_DAYS`; users list and revoke their sessions at `/api/me/sessions`.
@@ -554,7 +555,7 @@ differs). Backups then use their own client, even when `SB_S3_READ_ONLY=true`.
 ## Backups and restore
 
 The database (SQLite) is the only state that is not in the bucket. Backups are zstd-compressed,
-integrity-checked `VACUUM INTO` snapshots, stored with a sha256 and pruned with a
+integrity-checked online-backup snapshots, stored with a sha256 and pruned with a
 recent/weekly/monthly policy. They run on `SB_BACKUP_CRON`, at startup if stale, and before
 migrations. The newest backup is restore-tested weekly.
 

@@ -21,8 +21,10 @@ copy of the data, at all times. The manifests enforce this in four ways:
   `serve` on the same data directory refuses to start. This is a last line of defence, not a
   substitute for the first three.
 
-The pod also uses `terminationGracePeriodSeconds: 45`. On SIGTERM the server waits up to 20 s
-for a running backup, then closes the database and exits.
+The pod also uses `terminationGracePeriodSeconds: 45`. On SIGTERM the server finishes
+within one deadline, `SB_SHUTDOWN_DEADLINE_MS` (default 25 s): it waits for a running backup, scan or upload
+commit inside that time, cuts what is still open, then closes the database and exits. The deadline must stay
+below the grace period (45 s here; Compose's stop timeout is 30 s), or the kubelet sends SIGKILL mid-shutdown.
 
 ## What is in `deploy/k8s/`
 
@@ -237,7 +239,7 @@ curl -i https://soundbucket.example.com/api/setup \
   -d '{"token":"<TOKEN>","username":"admin","password":"<A LONG PASSWORD>"}'
 ```
 
-A success returns `201`, sets the `sb_session` cookie, and reports `mfaSetupRequired: true`. The
+A success returns `201`, sets the session cookie (`__Host-sb_session`), and reports `mfaSetupRequired: true`. The
 endpoint returns `409` once any user exists.
 
 Until the admin enrols two-factor login, admin routes return `403 mfa_setup_required`. Enrol with
@@ -269,7 +271,7 @@ reset link. `user reset-totp` ends that user's sessions and forces a new two-fac
 
 ### What is backed up
 
-A snapshot of the SQLite database, taken with `VACUUM INTO`, checked, compressed with zstd and
+A snapshot of the SQLite database, taken with SQLite's online backup, checked, compressed with zstd and
 uploaded to the backup bucket as `soundbucket-<YYYY-MM-DDTHH-mm-ss-SSSZ>.sqlite.zst` under the
 prefix `_system/backups/`. Media files are not copied: the media bucket is the source of truth.
 

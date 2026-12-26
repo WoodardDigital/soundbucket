@@ -39,11 +39,24 @@ Routes marked "any session" but not "restricted" also return 403 `mfa_setup_requ
 
 A session is created at login, setup or invite acceptance. There are two ways to send it back.
 
-- **Web (cookie).** Send `"client": "web"` (the default). The server sets the cookie `sb_session`.
-  The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`. It has `Secure` when `SB_COOKIE_SECURE` is
-  true, or when `SB_PUBLIC_URL` starts with `https:` and `SB_COOKIE_SECURE` is not set.
+- **Web (cookie).** Send `"client": "web"` (the default). The server sets the session cookie.
+  The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`, with no `Domain`. It has `Secure` when
+  `SB_COOKIE_SECURE` is true, or when `SB_PUBLIC_URL` starts with `https:` and `SB_COOKIE_SECURE` is
+  not set. With `Secure` its name is `__Host-sb_session` (browsers refuse that name from any other
+  host, so a service elsewhere under the same parent domain cannot plant one); without it (plain-http
+  development) the name is `sb_session`. During the move from the old name the server sets only the
+  current one and clears `sb_session` on login, logout and the next request that still carries it.
+  With `Secure`, `sb_session` is still read (the prefixed one wins when both are sent) only for a web
+  session created before the server first started this version, and only for one idle period
+  (`SB_SESSION_IDLE_DAYS`) after that start (recorded once in `app_settings` as
+  `legacy_session_cookie_cutover_at`). Any other `sb_session` is ignored and cleared, so a cookie
+  planted by another host under the same parent domain neither signs a browser in nor is turned into
+  a `__Host-` cookie. Without `Secure`, `sb_session` is the only name and always read. Clients should
+  not read the cookie.
 - **Device (bearer token).** Send `"client": "device"` and an optional `"deviceName"`. The response
-  body has a `token` field. It is returned once. Send it on later requests as
+  body has a `token` field. Password login, setup and invites accept `device` from any caller (the
+  released Android app depends on it). Passkey sign-in gives a token only for an assertion signed by
+  the Android app (`android:apk-key-hash:` origin); see `POST /api/auth/passkey/verify`. It is returned once. Send it on later requests as
   `Authorization: Bearer <token>`. No cookie is set.
 
 If a request has both a bearer token and a cookie, the bearer token wins. A bad bearer token is not
@@ -51,6 +64,8 @@ replaced by the cookie. It gives 401.
 
 When `SB_PUBLIC_URL` is https, every response carries `Strict-Transport-Security: max-age=31536000` (no
 `includeSubDomains`, no `preload`). An http `SB_PUBLIC_URL` (development) never sends it.
+
+Every response, `/api` byte responses (audio, covers, downloads) included, carries `X-Content-Type-Options: nosniff`.
 
 Sessions slide. Each use moves the idle expiry forward. The default idle limit is 30 days
 (`SB_SESSION_IDLE_DAYS`). The absolute limit is 90 days (`SB_SESSION_MAX_DAYS`). Logout ends the
@@ -114,12 +129,19 @@ All limits are per process and in memory. A restart clears them. Each limit uses
 | --- | --- | --- | --- |
 | `login_pair` | 10 failed logins per 15 min | client IP and username | `POST /api/auth/login` |
 | `login_ip` | 50 failed attempts per 15 min | client IP | login, and failed MFA codes |
+| `login_account` | 20 wrong passwords per 10 min | username, any IP (names that do not exist count the same) | `POST /api/auth/login` only. While it lasts, password login for that name answers 429; signed-in sessions, reset links and invites are not affected. Correct passwords do not count. Attempts from a client IP (/64) that has a live session of that user are neither counted nor paused (`login_pair` and `login_ip` still apply); every other caller gets the same 429 whether the name exists, has sessions or not. |
+| `login_busy` | 2 password checks at once, 64 waiting, at most 2 of them per client IP | server | `POST /api/auth/login` and every step-up password check: beyond that, 429 with `Retry-After: 1` at once (not counted as a failure) |
 | `public_ip` | 20 requests per 15 min. Every request counts, valid or not. | client IP | `POST /api/setup`, `GET /api/invites/:code`, `POST /api/invites/:code/accept`, `POST /api/password-resets/:token` |
-| `sensitive` | 10 failed password checks per 15 min | client IP and user | password and TOTP checks of a signed-in user |
+| `sensitive` | 10 failed password checks per 15 min | client IP and user | password, TOTP and passkey step-up checks of a signed-in user |
+| `sensitive_account` | 20 failed checks per 15 min | user, any IP or session | the same checks: a new address brings no fresh guesses. While it lasts, step-ups of that user answer 429, the right password included. |
 | `totp_account` | 10 wrong TOTP codes per 15 min | user, any IP | TOTP checks at login and in `/api/me/totp/*`. Recovery codes do not count here. |
 | `radio` | 30 requests per minute | user | `POST /api/music/radio` (phase 8) |
 | `share_create` | 20 per hour | user | `POST /api/shares` |
 | `share_public` | 120 requests per minute | client IP | `GET /s/:token`, `/s/:token/audio`, `/s/:token/cover` (not the same limit as `public_ip`) |
+| `oauth_token` | 60 requests per 15 min | client IP | `POST /oauth/token`, `POST /oauth/revoke` (only with `SB_MCP=on`) |
+| `passkey_options` | 60 requests per 15 min. Every request counts. | client IP | `POST /api/auth/passkey/options`, `POST /api/me/passkeys/step-up` |
+| `passkey_ip` | 30 failed passkey sign-ins per 15 min | client IP | `POST /api/auth/passkey/verify`. Passkey sign-in never reads or counts `login_pair`, `login_ip` or `login_account`: a password lockout does not block it. |
+| `passkey_register` | 10 per hour. Every request counts. | user | `POST /api/me/passkeys/options` |
 
 When a limit is hit, the server returns:
 
@@ -129,7 +151,177 @@ When a limit is hit, the server returns:
 
 The client IP is the peer address. When `SB_TRUSTED_PROXIES` is set, the forwarded address is used for
 proxied requests. The `SB_CLIENT_IP_HEADER` header (for example `cf-connecting-ip`) is read only when the
-direct peer is a trusted proxy.
+direct peer is a trusted proxy. For every limit keyed by client IP, an IPv6 address counts as its /64
+prefix (one routed /64 is one client); IPv4 addresses count one by one.
+
+Failed logins and failed step-ups are audited, but at most 5 rows per client (or per user) per 15
+minutes, and 300 per 15 minutes in each of three classes: `stepup.fail`, failures that name a real
+account, and the rest (unknown names, bad ceremonies). A flood of anonymous failures cannot hide the
+other two. The next row written for a key carries `details.suppressed`, the number left out. A failed
+login for a name that does not exist keeps the typed name only when it looks like a username
+(`details.username` is otherwise `"(not a username)"`).
+
+### Step-up for sensitive admin actions
+
+These admin actions take over or hand out accounts, so a signed-in session alone is not enough. The
+request body must also carry the caller's own `currentPassword` and, when the caller has two-factor
+on, a current `totpCode`; or a `passkey` proof in place of both (see `StepUpFields` in
+`packages/api` and "Passkeys" below):
+
+- `POST /api/admin/users/:id/password-reset`
+- `POST /api/admin/users/:id/totp-reset`
+- `POST /api/admin/users` with `"isAdmin": true`
+- `PATCH /api/admin/users/:id` with `"isAdmin": true` for a user who is not an admin yet
+- `POST /api/admin/invites` with `"makeAdmin": true`
+
+Answers (all 403; the `error` object also has `factors`: `["password"]` or `["password", "totp"]`, with
+`"passkey"` appended when the caller has a passkey that works at this address, meaning a passkey proof
+alone is accepted instead):
+
+| Code | Meaning |
+| --- | --- |
+| `step_up_required` | The fields are missing, or the code is missing for a caller with two-factor on. Ask, then send the same request again with them. Nothing is checked or counted. |
+| `step_up_failed` | The password or the code is wrong. Counted like other password re-checks (`sensitive`, `totp_account`) and audited as `stepup.fail`. |
+| `invalid_passkey` | A `passkey` proof failed: wrong or someone else's passkey, no user verification, or a ceremony that is unknown, expired, already used or made in another session. Counted like a wrong password (`sensitive`) and audited as `stepup.fail` with `details.factor: "passkey"`. Fetch new step-up options to try again. |
+| `self_target_refused` | A password or TOTP reset aimed at the caller's own account. Use `POST /api/me/password` and `POST /api/me/totp/disable` instead. |
+
+A successful step-up is audited as `stepup.ok` (`details.purpose` names the action; `details.factor` is
+`"passkey"` for a passkey proof). The MCP admin
+tools do not use these routes and are unchanged.
+
+### Passkeys
+
+Passkeys (WebAuthn) are a second way to sign in and to confirm sensitive actions. Hardware security
+keys, password-manager passkeys and device passkeys all work. Passwords, TOTP and recovery codes stay
+as they are.
+
+- **Where they work.** Only on the host of `SB_PUBLIC_URL` (the relying-party id is its lower-case host
+  name; port and path play no part), and only when that URL is `https://` (or `http://localhost`) with
+  a domain name, not an IP address. `SB_PASSKEYS=off` turns them off. When they are off, every
+  ceremony endpoint answers `404 passkeys_unavailable` (the `error` object has `reason` for signed-in
+  admins: `off`, `no_public_url`, `public_url_not_https`, `public_url_is_ip`); listing and removing
+  passkeys keep working. Clients read `passkeys` in `GET /api/version` (public) and `GET /api/me`.
+- **Android.** The app's origin `android:apk-key-hash:<base64url of the certificate SHA-256>` is
+  accepted for each fingerprint in `SB_ANDROID_CERT_SHA256` (and `assetlinks.json` then also grants
+  `get_login_creds`). Without fingerprints, assertions made by the app are refused.
+- **User verification is always required** (PIN, fingerprint, face or screen lock), at registration,
+  sign-in and step-up. Authenticators that cannot verify the user cannot be registered.
+- **A passkey sign-in replaces password and TOTP** in one step. `SB_REQUIRE_TOTP` still means TOTP
+  enrolment (`mfaSetupRequired` is computed as for a password sign-in).
+- **Ceremonies.** Every options endpoint answers `{"ceremony": "...", "publicKey": {...}}`. `publicKey`
+  is the standard WebAuthn options JSON (`PublicKeyCredentialRequestOptionsJSON` or
+  `...CreationOptionsJSON`; binary fields base64url). Send `ceremony` back with the WebAuthn response
+  (the standard `AuthenticationResponseJSON` / `RegistrationResponseJSON`, binary fields base64url).
+  A ceremony lives 5 minutes, can be used once (also when the attempt fails) and is tied to its
+  purpose; registration and step-up ceremonies are also tied to the user and the session. Each string
+  inside `response` may be at most 16 KiB.
+- **Limits.** At most 10 passkeys per account. Rate limits `passkey_options`, `passkey_ip`,
+  `passkey_register` (see "Rate limits").
+- **Step-up.** `passkey: {"ceremony", "response"}` (from `POST /api/me/passkeys/step-up`) is accepted
+  in place of the password and the code by every step-up action, `POST /api/me/password`,
+  `/api/me/totp/begin`, `/api/me/totp/disable`, `/api/me/recovery-codes`, `POST /api/me/passkeys/options`
+  and, for admin scopes, `POST /api/oauth/consent`. A failed proof answers `403 invalid_passkey`.
+  Each proof is good for one action.
+- **Admin resets** (password-reset link, TOTP reset) do not remove passkeys; admins remove them with
+  the routes below. Removing passkeys does not end sessions.
+- **Audit.** `passkey.add`, `passkey.rename`, `passkey.remove`, `passkey.counter_regression` (a
+  verified assertion whose signature counter went backwards; the sign-in is refused, the passkey
+  kept); sign-ins are `login.ok` / `login.fail` with `details.method: "passkey"`. Audit rows and logs
+  carry the internal passkey id and its name only, never the credential id, key or challenge.
+
+A passkey as the API shows it (`PasskeyView`):
+
+```json
+{"id": "uuid", "name": "Laptop", "createdAt": 1798000000000, "lastUsedAt": null, "synced": true,
+ "deviceType": "multi_device", "transports": ["internal", "hybrid"], "usable": true,
+ "rpId": "sb.example.com"}
+```
+
+`usable` is false for a passkey made for another host name (after a change of `SB_PUBLIC_URL`): it
+cannot sign in here and can only be removed.
+
+#### POST /api/auth/passkey/options
+
+- Access: public. Body `{}` (no username: the answer is the same for everyone).
+- Response: `200 {"ceremony", "publicKey"}` with `allowCredentials: []`, `userVerification:
+  "required"`, `timeout: 120000`.
+- Errors: `404 passkeys_unavailable`, `429 rate_limited` (`passkey_options`).
+
+#### POST /api/auth/passkey/verify
+
+- Access: public.
+- Body: `ceremony`, `response` (`AuthenticationResponseJSON`), `client` (`web` default, or `device`),
+  `deviceName` (optional, devices).
+- Response: the session response, exactly as a password sign-in (cookie for `web`, `token` for
+  `device`). There is never a TOTP step. `device` is accepted only for an assertion whose signed
+  origin is a configured Android app (`android:apk-key-hash:`, from `SB_ANDROID_CERT_SHA256`); from
+  the web origin it is refused (a page script must not obtain a bearer token). This differs from
+  password login, which still accepts `device` from anyone.
+- Ceremonies run in a cross-origin frame (`crossOrigin: true` in the client data, with or without
+  `topOrigin`) are refused here and in registration.
+- Errors: `401 invalid_challenge` (ceremony unknown, expired or used: fetch new options),
+  `401 invalid_credentials` (every other failure: unknown passkey, user handle mismatch, disabled
+  user, bad signature, no user verification, wrong origin or host, framed ceremony, counter
+  regression, `device` from a non-app origin; the same answer as a wrong password). The account is
+  named in the `login.fail` audit row only after the signature verified, `404 passkeys_unavailable`, `429 rate_limited` (`passkey_ip`). Both
+  401s count as failures for `passkey_ip`.
+
+#### GET /api/me/passkeys
+
+- Access: any session. Not restricted. Works when passkeys are off.
+- Response: `200 {"passkeys": [PasskeyView, ...], "max": 10}`, newest first, unusable ones included.
+
+#### POST /api/me/passkeys/options
+
+- Access: any session. Not restricted.
+- Body: the step-up fields (`currentPassword` + `totpCode`, or `passkey`).
+- Response: `200 {"ceremony", "publicKey"}` with `residentKey: "required"`, `userVerification:
+  "required"`, `attestation: "none"`, no authenticator attachment, algorithms EdDSA, ES256, RS256, and
+  the user's own passkeys in `excludeCredentials`.
+- Errors: `403 step_up_required` / `step_up_failed` / `invalid_passkey`, `409 passkey_limit`,
+  `404 passkeys_unavailable`, `429 rate_limited` (`passkey_register`, `sensitive`).
+
+#### POST /api/me/passkeys
+
+- Access: any session. Not restricted.
+- Body: `ceremony`, `response` (`RegistrationResponseJSON`), `name` (optional, trimmed, 1 to 64
+  characters, no control characters; default `"Passkey"`).
+- Response: `201 {"passkey": PasskeyView}`. Existing sessions stay.
+- Errors: `400 invalid_challenge` (ceremony unknown, expired, used, or of another user or session;
+  400, not 401, so clients do not read it as signed out), `400 passkey_verification_failed`,
+  `409 passkey_exists` (the credential is registered already, to any account), `409 passkey_limit`,
+  `404 passkeys_unavailable`.
+
+#### PATCH /api/me/passkeys/:id
+
+- Body `{"name": "..."}`. Response `200 {"passkey": PasskeyView}`. Errors: `404 passkey_not_found`
+  (also for someone else's id), `400 invalid_request`.
+
+#### DELETE /api/me/passkeys/:id
+
+- No step-up (the password keeps working). Response `200 {"ok": true}`. Errors: `404 passkey_not_found`.
+
+#### POST /api/me/passkeys/step-up
+
+- Access: any session. Not restricted. Body `{}`.
+- Response: `200 {"ceremony", "publicKey"}` with this user's usable passkeys in `allowCredentials`.
+  Send the result as `passkey: {"ceremony", "response"}` with the action.
+- Errors: `409 no_passkeys`, `404 passkeys_unavailable`, `429 rate_limited` (`passkey_options`).
+
+#### GET /api/admin/users/:id/passkeys
+
+- Access: admin. Response `200 {"passkeys": [PasskeyView, ...]}`. Errors: `404 user_not_found`.
+
+#### DELETE /api/admin/users/:id/passkeys/:passkeyId
+
+- Access: admin. Response `200 {"ok": true}`. Errors: `404 user_not_found`, `404 passkey_not_found`.
+
+#### DELETE /api/admin/users/:id/passkeys
+
+- Access: admin. Removes every passkey of the user. Response `200 {"removed": 2}`.
+
+Admins cannot add a passkey for someone else. The admin user view has `passkeyCount` (every row,
+other hosts' included).
 
 ### Error shape
 
@@ -320,19 +512,23 @@ Metric names in use include `sb_build_info`, `sb_http_request_duration_seconds`,
 ### GET /api/version
 
 - Access: public.
-- Response: `200 {"version": "0.1.0"}`. The Node version is not reported.
+- Response: `200 {"version": "0.1.0", "passkeys": {"available": true, "rpId": "sb.example.com"}}`.
+  `passkeys.rpId` is `null` when passkeys are unavailable; older servers send no `passkeys` (treat as
+  unavailable). The Node version is not reported.
 - Errors: none.
 
 ### GET /.well-known/assetlinks.json
 
-Digital Asset Links for the Android app's App Links (invite and reset links open in the app).
+Digital Asset Links for the Android app: App Links (invite and reset links open in the app) and
+Credential Manager (the app may use this server's passkeys).
 
 - Access: public. Served only when `SB_ANDROID_CERT_SHA256` is set; otherwise `404`. An explicit route, so it works on
   API-only servers too and does not depend on the static web files.
 - Response: `200`, `Content-Type: application/json`, `Cache-Control: public, max-age=3600`:
 
   ```json
-  [{"relation": ["delegate_permission/common.handle_all_urls"],
+  [{"relation": ["delegate_permission/common.handle_all_urls",
+                 "delegate_permission/common.get_login_creds"],
     "target": {"namespace": "android_app", "package_name": "com.woodarddigital.soundbucket",
                "sha256_cert_fingerprints": ["AA:BB:...:FF"]}}]
   ```
@@ -381,7 +577,8 @@ up in the server log. The report is logged and counted, never stored.
 Every request writes one `info` line (`"msg":"request"`; `debug` for `/healthz`, `/readyz` and `/metrics`) with `method`,
 `route`, `status`, `ms` and `ip`, plus `user` (the user id of a signed-in request, absent otherwise) and `device` (a label
 such as `Android Chrome 130`, `iPhone Safari 26` or `unknown`). When no route matched (`route` is `unmatched`) the line
-also has `path`: the URL path without its query string, cut to 200 characters. See [OPERATIONS.md](OPERATIONS.md#logs).
+also has `path`: the URL path without its query string, cut to 200 characters. For `/reset/<token>`, `/invite/<code>`
+and `/s/<token>` the last segment is logged as `[redacted]`. See [OPERATIONS.md](OPERATIONS.md#logs).
 
 ---
 
@@ -426,7 +623,7 @@ Returned by setup, login (without MFA), login with MFA, and invite acceptance:
 
 ### POST /api/auth/login
 
-- Access: public. Counts against `login_pair` and `login_ip`.
+- Access: public. Counts against `login_pair`, `login_ip` and `login_account`.
 - Body:
   - `username` (string, required, 1 to 64 characters).
   - `password` (string, required, 1 to 1024 characters).
@@ -505,7 +702,7 @@ They last 24 hours and work once. This route does not sign the user in.
 - Path: `token`.
 - Body:
   - `newPassword` (string, required, 1 to 1024 characters).
-- Response: `200 {"ok": true}`. The user's sessions are ended.
+- Response: `200 {"ok": true, "passkeysRemaining": 1}`. The user's sessions are ended. `passkeysRemaining` is how many of the user's passkeys can still sign in at this address (0 when passkeys are off); the action does not remove them, so clients suggest reviewing them.
 - Errors: `410 invalid_reset_token`, `400 invalid_password`, `400 invalid_request`, `429 rate_limited`.
 
 ---
@@ -528,9 +725,15 @@ They last 24 hours and work once. This route does not sign the user in.
   "playMinSeconds": 30,
   "libraries": [
     { "id": "...", "name": "Audiobooks", "kind": "book", "role": "listener", "canDownload": true }
-  ]
+  ],
+  "passkeys": { "available": true, "rpId": "sb.example.com", "origin": "https://sb.example.com",
+                "reason": null, "count": 1, "max": 10 }
 }
 ```
+
+- `passkeys`: whether passkeys work on this server (`rpId`, and `origin`, the only web origin where they
+  work), how many of this user's passkeys work here (`count`) and the most allowed (`max`). `reason`
+  says why they are off, for admins only (`null` otherwise). Absent on older servers.
 
 - `playMinSeconds` is `SB_PLAY_MIN_SECONDS`: a music play counts after `min(playMinSeconds, half the track)` of real
   listening (see `POST /api/plays`). Clients use it so they don't report plays the server would refuse.
@@ -575,11 +778,15 @@ are ended. The current session stays.
 
 - Access: any session. Not restricted.
 - Body:
-  - `currentPassword` (string, required).
+  - `currentPassword` (string; required unless `passkey` is sent).
   - `newPassword` (string, required).
-- Response: `200 {"ok": true}`.
+  - `passkey` (optional): a passkey proof in place of the current password, so a member who forgot it
+    but has a passkey can set a new one.
+- Response: `200 {"ok": true, "passkeysRemaining": 1}`. `passkeysRemaining` is how many of the user's passkeys can still sign in at this address (0 when passkeys are off); the action does not remove them, so clients suggest reviewing them.
 - Errors:
+  - `403 step_up_required`: neither `currentPassword` nor `passkey` was sent.
   - `403 invalid_credentials`: current password is wrong.
+  - `403 invalid_passkey`
   - `400 invalid_password`
   - `429 rate_limited` (scope `sensitive`)
   - `403 mfa_setup_required`
@@ -591,8 +798,11 @@ Starts two-factor setup. It stores a pending secret. Nothing turns on until `con
 
 - Access: any session. Restricted allowed.
 - Body:
-  - `password` (string, required).
-- Response: `200 {"secret": "...", "otpauthUri": "otpauth://totp/..."}`.
+  - `password` (string; required unless `passkey` is sent).
+  - `passkey` (optional): a passkey proof instead (not available to a restricted session, which
+    cannot reach the passkey routes).
+- Response: `200 {"secret": "...", "otpauthUri": "otpauth://totp/..."}`. Neither field: `403 step_up_required`;
+  a failed passkey proof: `403 invalid_passkey`.
 - Errors:
   - `409 totp_already_enabled`
   - `403 invalid_credentials`
@@ -620,9 +830,10 @@ Turns two-factor off.
 
 - Access: any session. Restricted allowed.
 - Body:
-  - `password` (string, required).
-  - `code` (string, required, 1 to 32 characters). A current TOTP code.
-- Response: `200 {"ok": true}`.
+  - `password` (string) and `code` (string, 1 to 32 characters, a current TOTP code); or
+  - `passkey`: a passkey proof in place of both.
+- Response: `200 {"ok": true, "passkeysRemaining": 1}`. Passkeys are not touched (`passkeysRemaining` as for `POST /api/me/password`). Missing fields: `403 step_up_required`;
+  a failed passkey proof: `403 invalid_passkey`.
 - Errors:
   - `403 totp_required`: policy requires two-factor.
   - `409 totp_not_enabled`
@@ -632,15 +843,20 @@ Turns two-factor off.
 
 ### POST /api/me/recovery-codes
 
-Makes ten new recovery codes. The old codes stop working.
+Makes ten new recovery codes. The old codes stop working. Each recovery code stands in for the
+authenticator, so the password alone is not enough: a current TOTP code is required too.
 
 - Access: any session. Not restricted.
 - Body:
-  - `password` (string, required).
+  - `password` (string) and `code` (string, a current TOTP code; optional in the contract, required by
+    the server); or
+  - `passkey`: a passkey proof in place of both (then `403 invalid_passkey` when it fails).
 - Response: `200 {"recoveryCodes": ["...", ...]}`.
 - Errors:
   - `409 totp_not_enabled`
-  - `403 invalid_credentials`
+  - `403 step_up_required` (`factors: ["password", "totp"]`): `code` is missing. Nothing was checked.
+  - `403 invalid_credentials`: wrong password.
+  - `403 invalid_code`: wrong code.
   - `429 rate_limited`
   - `403 mfa_setup_required`
 
@@ -680,7 +896,7 @@ unknown id.
 
 - Access: any session. Not restricted.
 - Path: `id` (session id).
-- Response: `200 {"ok": true}`. If the session ended is the current one, the cookie is cleared.
+- Response: `200 {"ok": true, "passkeysRemaining": 1}` (as for `POST /api/me/password`). If the session ended is the current one, the cookie is cleared.
 - Errors: `404 session_not_found`, `403 mfa_setup_required`, `401 unauthorized`.
 
 ---
@@ -736,7 +952,14 @@ runs, `full` and `force` as books. A normal scan only re-reads files whose size 
 ### GET /api/libraries/:id/scans?limit=
 
 - Access: library admin or server admin.
-- Response: `{ "runs": [ScanRun] }`, newest first. `limit` is 1 to 50, default 10.
+- Response: `{ "runs": [ScanRun], "purgeHolds": [{ "libraryId", "markedAt", "count", "libraryFiles" }] }`, newest first.
+  `limit` is 1 to 50, default 10. `purgeHolds` (additive) lists batches of missing files whose purge is held for an
+  admin because one run marked a large share of the library missing (see OPERATIONS.md, Scanning).
+
+### POST /api/libraries/:id/scan-hold/release and /cancel
+
+- Access: library admin or server admin. No body. `release` lets the next scan purge the held files; `cancel` keeps
+  them (clears their missing flag). Response `{ "files": n, "purgeHolds": [...] }`. Audit `library.scan` with `purgeHold`.
 
 ### GET /api/libraries/:id/scans/:runId
 
@@ -808,8 +1031,9 @@ item in a library the caller cannot see, or a hidden item (a missing or unreadab
   `AlbumSummary`, see Music below), newest first across both, at most 20. Clients from before phase 3 only ever
   saw books and keep working. Branch on `kind`.
 - `shortcuts` is at most 4 tiles of the caller's most recently touched distinct things: albums and playlists
-  from the play contexts of `POST /api/plays`, and books from their progress, merged by recency. Anything the
-  caller can no longer see is skipped. `coverHash` is `null` for playlists and for items with no cover.
+  from the play contexts of `POST /api/plays` (taken from the caller's newest 2,000 plays; older history is kept,
+  just not consulted here), and books from their progress, merged by recency. Anything the caller can no longer
+  see is skipped. `coverHash` is `null` for playlists and for items with no cover.
 
 - Hidden episodes: an episode the caller removed from Home (below) is left out of `newEpisodes` for good, and out of
   `continueListening` until its progress is written again after it was hidden (the server received the write after the
@@ -1200,7 +1424,8 @@ For "play all" and "add all to a playlist".
 The Songs list.
 
 - Query: `library`, `q`, `sort` (`title`, `artist`, `album`, `added`), `order`, `limit`, `offset`.
-- Response: `{ "tracks": [TrackSummary], "total": number }`. The default sort is `title`.
+- Response: `{ "tracks": [TrackSummary], "total": number }`. The default sort is `title`. `total` is on every page;
+  the server reuses it between pages while nothing in the database has changed (at most 60 s).
 - Errors: `400 invalid_request`, `404 not_found` (library).
 
 ### GET /api/music/search
@@ -1729,6 +1954,14 @@ grace period applies before anything is deleted.
 - Drive library: owner-only (`403 drive_owner_only`, `409 drive_read_only`).
 - Errors: `404 not_found`, `403 forbidden`, `403 drive_owner_only`, `409 bucket_read_only`, `409 drive_read_only`, `429 rate_limited`, `503 podcasts_disabled`.
 
+### POST /api/podcasts/:id/held/release
+
+Queues the episodes a refresh held back when most of a `preserve` feed changed at once (GUID churn; see
+OPERATIONS.md, Held episodes). Same access and Drive rules as `preserved/clear`.
+
+- Body: `{ "limit"?: number }`, queue only the newest N; the rest stay held.
+- Response: `200 { "queued": number, "stillHeld": number }`. Audit: `podcast.update` with `releasedHeld`.
+
 ### PUT /api/podcasts/:id/follow and DELETE /api/podcasts/:id/follow
 
 - Access: any user who can see the show. Per user, idempotent.
@@ -2046,7 +2279,7 @@ are included.
 ```json
 {
   "id": "...", "username": "alice", "displayName": "Alice", "adminLabel": null, "isAdmin": false,
-  "disabled": false, "disabledAt": null, "totpEnabled": false,
+  "disabled": false, "disabledAt": null, "totpEnabled": false, "passkeyCount": 0,
   "passwordChangedAt": 1767139200000, "createdAt": 1767139200000, "updatedAt": 1767139200000
 }
 ```
@@ -2067,8 +2300,11 @@ user, they set it up at first login.
   - `password` (string, required).
   - `displayName` (string, optional, up to 100 characters).
   - `isAdmin` (boolean, default `false`).
+  - `currentPassword`, `totpCode`: the caller's step-up (see "Step-up for sensitive admin actions"),
+    required with `isAdmin: true`.
 - Response: `201 {"user": AdminUser}`.
-- Errors: `400 invalid_username`, `400 invalid_password`, `409 username_taken`, `400 invalid_request`.
+- Errors: `400 invalid_username`, `400 invalid_password`, `409 username_taken`, `400 invalid_request`,
+  `403 step_up_required`, `403 step_up_failed`.
 
 #### GET /api/admin/users/:id
 
@@ -2079,7 +2315,8 @@ user, they set it up at first login.
 
 #### PATCH /api/admin/users/:id
 
-Changes a user. At least one field is needed. Disabling a user ends all their sessions.
+Changes a user. At least one field is needed. Disabling a user ends all their sessions. The change is
+all or nothing: when any part is refused (for example `409 last_admin`), nothing is applied or audited.
 
 - Access: admin.
 - Path: `id`.
@@ -2089,30 +2326,38 @@ Changes a user. At least one field is needed. Disabling a user ends all their se
     `null` or `""` clears it). Audited as `user.update` with `adminLabel: {from, to}`.
   - `isAdmin` (boolean).
   - `disabled` (boolean).
+  - `currentPassword`, `totpCode`: the caller's step-up (see "Step-up for sensitive admin actions"),
+    required when `isAdmin: true` promotes a user who is not an admin yet. They do not count as a change.
 - Response: `200 {"user": AdminUser}`.
 - Errors:
   - `404 user_not_found`
   - `409 last_admin`: the change would leave no active admin.
-  - `400 invalid_request`: no fields sent (message `nothing to change`), or a bad value.
+  - `400 invalid_request`: no fields sent, or only step-up fields (`currentPassword`, `totpCode`, `passkey`) (message `nothing to change`), or a bad value.
+  - `403 step_up_required`, `403 step_up_failed`.
 
 #### POST /api/admin/users/:id/password-reset
 
-Makes a one-time reset link. It is valid for 24 hours.
+Makes a one-time reset link. It is valid for 24 hours, and ends early when the user's password changes
+by any route (or the account is disabled). Making a new link ends the previous one.
 
-- Access: admin.
-- Path: `id`.
+- Access: admin, with step-up.
+- Path: `id`. Not the caller's own id.
+- Body: `currentPassword` (required), `totpCode` (required when the caller has two-factor on).
 - Response: `200 {"url": "https://.../reset/<token>", "expiresAt": ...}`. If `SB_PUBLIC_URL` is not set,
   the response is `200 {"code": "<token>", "expiresAt": ...}` instead.
-- Errors: `404 user_not_found`.
+- Errors: `404 user_not_found`, `403 self_target_refused`, `403 step_up_required`,
+  `403 step_up_failed`, `429 rate_limited`.
 
 #### POST /api/admin/users/:id/totp-reset
 
 Turns two-factor off, deletes recovery codes, and ends all the user's sessions.
 
-- Access: admin.
-- Path: `id`.
+- Access: admin, with step-up.
+- Path: `id`. Not the caller's own id.
+- Body: `currentPassword` (required), `totpCode` (required when the caller has two-factor on).
 - Response: `200 {"ok": true}`.
-- Errors: `404 user_not_found`.
+- Errors: `404 user_not_found`, `403 self_target_refused`, `403 step_up_required`,
+  `403 step_up_failed`, `429 rate_limited`.
 
 #### DELETE /api/admin/users/:id/sessions
 
@@ -2120,7 +2365,7 @@ Ends all of the user's sessions.
 
 - Access: admin.
 - Path: `id`.
-- Response: `200 {"revoked": 3}`. The number of sessions ended.
+- Response: `200 {"revoked": 3, "passkeysRemaining": 1}`. The number of sessions ended, and how many passkeys can still sign in (they are not removed).
 - Errors: `404 user_not_found`.
 
 ### Invites
@@ -2149,7 +2394,8 @@ Makes an invite code. The code is shown once, in `url` or `code`.
 - Body (all optional):
   - `expiresInHours` (number, more than 0 and at most 8760). Default `SB_INVITE_DEFAULT_HOURS`, which is 72.
   - `maxUses` (integer, 1 to 1000). Default 1.
-  - `makeAdmin` (boolean). Default `false`.
+  - `makeAdmin` (boolean). Default `false`. `true` needs the caller's step-up (`currentPassword`,
+    `totpCode`): otherwise `403 step_up_required` / `403 step_up_failed`.
   - `grants` (array, at most 200 items). Each item is `{ "libraryId": "...", "role": "listener" | "library_admin", "canDownload": true }`. `canDownload` defaults to `true`. Each library may appear once.
   - `note` (string, up to 200 characters, or `null`).
 - Response: `201`.
@@ -2264,6 +2510,9 @@ above, including its database effects). Response `200
 background job and returns `202 {"purge": Progress}` at once. Calling it again on a library in `purge_failed` retries
 with what is left.
 
+- Body (optional): `{ "confirmName": "<library name>" }`. When present it must equal the library's current name
+  exactly, else `400 confirm_name_mismatch` and nothing is started. When absent the purge runs as before (the released
+  Android app sends no body). Newer clients should send it; making it required is planned for a later release.
 - Errors: `404 not_found`, `403 purge_forbidden`, `409 storage_read_only`, `409 purge_prefix_overlap` (the prefix
   overlaps another library, or contains/sits in one), `409 purge_not_writable` (under the backups prefix, upload
   staging, the user-library root or `_system/`), `409 purge_uploads_active`, `409 purge_in_progress`. A Drive library is always `409 purge_not_writable`.
@@ -2368,7 +2617,7 @@ CLI actions have `details.actor` set to `"cli"`.
 Action names:
 `login.ok`, `login.fail`, `mfa.ok`, `mfa.fail`, `logout`, `setup`, `password.change`, `password.reset`,
 `password.reset.create`, `totp.begin`, `totp.enrol`, `totp.disable`, `totp.reset`, `recovery.use`,
-`recovery.regenerate`, `session.revoke`, `user.create`, `user.update`, `user.disable`, `user.enable`,
+`recovery.regenerate`, `stepup.ok`, `stepup.fail`, `session.revoke`, `user.create`, `user.update`, `user.disable`, `user.enable`,
 `invite.create`, `invite.accept`, `invite.revoke`, `library.create`, `library.update`, `library.delete`,
 `grant.set`, `grant.remove`, `rate_limit`, `podcast.add`, `podcast.update`, `podcast.remove`, `episode.pin`, `share.create`, `share.revoke`, `share.cache_clear`. The podcast
 events carry the library id, podcast id and the feed host in `details`, never the feed URL.
@@ -3041,8 +3290,11 @@ belongs to another member.
 ```json
 { "id": "...", "clientName": "Claude", "redirectHost": "claude.ai",
   "scopes": ["library:read", "library:write"], "requiredScopes": ["library:read"],
-  "totpRequiredForAdminScopes": false, "reconnect": false }
+  "totpRequiredForAdminScopes": false, "passkeyAllowedForAdminScopes": false, "reconnect": false }
 ```
+
+`passkeyAllowedForAdminScopes`: the member has a passkey that works here, so `passkey` may be sent instead of a
+code (absent on older servers).
 
 `clientName` is text the client chose: show it as data. `scopes` is what the client asked for, already narrowed
 for this member.
@@ -3050,10 +3302,11 @@ for this member.
 ### POST /api/oauth/consent
 
 Cookie session only (a device token is `403 cookie_session_required`); the CSRF rule applies; a restricted session
-is `403 mfa_setup_required`. Body `{request, scopes: string[], approve: boolean, totpCode?, recoveryCode?}`. The
-member can only narrow what the client asked for; `library:read` is always granted. When any admin scope is chosen
-exactly one of `totpCode` / `recoveryCode` is required (`403 totp_required` without, `403 invalid_code` when
-wrong; wrong TOTP codes count toward the per-account limit, `429 rate_limited` once spent). A refusal keeps the
+is `403 mfa_setup_required`. Body `{request, scopes: string[], approve: boolean, totpCode?, recoveryCode?, passkey?}`.
+The member can only narrow what the client asked for; `library:read` is always granted. When any admin scope is
+chosen, a `passkey` proof (from `POST /api/me/passkeys/step-up`, audited `stepUp: "passkey"`; `403 invalid_passkey`
+when it fails) or exactly one of `totpCode` / `recoveryCode` is required (`403 totp_required` without, also for a
+member with neither two-factor nor a passkey; `403 invalid_code` when wrong; wrong TOTP codes count toward the per-account limit, `429 rate_limited` once spent). A refusal keeps the
 request, so the member can retry. Answer `200 {redirectUrl}`: `redirect_uri?code=...&state=...&iss=...`, or
 `?error=access_denied&state=...&iss=...` on `approve: false`. Approving creates the connection or updates the
 existing one for that client (audit `oauth.granted`, denial `oauth.denied`).
