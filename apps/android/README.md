@@ -87,11 +87,32 @@ Android Keystore; the Keystore-backed cipher is exercised on a device.
 
 ## Android Auto, widget, links, About (A6)
 
-- **Android Auto**: `core/player/auto/` builds the browse tree from Room only (works offline): four root tabs (Continue listening with a
-  Downloads folder first, Books, Music, Podcasts). Search is `onSearch`/`onGetSearchResult` over cached data, and voice "play X" plays the
-  best match. Artwork is a `content://<package>.covers/cover/<id>?s=thumb|full&v=<hash>` URI served by `CoverProvider` (exported, read-only,
-  one URI shape, covers fetched through Coil's cache). Declared: `automotive_app_desc`, the media service intent filters. Test with the
-  Desktop Head Unit.
+- **Android Auto**: `core/player/auto/` builds the browse tree from Room only (works offline): four root tabs.
+  - *Continue listening* (a Downloads folder first, then books, episodes and sermons in progress).
+  - *Books*: Recent, Series and, only when the user has sermons, Sermons (recent sermons, and By preacher with one folder per preacher).
+  - *Music*: Liked songs (first row "Shuffle all liked"), Playlists, Recent albums, Albums (every cached album, A to Z), Artists (artist, then
+    their albums) and Radio from the current track.
+  - *Podcasts*: New episodes and Shows.
+
+  Search is `onSearch`/`onGetSearchResult` over cached data (books, series, albums, songs, artists, shows, sermons, playlists).
+  **Voice** ("play X") ranks every cached match by how well its name fits and plays the best one; when the assistant says it is music
+  (`EXTRA_MEDIA_FOCUS`, `_ARTIST`, `_ALBUM`, `_TITLE`, `_PLAYLIST`, `_GENRE`) music outranks books. "Play <show>" plays the show's newest
+  unplayed episode (else the newest), "play <series>" the first unfinished book of the series, "play <artist>" that artist's cached songs
+  shuffled. An empty request ("play SoundBucket") starts Continue listening, else the saved session, else Liked songs shuffled, else the
+  newest album, and only answers with an error when nothing is cached.
+  **Car buttons** are custom session commands (Android Auto drops player-command buttons): back and forward by the skip intervals plus
+  playback speed (the app's speed steps) for books, episodes and sermons; like or unlike, shuffle and repeat for music. They are rebuilt when
+  the kind, like state, shuffle, repeat or speed changes. The notification and lock screen keep their own buttons.
+  **Signed out**, a trusted caller (Auto, the assistant) is told "Sign in to SoundBucket on your phone" (an authentication error on browse and
+  search, shown by Auto as the playback error with an Open SoundBucket action); signing in clears it and tells the car to reload the tree. The
+  tree also reloads after a sync and, at most every few minutes, after the lists it reads are refreshed (each list has its own cache lifetime).
+  A start that fails (nothing downloaded and no connection, nothing cached) is sent to the head unit as a readable message.
+  Artwork, for the browse tree and for the now-playing item and queue, is a `content://<package>.covers/cover/<id>?s=thumb|full&v=<hash>` URI
+  served by `CoverProvider` (exported, read-only, one URI shape, covers fetched through Coil's cache); the app's own image loading reads the
+  same URIs. Declared: `automotive_app_desc`, the media service intent filters. Test with the Desktop Head Unit.
+- **Using it in a car**: a build that did not come from Google Play only shows up in Android Auto after turning on *Unknown sources* in Android
+  Auto's developer settings: open Android Auto settings, tap *Version* ten times, open the three-dot menu, choose *Developer settings* and enable
+  *Unknown sources*. Then connect to the car (or the Desktop Head Unit), pick SoundBucket in the media apps, and sign in on the phone first.
 - **Cover prefetch**: when a download group completes, its thumb and full covers (and every track's album) go into Coil's disk cache.
 - **Widget** (`widget/`): Glance 4x1 and 4x2, no `updatePeriodMillis`. The player service pushes a `WidgetState` on play/pause, item change,
   seek and metadata change (never on a timer); idle shows Continue listening from Room; the buttons send media keys to the service.

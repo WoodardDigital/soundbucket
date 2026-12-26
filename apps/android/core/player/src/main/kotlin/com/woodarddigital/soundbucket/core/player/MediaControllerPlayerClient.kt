@@ -18,6 +18,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.woodarddigital.soundbucket.core.data.OutboxWriter
 import com.woodarddigital.soundbucket.core.model.RadioSeed
 import com.woodarddigital.soundbucket.core.model.TrackSummary
+import com.woodarddigital.soundbucket.core.player.auto.CoverUris
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,6 +53,7 @@ class MediaControllerPlayerClient @Inject constructor(
 ) : PlayerClient {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val covers = CoverUris(CoverUris.authorityOf(context.packageName))
     private var controller: MediaController? = null
     private var connecting = false
     private val snapshot = MutableStateFlow(PlayerState())
@@ -212,7 +214,7 @@ class MediaControllerPlayerClient @Inject constructor(
         scope.launch {
             val shuffleOn = shuffle ?: settings.musicShuffle.first()
             val repeat = settings.musicRepeat.first()
-            val items = tracks.map { trackMediaItem(it, context) }
+            val items = tracks.map { trackMediaItem(it, context, covers = covers) }
             val start = startTrackId?.let { id -> tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
                 ?: if (shuffleOn) tracks.indices.random() else 0
             withController { c ->
@@ -231,13 +233,13 @@ class MediaControllerPlayerClient @Inject constructor(
     override fun playNext(tracks: List<TrackSummary>) = withController { c ->
         if (Extras.kind(c.currentMediaItem) != PlayKind.Track) return@withController playTracks(tracks, QueueContext("tracks"))
         val ctx = queueContext(c)
-        c.addMediaItems(c.currentMediaItemIndex + 1, tracks.map { trackMediaItem(it, ctx) })
+        c.addMediaItems(c.currentMediaItemIndex + 1, tracks.map { trackMediaItem(it, ctx, covers = covers) })
     }
 
     override fun addToQueue(tracks: List<TrackSummary>) = withController { c ->
         if (Extras.kind(c.currentMediaItem) != PlayKind.Track) return@withController playTracks(tracks, QueueContext("tracks"))
         val ctx = queueContext(c)
-        c.addMediaItems(tracks.map { trackMediaItem(it, ctx) })
+        c.addMediaItems(tracks.map { trackMediaItem(it, ctx, covers = covers) })
     }
 
     override fun jumpTo(queueIndex: Int) = withController { c ->

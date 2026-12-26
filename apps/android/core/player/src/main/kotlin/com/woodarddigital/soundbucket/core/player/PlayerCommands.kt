@@ -23,8 +23,21 @@ object PlayerCommands {
     val SKIP_SEGMENT = SessionCommand(PREFIX + "SKIP_SEGMENT", Bundle.EMPTY)
     val UNDO_SKIP = SessionCommand(PREFIX + "UNDO_SKIP", Bundle.EMPTY)
 
+    /**
+     * The car's buttons. Android Auto only turns session-command buttons into custom actions (player-command buttons are
+     * dropped), so these say again what the player can already do: back and forward by the skip intervals, the next
+     * playback speed, like or unlike the current song, shuffle and repeat. They carry no arguments.
+     */
+    val CAR_BACK = SessionCommand(PREFIX + "CAR_BACK", Bundle.EMPTY)
+    val CAR_FORWARD = SessionCommand(PREFIX + "CAR_FORWARD", Bundle.EMPTY)
+    val CAR_SPEED = SessionCommand(PREFIX + "CAR_SPEED", Bundle.EMPTY)
+    val CAR_LIKE = SessionCommand(PREFIX + "CAR_LIKE", Bundle.EMPTY)
+    val CAR_SHUFFLE = SessionCommand(PREFIX + "CAR_SHUFFLE", Bundle.EMPTY)
+    val CAR_REPEAT = SessionCommand(PREFIX + "CAR_REPEAT", Bundle.EMPTY)
+
     val all: SessionCommands = SessionCommands.Builder()
         .add(PLAY_BOOK).add(PLAY_EPISODE).add(SET_SPEED).add(SET_SLEEP).add(START_RADIO).add(STOP_AUTOPLAY).add(RESTORE_LAST).add(SKIP_SEGMENT).add(UNDO_SKIP)
+        .add(CAR_BACK).add(CAR_FORWARD).add(CAR_SPEED).add(CAR_LIKE).add(CAR_SHUFFLE).add(CAR_REPEAT)
         .build()
 
     private const val ID = "id"

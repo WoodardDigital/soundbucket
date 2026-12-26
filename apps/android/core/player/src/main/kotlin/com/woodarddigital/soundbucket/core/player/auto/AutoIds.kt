@@ -23,10 +23,17 @@ object AutoIds {
     const val BOOKS = "books"
     const val BOOKS_RECENT = "books:recent"
     const val BOOKS_SERIES = "books:series"
+    /** Sermons live in the Books tab (the spoken-word one); the folder only exists when the user has sermons. */
+    const val SERMONS = "books:sermons"
+    const val SERMONS_BY_PREACHER = "sermons:preachers"
     const val MUSIC = "music"
     const val LIKED = "music:liked"
     const val PLAYLISTS = "music:playlists"
     const val ALBUMS = "music:albums"
+    const val ALBUMS_ALL = "music:albums:all"
+    const val ARTISTS = "music:artists"
+    /** The first row of Liked songs: plays the whole list shuffled. */
+    const val SHUFFLE_LIKED = "music:liked:shuffle"
     const val RADIO = "radio:current"
     const val PODCASTS = "podcasts"
     const val NEW_EPISODES = "podcasts:new"
@@ -36,8 +43,14 @@ object AutoIds {
     val TABS = listOf(CONTINUE, BOOKS, MUSIC, PODCASTS)
 
     private val FOLDERS = setOf(
-        ROOT, RECENT_ID, CONTINUE, DOWNLOADS, DL_BOOKS, DL_ALBUMS, DL_EPISODES, DL_SONGS, BOOKS, BOOKS_RECENT, BOOKS_SERIES, MUSIC, LIKED,
-        PLAYLISTS, ALBUMS, PODCASTS, NEW_EPISODES, SHOWS,
+        ROOT, RECENT_ID, CONTINUE, DOWNLOADS, DL_BOOKS, DL_ALBUMS, DL_EPISODES, DL_SONGS, BOOKS, BOOKS_RECENT, BOOKS_SERIES, SERMONS,
+        SERMONS_BY_PREACHER, MUSIC, LIKED, PLAYLISTS, ALBUMS, ALBUMS_ALL, ARTISTS, PODCASTS, NEW_EPISODES, SHOWS,
+    )
+
+    /** The folders whose contents change with the library or the account: the car is told to reload these (not the Recent slot, it is read per request). */
+    val REFRESHABLE = listOf(
+        ROOT, RECENT_ID, CONTINUE, DOWNLOADS, DL_BOOKS, DL_ALBUMS, DL_EPISODES, DL_SONGS, BOOKS, BOOKS_RECENT, BOOKS_SERIES, SERMONS,
+        SERMONS_BY_PREACHER, MUSIC, LIKED, PLAYLISTS, ALBUMS, ALBUMS_ALL, ARTISTS, PODCASTS, NEW_EPISODES, SHOWS,
     )
 
     fun book(id: String) = "book:$id"
@@ -46,6 +59,9 @@ object AutoIds {
     fun album(id: String) = "al:$id"
     fun playlist(id: String) = "pl:$id"
     fun show(id: String) = "show:$id"
+    fun sermon(id: String) = "sermon:$id"
+    fun preacher(id: String) = "preacher:${enc(id)}"
+    fun artist(id: String) = "ar:$id"
     fun track(list: String, listId: String, trackId: String) = "t:$list:${enc(listId)}:$trackId"
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -59,13 +75,18 @@ object AutoIds {
         data class Album(val id: String) : Node
         data class Playlist(val id: String) : Node
         data class Show(val id: String) : Node
+        data class Sermon(val id: String) : Node
+        data class Preacher(val id: String) : Node
+        data class Artist(val id: String) : Node
         data class Track(val list: String, val listId: String, val trackId: String) : Node
         data object Radio : Node
+        data object ShuffleLiked : Node
     }
 
     /** What [id] names, or null for anything this tree did not produce. */
     fun parse(id: String): Node? {
         if (id == RADIO) return Node.Radio
+        if (id == SHUFFLE_LIKED) return Node.ShuffleLiked
         if (id in FOLDERS) return Node.Folder(id)
         val kind = id.substringBefore(':', "")
         val rest = id.substringAfter(':', "")
@@ -77,6 +98,9 @@ object AutoIds {
             "al" -> Node.Album(rest)
             "pl" -> Node.Playlist(rest)
             "show" -> Node.Show(rest)
+            "sermon" -> Node.Sermon(rest)
+            "preacher" -> runCatching { Node.Preacher(dec(rest)) }.getOrNull()
+            "ar" -> Node.Artist(rest)
             "t" -> {
                 val parts = rest.split(':', limit = 3)
                 if (parts.size == 3 && parts[0] in LISTS && parts[2].isNotEmpty()) {

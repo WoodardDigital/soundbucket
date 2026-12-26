@@ -16,6 +16,25 @@ enum class ControllerAccess {
     TransportOnly,
 }
 
+/** The answer to a browse or search from a caller. */
+enum class BrowseGate {
+    Allow,
+
+    /** A trusted caller while nobody is signed in: answered with an authentication error that tells the car to sign in on the phone. */
+    SignIn,
+    Deny,
+}
+
+/** Browse and search: the app always, a trusted caller once signed in (before that it is told to sign in), anyone else never. */
+fun browseGate(access: ControllerAccess, signedOut: Boolean): BrowseGate = when (access) {
+    ControllerAccess.Own -> BrowseGate.Allow
+    ControllerAccess.Full -> if (signedOut) BrowseGate.SignIn else BrowseGate.Allow
+    ControllerAccess.TransportOnly -> BrowseGate.Deny
+}
+
+/** Player commands, once the caller holds them: the app always, anyone else only while signed in. */
+fun playerCommandsAllowed(access: ControllerAccess, signedOut: Boolean): Boolean = access == ControllerAccess.Own || !signedOut
+
 /** Facts about a caller that only the platform can answer. A fake in tests. */
 interface CallerVerifier {
     /** True when [uid] belongs to [packageName] (a controller's self-reported package is not trusted by itself). */

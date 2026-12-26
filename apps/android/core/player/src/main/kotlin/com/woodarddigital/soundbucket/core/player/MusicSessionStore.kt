@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import com.woodarddigital.soundbucket.core.player.auto.CoverUris
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -86,7 +87,7 @@ object MusicSessionStore {
         )
     }
 
-    fun restore(raw: String?, now: Long): RestoredMusic? {
+    fun restore(raw: String?, now: Long, covers: CoverUris? = null): RestoredMusic? {
         val s = raw?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() } ?: return null
         if (s.v != 1 || now - s.savedAt > MAX_AGE_MS || s.tracks.isEmpty()) return null
         val items = s.tracks.map { t ->
@@ -109,7 +110,7 @@ object MusicSessionStore {
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.title).setArtist(t.artist).setAlbumTitle(t.album).setAlbumArtist(t.albumArtist)
-                        .setArtworkUri(Uri.parse(com.woodarddigital.soundbucket.core.network.coverUrl(t.albumId, t.coverHash, com.woodarddigital.soundbucket.core.network.CoverSize.Full)))
+                        .setArtworkUri(covers?.full(t.albumId, t.coverHash) ?: Uri.parse(com.woodarddigital.soundbucket.core.network.coverUrl(t.albumId, t.coverHash, com.woodarddigital.soundbucket.core.network.CoverSize.Full)))
                         .setIsPlayable(true).setIsBrowsable(false).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
                         .setExtras(extras).build(),
                 )

@@ -8,6 +8,7 @@ import com.woodarddigital.soundbucket.core.model.EpisodeSummary
 import com.woodarddigital.soundbucket.core.model.ItemDetail
 import com.woodarddigital.soundbucket.core.model.TrackSummary
 import com.woodarddigital.soundbucket.core.network.CoverSize
+import com.woodarddigital.soundbucket.core.player.auto.CoverUris
 import com.woodarddigital.soundbucket.core.network.coverUrl
 
 /** `kind` of the item that is loaded. */
@@ -57,9 +58,17 @@ object Extras {
     }
 }
 
+/**
+ * Where a loaded item's artwork comes from. With [covers] it is a content URI of our own provider, the only kind a head unit
+ * can load (it cannot send the bearer token); the app's own Coil loader reads the same URI through the provider. Without it
+ * (tests, previews) it is the cover URL, which only the app's image loader can fetch.
+ */
+private fun artwork(covers: CoverUris?, id: String, hash: String?): Uri =
+    covers?.full(id, hash) ?: Uri.parse(coverUrl(id, hash, CoverSize.Full))
+
 fun trackArtists(t: TrackSummary): String = t.artists.joinToString(", ") { it.name }.ifEmpty { t.albumArtist.name }
 
-fun trackMediaItem(t: TrackSummary, context: QueueContext, autoplay: Boolean = false): MediaItem {
+fun trackMediaItem(t: TrackSummary, context: QueueContext, autoplay: Boolean = false, covers: CoverUris? = null): MediaItem {
     val extras = Bundle().apply {
         putString(Extras.KIND, PlayKind.Track.wire)
         putString(Extras.TRACK_ID, t.id)
@@ -83,7 +92,7 @@ fun trackMediaItem(t: TrackSummary, context: QueueContext, autoplay: Boolean = f
                 .setArtist(trackArtists(t))
                 .setAlbumTitle(t.albumTitle)
                 .setAlbumArtist(t.albumArtist.name)
-                .setArtworkUri(Uri.parse(coverUrl(t.albumId, t.coverHash, CoverSize.Full)))
+                .setArtworkUri(artwork(covers, t.albumId, t.coverHash))
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -94,7 +103,7 @@ fun trackMediaItem(t: TrackSummary, context: QueueContext, autoplay: Boolean = f
 }
 
 /** The one item a whole book (all its files) is presented as. Its uri is only a label: the media source is built from the files. */
-fun bookMediaItem(d: ItemDetail): MediaItem {
+fun bookMediaItem(d: ItemDetail, covers: CoverUris? = null): MediaItem {
     val authors = d.authors.joinToString(", ") { it.name }
     val extras = Bundle().apply {
         putString(Extras.KIND, PlayKind.Book.wire)
@@ -112,7 +121,7 @@ fun bookMediaItem(d: ItemDetail): MediaItem {
                 .setTitle(d.title)
                 .setArtist(authors)
                 .setAlbumTitle(d.title)
-                .setArtworkUri(Uri.parse(coverUrl(d.id, d.coverHash, CoverSize.Full)))
+                .setArtworkUri(artwork(covers, d.id, d.coverHash))
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
@@ -122,7 +131,7 @@ fun bookMediaItem(d: ItemDetail): MediaItem {
         .build()
 }
 
-fun episodeMediaItem(e: EpisodeSummary, durationMs: Long): MediaItem {
+fun episodeMediaItem(e: EpisodeSummary, durationMs: Long, covers: CoverUris? = null): MediaItem {
     val extras = Bundle().apply {
         putString(Extras.KIND, PlayKind.Episode.wire)
         putString(Extras.EPISODE_ID, e.id)
@@ -140,7 +149,7 @@ fun episodeMediaItem(e: EpisodeSummary, durationMs: Long): MediaItem {
                 .setTitle(e.title)
                 .setArtist(e.podcastTitle)
                 .setAlbumTitle(e.podcastTitle)
-                .setArtworkUri(Uri.parse(coverUrl(e.podcastId, e.coverHash, CoverSize.Full)))
+                .setArtworkUri(artwork(covers, e.podcastId, e.coverHash))
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)

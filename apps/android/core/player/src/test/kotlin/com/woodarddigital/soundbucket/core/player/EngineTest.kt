@@ -238,6 +238,15 @@ class EngineTest {
         assertTrue(notices.isEmpty())
     }
 
+    @Test fun whatTheEngineLoadsCarriesProviderArtworkSoAHeadUnitCanShowIt() {
+        spoken.books["b1"] = ItemDetail(id = "b1", libraryId = "l", title = "Book", durationMs = 1_000, coverHash = "h1", files = listOf(ItemFile("f1", 0, 0, 1_000)))
+        runBlocking { engine.playBook("b1", autoplay = false) }
+        val art = exo.currentMediaItem!!.mediaMetadata.artworkUri!!
+        assertEquals("content", art.scheme)
+        assertTrue(art.authority!!.endsWith(".covers"))
+        assertEquals("h1", art.getQueryParameter("v"))
+    }
+
     @Test fun onlineButUnreachableWaitsAfterTheQuickRetriesInsteadOfSkipping() {
         api.unreachable = true
         val notices = mutableListOf<String>()

@@ -7,6 +7,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaConstants
 import com.woodarddigital.soundbucket.core.model.AlbumSummary
 import com.woodarddigital.soundbucket.core.model.ArtistRef
+import com.woodarddigital.soundbucket.core.model.ArtistSummary
+import com.woodarddigital.soundbucket.core.model.SermonSummary
 import com.woodarddigital.soundbucket.core.model.ContinueListeningEntry
 import com.woodarddigital.soundbucket.core.model.EpisodeProgress
 import com.woodarddigital.soundbucket.core.model.EpisodeSummary
@@ -45,6 +47,13 @@ class FakeAutoSource : AutoLibrarySource {
     var showList: List<PodcastSummary> = emptyList()
     var showEpisodes: Map<String, List<EpisodeSummary>> = emptyMap()
     var downloadedEpisodeList: List<EpisodeSummary> = emptyList()
+    var artistList: List<ArtistSummary> = emptyList()
+    var artistAlbums: Map<String, List<AlbumSummary>> = emptyMap()
+    var genreMap: Map<String, List<TrackSummary>> = emptyMap()
+    var cachedEpisodes: List<EpisodeSummary> = emptyList()
+    var sermonList: List<SermonSummary> = emptyList()
+    var refreshedSomething = false
+    var refreshCalls = 0
 
     override suspend fun continueListening() = continueEntries
     override suspend fun recentBooks() = books.sortedByDescending { it.addedAt }
@@ -64,7 +73,16 @@ class FakeAutoSource : AutoLibrarySource {
     override suspend fun downloadedEpisodes() = downloadedEpisodeList
     override suspend fun searchBooks(term: String) = books.filter { it.title.contains(term, true) }
     override suspend fun searchAlbums(term: String) = albums.filter { it.title.contains(term, true) }
-    override suspend fun searchTracks(term: String) = albumTracks.values.flatten().filter { it.title.contains(term, true) }
+    override suspend fun searchTracks(term: String) = (albumTracks.values.flatten() + liked).distinctBy { it.id }
+        .filter { t -> t.title.contains(term, true) || t.artists.any { it.name.contains(term, true) } }
+    override suspend fun allAlbums() = albums.sortedBy { it.title }
+    override suspend fun artists() = artistList
+    override suspend fun genreTracks(name: String) = genreMap.entries.firstOrNull { it.key.equals(name, true) }?.value.orEmpty()
+    override suspend fun artist(id: String) = artistList.firstOrNull { it.id == id }?.let { it to artistAlbums[id].orEmpty() }
+    override suspend fun episode(id: String) = (cachedEpisodes + latest + downloadedEpisodeList + showEpisodes.values.flatten()).firstOrNull { it.id == id }
+    override suspend fun sermons() = sermonList
+    override suspend fun sermon(id: String) = sermonList.firstOrNull { it.id == id }
+    override suspend fun refreshStale(): Boolean { refreshCalls++; return refreshedSomething }
     override suspend fun searchShows(term: String) = showList.filter { it.title.contains(term, true) }
 }
 
@@ -160,7 +178,7 @@ class AutoBrowseTreeTest {
 
     @Test fun musicHasLikedPlaylistsAlbumsAndRadio() {
         val m = kids(AutoIds.MUSIC)!!
-        assertEquals(listOf("music:liked", "music:playlists", "music:albums", "radio:current"), ids(m))
+        assertEquals(listOf("music:liked", "music:playlists", "music:albums", "music:albums:all", "music:artists", "radio:current"), ids(m))
         val radio = m.last()
         assertTrue(radio.mediaMetadata.isPlayable == true && radio.mediaMetadata.isBrowsable == false)
     }
@@ -200,8 +218,10 @@ class AutoBrowseTreeTest {
         val p1 = kids(AutoIds.LIKED, 1, 100)!!
         val p2 = kids(AutoIds.LIKED, 2, 100)!!
         val p3 = kids(AutoIds.LIKED, 3, 100)!!
-        assertEquals(listOf(100, 100, 50, 0), listOf(p0.size, p1.size, p2.size, p3.size))
-        assertEquals("t:liked:-:t101", p1.first().mediaId)
+        // the first row is "Shuffle all liked", so the songs start one place later
+        assertEquals(listOf(100, 100, 51, 0), listOf(p0.size, p1.size, p2.size, p3.size))
+        assertEquals(AutoIds.SHUFFLE_LIKED, p0.first().mediaId)
+        assertEquals("t:liked:-:t100", p1.first().mediaId)
         assertEquals("t:liked:-:t250", p2.last().mediaId)
     }
 

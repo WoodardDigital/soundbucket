@@ -98,4 +98,21 @@ class SanitizeOwnItemsTest {
     @Test fun anItemWithNoIdAndNoUriIsDropped() {
         assertNull(sanitizeOwnItems(listOf(MediaItem.Builder().setMediaMetadata(MediaMetadata.EMPTY).build())).firstOrNull())
     }
+
+    @Test fun signedOutATrustedCallerIsToldToSignInAndAnyoneElseIsDenied() {
+        assertEquals(BrowseGate.SignIn, browseGate(ControllerAccess.Full, signedOut = true))
+        assertEquals(BrowseGate.Deny, browseGate(ControllerAccess.TransportOnly, signedOut = true))
+        assertEquals(BrowseGate.Deny, browseGate(ControllerAccess.TransportOnly, signedOut = false))
+        assertEquals(BrowseGate.Allow, browseGate(ControllerAccess.Own, signedOut = true))
+    }
+
+    @Test fun signingInOpensBrowseAndTheCommandsWithoutAReconnect() {
+        // the gate is read on every call, so the same Full connection goes from "sign in" to "allow" when the token appears
+        assertEquals(BrowseGate.SignIn, browseGate(ControllerAccess.Full, signedOut = true))
+        assertEquals(BrowseGate.Allow, browseGate(ControllerAccess.Full, signedOut = false))
+        assertEquals(false, playerCommandsAllowed(ControllerAccess.Full, signedOut = true))
+        assertEquals(true, playerCommandsAllowed(ControllerAccess.Full, signedOut = false))
+        assertEquals(true, playerCommandsAllowed(ControllerAccess.Own, signedOut = true))
+        assertEquals(false, playerCommandsAllowed(ControllerAccess.TransportOnly, signedOut = true))
+    }
 }

@@ -1,6 +1,10 @@
 package com.woodarddigital.soundbucket.core.player
 
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -13,6 +17,7 @@ import com.woodarddigital.soundbucket.core.network.CoverSize
 import com.woodarddigital.soundbucket.core.network.SessionEvents
 import com.woodarddigital.soundbucket.core.network.buildOkHttpClient
 import com.woodarddigital.soundbucket.core.network.coverUrl
+import com.woodarddigital.soundbucket.core.player.auto.CoverUris
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -34,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
@@ -98,6 +104,26 @@ class CoilBitmapLoaderTest {
         val future = loader.loadBitmap(Uri.parse(coverUrl("missing", null, CoverSize.Full)))
         val error = runCatching { future.get(10, TimeUnit.SECONDS) }.exceptionOrNull()
         assertNotNull(error)
+    }
+
+    /** Stands in for CoverProvider: serves one image file for any URI. */
+    class ImageProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = "image/png"
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<out String>?) = 0
+        override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
+        companion object { lateinit var file: File }
+    }
+
+    @Test fun aProviderCoverUriLoadsThroughCoilWithNoRequestToTheServer() {
+        ImageProvider.file = File(tmp.root, "cover.png").apply { writeBytes(png) }
+        Robolectric.buildContentProvider(ImageProvider::class.java).create("com.test.covers")
+        val bitmap = loader.loadBitmap(CoverUris("com.test.covers").full("album-1", "abc")).get(10, TimeUnit.SECONDS)
+        assertEquals(8, bitmap.width)
+        assertEquals(0, server.requestCount)
     }
 
     @Test fun decodeBitmapReadsBytes() {

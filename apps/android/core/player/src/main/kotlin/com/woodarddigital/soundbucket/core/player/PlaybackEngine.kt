@@ -17,6 +17,7 @@ import com.woodarddigital.soundbucket.core.data.OutboxWriter
 import com.woodarddigital.soundbucket.core.model.RadioSeed
 import com.woodarddigital.soundbucket.core.model.TargetType
 import com.woodarddigital.soundbucket.core.model.TrackSummary
+import com.woodarddigital.soundbucket.core.player.auto.CoverUris
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -64,6 +65,9 @@ class PlaybackEngine(
 ) : Player.Listener, SpokenInfo {
 
     private val main = Handler(Looper.getMainLooper())
+
+    /** Artwork of what this engine loads is a content URI of our cover provider, so a head unit can show it. */
+    private val covers = CoverUris(CoverUris.authorityOf(context.packageName))
 
     override var skipBackMs: Long = PlayerSettings.DEFAULT_SKIP_BACK_MS
         private set
@@ -176,7 +180,7 @@ class PlaybackEngine(
         exo.playbackParameters = PlaybackParameters(speed, 1f)
         hub.setSpeed(speed)
         bookFiles.put(detail)
-        exo.setMediaItems(listOf(bookMediaItem(detail)), 0, start)
+        exo.setMediaItems(listOf(bookMediaItem(detail, covers)), 0, start)
         activeKind = PlayKind.Book
         val downloaded = detail.files.firstOrNull()?.let { local.localFile(MediaRef.BookFile(itemId, it.id)) } != null
         progress.begin(SpokenTarget(TargetType.BOOK, itemId, streamed = !downloaded), start)
@@ -215,7 +219,7 @@ class PlaybackEngine(
         exo.repeatMode = Player.REPEAT_MODE_OFF
         exo.playbackParameters = PlaybackParameters(speed, 1f)
         hub.setSpeed(speed)
-        exo.setMediaItems(listOf(episodeMediaItem(detail.toSummary(), duration)), 0, start)
+        exo.setMediaItems(listOf(episodeMediaItem(detail.toSummary(), duration, covers)), 0, start)
         activeKind = PlayKind.Episode
         val downloaded = local.localFile(MediaRef.Episode(episodeId)) != null
         progress.begin(SpokenTarget(TargetType.EPISODE, episodeId, streamed = !downloaded), start)
@@ -237,7 +241,7 @@ class PlaybackEngine(
         autoplayDisabled = true
         exo.shuffleModeEnabled = false
         exo.repeatMode = Player.REPEAT_MODE_OFF
-        exo.setMediaItems(batch.tracks.map { trackMediaItem(it, ctx) }, 0, 0)
+        exo.setMediaItems(batch.tracks.map { trackMediaItem(it, ctx, covers = covers) }, 0, 0)
         exo.prepare()
         exo.playWhenReady = true
         return true
@@ -246,7 +250,7 @@ class PlaybackEngine(
     /** Switch to the stored music session paused (cold start). Returns false when there is none. */
     suspend fun restoreLast(): Boolean {
         if (exo.mediaItemCount > 0) return true
-        MusicSessionStore.restore(settings.musicSession(), now())?.let { s ->
+        MusicSessionStore.restore(settings.musicSession(), now(), covers)?.let { s ->
             beforeReplace()
             exo.shuffleModeEnabled = s.shuffle
             exo.repeatMode = when (s.repeat) { "all" -> Player.REPEAT_MODE_ALL; "one" -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
@@ -604,7 +608,7 @@ class PlaybackEngine(
     }
 
     private fun append(tracks: List<TrackSummary>, ctx: QueueContext, autoplay: Boolean) {
-        exo.addMediaItems(tracks.map { trackMediaItem(it, ctx, autoplay) })
+        exo.addMediaItems(tracks.map { trackMediaItem(it, ctx, autoplay, covers) })
         updateUpcoming()
     }
 
