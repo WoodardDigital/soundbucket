@@ -15,6 +15,7 @@ import {
 } from "./progress-queue";
 
 const p = (itemId: string, at: number, pos = 1000, listened?: number): ProgressQueueEntry => ({
+  userId: "u1",
   itemId,
   body: {
     positionMs: pos,
@@ -51,12 +52,14 @@ describe("mergeProgress", () => {
 describe("mergeBookmark", () => {
   it("latest op per bookmark wins, ties go to the incoming entry", () => {
     const up = {
+      userId: "u1",
       id: "b",
       op: "upsert" as const,
       clientUpdatedAt: 5,
       body: { itemId: "i", positionMs: 1, note: "", clientUpdatedAt: 5 },
     };
     const del = {
+      userId: "u1",
       id: "b",
       op: "delete" as const,
       clientUpdatedAt: 5,
@@ -82,7 +85,7 @@ describe("queue in IndexedDB", () => {
     await queueProgress(p("a", 1, 100, 1000));
     await queueProgress(p("a", 2, 200, 2000));
     await queueProgress(p("b", 3, 300));
-    const snap = await snapshotQueue();
+    const snap = await snapshotQueue("u1");
     expect(snap.progress).toHaveLength(2);
     const a = snap.progress.find((e) => e.itemId === "a");
     expect(a?.body.positionMs).toBe(200);
@@ -92,18 +95,20 @@ describe("queue in IndexedDB", () => {
   it("builds the sync body", async () => {
     await queueProgress(p("a", 1));
     await queueBookmark({
+      userId: "u1",
       id: "bk",
       op: "upsert",
       clientUpdatedAt: 2,
       body: { itemId: "a", positionMs: 5, note: "n", clientUpdatedAt: 2 },
     });
     await queueBookmark({
+      userId: "u1",
       id: "bd",
       op: "delete",
       clientUpdatedAt: 3,
       body: { clientUpdatedAt: 3 },
     });
-    const req = toSyncRequest(await snapshotQueue());
+    const req = toSyncRequest(await snapshotQueue("u1"));
     expect(req.progress[0]).toMatchObject({ itemId: "a", deviceId: "d" });
     expect(req.bookmarks).toContainEqual({ op: "delete", id: "bd", clientUpdatedAt: 3 });
     expect(req.bookmarks).toContainEqual(
@@ -159,7 +164,7 @@ describe("interpretSyncResponse", () => {
   it("removeSettled keeps an entry rewritten while the request was in flight", async () => {
     await queueProgress(p("a", 1));
     await queueProgress(p("b", 1));
-    const snap = await snapshotQueue();
+    const snap = await snapshotQueue("u1");
     await queueProgress(p("a", 50, 9999)); // newer write during the flight
     await removeSettled(snap, {
       doneProgress: ["a", "b"],

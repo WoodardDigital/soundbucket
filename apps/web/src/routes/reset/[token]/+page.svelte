@@ -4,16 +4,19 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { ApiError, api } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import PasskeysLeft from "$lib/auth/PasskeysLeft.svelte";
 import PasswordField from "$lib/auth/PasswordField.svelte";
+import { passkeysLeft } from "$lib/auth/passkeys";
 import Icon from "$lib/ui/Icon.svelte";
 
-type View = "form" | "expired";
+type View = "form" | "done" | "expired";
 
 let view = $state<View>("form");
 let password = $state("");
 let confirm = $state("");
 let busy = $state(false);
 let error = $state("");
+let left = $state<number | null>(null);
 
 const token = $derived(page.params.token ?? "");
 const mismatch = $derived(confirm.length > 0 && confirm !== password);
@@ -29,8 +32,12 @@ async function submit(e: Event) {
   busy = true;
   error = "";
   try {
-    await api.resetPassword(token, password);
-    await goto("/login?reset=1");
+    const res = await api.resetPassword(token, password);
+    // Passkeys survive a reset: when there are any, say so before moving on (the count comes from
+    // the server; there is no session here to read it from).
+    left = passkeysLeft(res);
+    if (left) view = "done";
+    else await goto("/login?reset=1");
   } catch (err) {
     if (err instanceof ApiError && (err.status === 410 || err.code === "invalid_reset_token")) {
       view = "expired";
@@ -83,6 +90,11 @@ async function submit(e: Event) {
         {busy ? "Saving..." : "Set password"}
       </button>
     </form>
+  {:else if view === "done"}
+    <h1 class="head">Password set</h1>
+    <p class="lead">Sign in with your new password.</p>
+    <PasskeysLeft count={left} />
+    <a class="back" href="/login?reset=1">Continue to sign in</a>
   {:else}
     <div class="expired" role="alert">
       <Icon name="alert" size={40} />

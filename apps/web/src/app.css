@@ -1,7 +1,4 @@
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/space-grotesk";
-@import "@fontsource-variable/fraunces";
-@import "@fontsource-variable/roboto";
+@import "./fonts.css";
 
 /*
  * Themes (docs/THEMES-SPEC.md §3). The root carries data-theme (modern | classic) and, for classic,
@@ -65,7 +62,6 @@
   --fab-text: var(--on-accent);
   --font-body: "Inter Variable", Inter, system-ui, sans-serif;
   --font-display: "Space Grotesk Variable", "Space Grotesk", sans-serif;
-  --font-serif: "Fraunces Variable", Fraunces, serif;
   /* --col: reading width (forms, settings, sheets); --page-max: widest content on tablet/desktop. */
   --col: 720px;
   --page-max: 1280px;

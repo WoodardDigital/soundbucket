@@ -19,6 +19,8 @@ const prog = (id: string) => ({
   itemId: id,
   body: { positionMs: 5, durationMs: 100, isFinished: false, clientUpdatedAt: 1, deviceId: "d" },
 });
+/** The entry as queued by user u1. */
+const mine = <T>(e: T): T & { userId: string } => ({ ...e, userId: "u1" });
 const resp = (plays: SyncResponse["plays"]): SyncResponse => ({
   progress: [],
   bookmarks: [],
@@ -28,6 +30,7 @@ const resp = (plays: SyncResponse["plays"]): SyncResponse => ({
 function make(send: (b: SyncRequest) => Promise<SyncResponse>) {
   return new SyncManager({
     send,
+    userId: () => "u1",
     now: () => 1_000_000,
     online: () => true,
     setTimer: () => 1,
@@ -42,16 +45,16 @@ beforeEach(async () => {
 
 describe("play queue", () => {
   it("is part of the snapshot and the queue size; a replay overwrites itself", async () => {
-    await queuePlay(play("p1"));
-    await queuePlay(play("p1"));
-    await queuePlay(play("p2"));
-    expect((await snapshotQueue()).plays).toHaveLength(2);
-    expect(await queueSize()).toBe(2);
+    await queuePlay(mine(play("p1")));
+    await queuePlay(mine(play("p1")));
+    await queuePlay(mine(play("p2")));
+    expect((await snapshotQueue("u1")).plays).toHaveLength(2);
+    expect(await queueSize("u1")).toBe(2);
   });
 
   it("plays go out in the same POST /api/sync as progress", async () => {
-    await queueProgress(prog("a"));
-    await queuePlay(play("p1"));
+    await queueProgress(mine(prog("a")));
+    await queuePlay(mine(play("p1")));
     const send = vi.fn(async (b: SyncRequest) => ({
       progress: b.progress.map((p) => ({
         itemId: p.itemId,
@@ -66,25 +69,25 @@ describe("play queue", () => {
     expect(await make(send).flush()).toBe("synced");
     expect(send.mock.calls[0]?.[0].plays).toHaveLength(1);
     expect(send.mock.calls[0]?.[0].progress).toHaveLength(1);
-    expect(await queueSize()).toBe(0);
+    expect(await queueSize("u1")).toBe(0);
   });
 
   it("recorded true and recorded false both remove the entry", async () => {
-    await queuePlay(play("p1"));
-    await queuePlay(play("p2"));
+    await queuePlay(mine(play("p1")));
+    await queuePlay(mine(play("p2")));
     await make(async () =>
       resp([
         { clientId: "p1", recorded: true, error: null },
         { clientId: "p2", recorded: false, error: null },
       ]),
     ).flush();
-    expect(await queueSize()).toBe(0);
+    expect(await queueSize("u1")).toBe(0);
   });
 
   it("not_found and invalid_request drop the entry; other per-entry errors keep it", async () => {
-    await queuePlay(play("gone"));
-    await queuePlay(play("bad"));
-    await queuePlay(play("later"));
+    await queuePlay(mine(play("gone")));
+    await queuePlay(mine(play("bad")));
+    await queuePlay(mine(play("later")));
     await make(async () =>
       resp([
         { clientId: "gone", recorded: false, error: { code: "not_found" } },
@@ -92,12 +95,12 @@ describe("play queue", () => {
         { clientId: "later", recorded: false, error: { code: "internal" } },
       ]),
     ).flush();
-    const left = (await snapshotQueue()).plays?.map((p) => p.clientId);
+    const left = (await snapshotQueue("u1")).plays?.map((p) => p.clientId);
     expect(left).toEqual(["later"]);
   });
 
   it("network errors and 5xx keep the entries", async () => {
-    await queuePlay(play("p1"));
+    await queuePlay(mine(play("p1")));
     expect(
       await make(async () => {
         throw new ApiError({ kind: "network" });
@@ -108,21 +111,21 @@ describe("play queue", () => {
         throw new ApiError({ kind: "http", status: 503, code: "unavailable" });
       }).flush(),
     ).toBe("retry");
-    expect(await queueSize()).toBe(1);
+    expect(await queueSize("u1")).toBe(1);
   });
 
   it("401 pauses the queue and keeps the entries", async () => {
-    await queuePlay(play("p1"));
+    await queuePlay(mine(play("p1")));
     const m = make(async () => {
       throw new ApiError({ kind: "http", status: 401, code: "unauthorized" });
     });
     expect(await m.flush()).toBe("paused");
     expect(m.paused).toBe(true);
-    expect(await queueSize()).toBe(1);
+    expect(await queueSize("u1")).toBe(1);
   });
 
   it("a queue of only plays is not 'empty'", async () => {
-    await queuePlay(play("p1"));
+    await queuePlay(mine(play("p1")));
     const send = vi.fn(async () => resp([{ clientId: "p1", recorded: true, error: null }]));
     expect(await make(send).flush()).toBe("synced");
     expect(send).toHaveBeenCalledOnce();
@@ -132,8 +135,8 @@ describe("play queue", () => {
 describe("pagehide keepalive body", () => {
   it("stays under the limit, progress first, then plays", () => {
     const send = vi.fn(() => true);
-    const progress = Array.from({ length: 300 }, (_, i) => prog(`item-${i}`));
-    const plays = Array.from({ length: 800 }, (_, i) => play(`p-${i}`));
+    const progress = Array.from({ length: 300 }, (_, i) => mine(prog(`item-${i}`)));
+    const plays = Array.from({ length: 800 }, (_, i) => mine(play(`p-${i}`)));
     beaconFlush({ progress, bookmarks: [], plays }, send);
     const init = (send.mock.calls[0] as unknown as [string, { body: string }])[1];
     expect(new TextEncoder().encode(init.body).length).toBeLessThanOrEqual(KEEPALIVE_BODY_LIMIT);
@@ -146,7 +149,9 @@ describe("pagehide keepalive body", () => {
 
   it("sends plays alone when that is all there is", () => {
     const send = vi.fn(() => true);
-    expect(beaconFlush({ progress: [], bookmarks: [], plays: [play("p1")] }, send)).toBe(true);
+    expect(beaconFlush({ progress: [], bookmarks: [], plays: [mine(play("p1"))] }, send)).toBe(
+      true,
+    );
   });
 });
 
@@ -168,7 +173,7 @@ describe("IndexedDB version 2 upgrade", () => {
     v1.close();
 
     const db = await getDb();
-    expect(db.version).toBe(3);
+    expect(db.version).toBe(4);
     expect([...db.objectStoreNames].sort()).toEqual(
       [
         "bookSpeed",

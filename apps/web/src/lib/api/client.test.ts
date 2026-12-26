@@ -43,7 +43,7 @@ describe("request", () => {
       retryAfterSec: 120,
       kind: "http",
     });
-    expect(errorMessage(err)).toBe("Too many attempts, try again in 2 min");
+    expect(errorMessage(err)).toBe("Too many attempts. Try again in 2 minutes.");
   });
 
   it("a network failure is kind=network and reports the network state", async () => {
@@ -80,12 +80,27 @@ describe("request", () => {
     expect(errorMessage(err)).toMatch(/server had a problem/);
   });
 
-  it("schema mismatches become bad_response", async () => {
-    const f = vi.fn(async () => json(200, { nope: 1 }));
-    const schema = { safeParse: () => ({ success: false }) };
-    const err = (await request("/api/x", { fetchImpl: f as unknown as typeof fetch, schema }).catch(
-      (e) => e,
-    )) as ApiError;
+  it("a response without the expected keys becomes bad_response", async () => {
+    for (const body of [{ nope: 1 }, { items: "x" }, null, "text", [1]]) {
+      const f = vi.fn(async () => json(200, body));
+      const err = (await request("/api/x", {
+        fetchImpl: f as unknown as typeof fetch,
+        expect: ["items[]"],
+      }).catch((e) => e)) as ApiError;
+      expect(err.code, JSON.stringify(body)).toBe("bad_response");
+    }
+    const ok = vi.fn(async () => json(200, { items: [], extra: 1 }));
+    expect(
+      await request("/api/x", { fetchImpl: ok as unknown as typeof fetch, expect: ["items[]"] }),
+    ).toEqual({ items: [], extra: 1 });
+  });
+
+  it("an object key must be present and not null", async () => {
+    const f = vi.fn(async () => json(200, { user: null }));
+    const err = (await request("/api/x", {
+      fetchImpl: f as unknown as typeof fetch,
+      expect: ["user"],
+    }).catch((e) => e)) as ApiError;
     expect(err.code).toBe("bad_response");
   });
 
@@ -157,10 +172,10 @@ describe("shares list", () => {
     expect(res.shares.map((s) => s.kind)).toEqual(["track", "hologram"]);
   });
 
-  it("still rejects a list that is otherwise malformed", async () => {
+  it("still rejects a response without the list", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => json(200, { limits, shares: [{ ...share("a", "hologram"), id: 5 }] })),
+      vi.fn(async () => json(200, { limits, shares: { a: share("a", "hologram") } })),
     );
     await expect(api.shares()).rejects.toMatchObject({ code: "bad_response" });
   });
@@ -174,5 +189,21 @@ describe("shares list", () => {
     );
     const err = await api.createShare({ kind: "playlist", id: "p" }).catch((e) => e);
     expect(err).toMatchObject({ code: "playlist_too_long", maxTracks: 150 });
+  });
+});
+
+describe("step-up errors", () => {
+  it("keeps the factors of a step_up_required answer", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { code: "step_up_required", message: "x", factors: ["password", "totp"] },
+          }),
+          { status: 403 },
+        ),
+    ) as unknown as typeof fetch;
+    const err = (await request("/api/x", { fetchImpl }).catch((e) => e)) as ApiError;
+    expect(err.factors).toEqual(["password", "totp"]);
   });
 });

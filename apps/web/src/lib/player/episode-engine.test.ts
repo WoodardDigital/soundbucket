@@ -10,6 +10,7 @@ import type {
 } from "@soundbucket/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
+import { session } from "../auth/session.svelte";
 import { downloads } from "../offline/downloads.svelte";
 import { episodeDownloads } from "../offline/episode-downloads.svelte";
 import { getBookSpeed, resetDbForTests } from "../offline/idb";
@@ -23,6 +24,11 @@ import { episodeDetail } from "../testing/podcast-fixtures";
 import { player } from "./engine.svelte";
 import { playerMode } from "./mode.svelte";
 import { type MusicEngineDeps, MusicPlayer } from "./music-engine.svelte";
+
+// Queued progress belongs to the signed-in account.
+beforeEach(() => {
+  session.offlineUser = { id: "u1", username: "u1", displayName: null };
+});
 
 // Offline copies are off by default (null = not on disk); tests that want one set a File.
 vi.mock("../offline/opfs", async (orig) => ({
@@ -74,7 +80,7 @@ function musicPlayer(): MusicPlayer {
     suspendBook: async () => {
       await player.suspendForMusic();
       events.push("suspended");
-      atSuspend = await getQueuedProgress("e1");
+      atSuspend = await getQueuedProgress("u1", "e1");
     },
     streams: async (ids) => ({
       expiresAt: now + 3_600_000,
@@ -202,6 +208,7 @@ describe("loading an episode", () => {
     expect(player.positionMs).toBe(90_000);
     // a newer queued write wins over both
     await queueProgress({
+      userId: "u1",
       itemId: "r3",
       targetType: "episode",
       body: {
@@ -228,8 +235,8 @@ describe("loading an episode", () => {
   it("writes progress as an episode through the queue and sync", async () => {
     await player.loadEpisode(episodeDetail({ id: "e1" }), { startMs: 10_000, autoplay: true });
     player.pause();
-    await vi.waitFor(async () => expect(await getQueuedProgress("e1")).toBeDefined());
-    const q = await getQueuedProgress("e1");
+    await vi.waitFor(async () => expect(await getQueuedProgress("u1", "e1")).toBeDefined());
+    const q = await getQueuedProgress("u1", "e1");
     expect(q?.targetType).toBe("episode");
     expect(q?.body).toMatchObject({
       positionMs: 10_000,
@@ -237,7 +244,7 @@ describe("loading an episode", () => {
       isFinished: false,
       streamed: true,
     });
-    const snap = await snapshotQueue();
+    const snap = await snapshotQueue("u1");
     expect(snap.progress.map((p) => p.itemId)).toEqual(["e1"]);
   });
 
@@ -251,9 +258,9 @@ describe("loading an episode", () => {
     await player.loadEpisode(episodeDetail({ id: "e1" }), { startMs: 10_000, autoplay: true });
     expect(player.offlineSource).toBe(true);
     player.pause();
-    await vi.waitFor(async () => expect(await getQueuedProgress("e1")).toBeDefined());
-    expect((await getQueuedProgress("e1"))?.body.streamed).toBe(false);
-    expect((await snapshotQueue()).progress[0]).toMatchObject({ body: { streamed: false } });
+    await vi.waitFor(async () => expect(await getQueuedProgress("u1", "e1")).toBeDefined());
+    expect((await getQueuedProgress("u1", "e1"))?.body.streamed).toBe(false);
+    expect((await snapshotQueue("u1")).progress[0]).toMatchObject({ body: { streamed: false } });
   });
 
   it("flags a book played from a downloaded copy as not streamed", async () => {
@@ -266,22 +273,22 @@ describe("loading an episode", () => {
     await player.load(detail({ id: "b2", fileSizes: [3000] }), { startMs: 1000, autoplay: true });
     expect(player.offlineSource).toBe(true);
     player.pause();
-    await vi.waitFor(async () => expect(await getQueuedProgress("b2")).toBeDefined());
-    expect((await getQueuedProgress("b2"))?.body.streamed).toBe(false);
+    await vi.waitFor(async () => expect(await getQueuedProgress("u1", "b2")).toBeDefined());
+    expect((await getQueuedProgress("u1", "b2"))?.body.streamed).toBe(false);
   });
 
   it("flags a streamed book as streamed", async () => {
     await player.load(detail({ id: "b3", fileSizes: [3000] }), { startMs: 1000, autoplay: true });
     player.pause();
-    await vi.waitFor(async () => expect(await getQueuedProgress("b3")).toBeDefined());
-    expect((await getQueuedProgress("b3"))?.body.streamed).toBe(true);
+    await vi.waitFor(async () => expect(await getQueuedProgress("u1", "b3")).toBeDefined());
+    expect((await getQueuedProgress("u1", "b3"))?.body.streamed).toBe(true);
   });
 
   it("books still queue without a targetType field", async () => {
     await player.load(detail({ id: "b1", fileSizes: [3000] }), { startMs: 1000, autoplay: true });
     player.pause();
-    await vi.waitFor(async () => expect(await getQueuedProgress("b1")).toBeDefined());
-    expect(await getQueuedProgress("b1")).not.toHaveProperty("targetType");
+    await vi.waitFor(async () => expect(await getQueuedProgress("u1", "b1")).toBeDefined());
+    expect(await getQueuedProgress("u1", "b1")).not.toHaveProperty("targetType");
   });
 
   it("adopts the real duration the element reports when the feed had none", async () => {
@@ -448,7 +455,7 @@ describe("mixed listening with episodes", () => {
     const a = player.element();
     const orig = vi.spyOn(HTMLMediaElement.prototype, "pause");
     await player.loadEpisode(episodeDetail({ id: "e1" }), { startMs: 1000 });
-    const q = await getQueuedProgress("b1");
+    const q = await getQueuedProgress("u1", "b1");
     expect(q?.body.positionMs).toBe(20_000);
     expect(q).not.toHaveProperty("targetType");
     expect(a.src).toBe("https://pub.example/e1.mp3");
@@ -466,7 +473,7 @@ describe("mixed listening with episodes", () => {
       get: () => a.getAttribute("data-src") ?? "",
       set: (v: string) => {
         if (v.startsWith("https://s3.example/f0")) {
-          void getQueuedProgress("e1").then((q) => (atBookSrc = q));
+          void getQueuedProgress("u1", "e1").then((q) => (atBookSrc = q));
         }
         set(v);
       },
@@ -497,7 +504,7 @@ describe("mixed listening with episodes", () => {
     expect(player.element().playbackRate).toBe(1);
     expect(handlers.seekbackward).toBeNull();
     expect(handlers.nexttrack).toBeTypeOf("function");
-    expect((await snapshotQueue()).progress.every((p) => p.itemId === "e1")).toBe(true);
+    expect((await snapshotQueue("u1")).progress.every((p) => p.itemId === "e1")).toBe(true);
   });
 
   it("music to episode: music lets go first, then the episode takes the element", async () => {
@@ -540,7 +547,7 @@ describe("an idle player never pushes back an old position", () => {
     setVisibility("hidden");
     window.dispatchEvent(new Event("pagehide"));
     await settle();
-    expect(await getQueuedProgress("b1")).toBeUndefined();
+    expect(await getQueuedProgress("u1", "b1")).toBeUndefined();
     expect(progressStore.get("b1")).toBeUndefined();
   });
 
@@ -549,12 +556,12 @@ describe("an idle player never pushes back an old position", () => {
     await player.load(detail({ id: "b1", fileSizes: [3000] }), { startMs: 30_000 });
     await player.seekTo(45_000);
     await vi.waitFor(async () =>
-      expect((await getQueuedProgress("b1"))?.body.positionMs).toBe(45_000),
+      expect((await getQueuedProgress("u1", "b1"))?.body.positionMs).toBe(45_000),
     );
     await player.load(detail({ id: "b2", fileSizes: [3000] }), { startMs: 5_000 });
     await player.play();
     player.pause();
-    await vi.waitFor(async () => expect(await getQueuedProgress("b2")).toBeDefined());
+    await vi.waitFor(async () => expect(await getQueuedProgress("u1", "b2")).toBeDefined());
   });
 
   it("the element's reset to 0 before the resume seek lands is not taken as the position", async () => {

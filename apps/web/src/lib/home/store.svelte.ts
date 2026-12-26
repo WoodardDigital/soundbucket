@@ -1,6 +1,7 @@
 /** The member's Home layout on this device: loaded on demand, shared by Home, the editor and Pin to Home. */
-import { defaultHomeLayout, type HomeLayout, type Pin } from "@soundbucket/api";
+import type { HomeLayout, Pin } from "@soundbucket/api";
 import { api } from "$lib/api/client";
+import { defaultHomeLayout } from "../api/shared";
 import { isPinned, pinnedRows } from "./layout";
 
 class HomeLayoutStore {

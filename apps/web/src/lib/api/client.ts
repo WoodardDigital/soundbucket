@@ -3,195 +3,121 @@
  * `Origin` for CSRF; when SB_PUBLIC_URL is unset it wants `X-SoundBucket-Client: web` instead, so the
  * header is always sent (harmless when not needed).
  */
-import {
-  type AdminLidarrStatus,
-  AdminLidarrStatus as AdminLidarrStatusSchema,
-  type AdminOAuthConnectionsResponse,
-  AdminOAuthConnectionsResponse as AdminOAuthConnectionsResponseSchema,
-  type AdminSharesQuery,
-  type AdminSharesResponse,
-  AdminSharesResponse as AdminSharesResponseSchema,
-  type AdminUploadsResponse,
-  AdminUploadsResponse as AdminUploadsResponseSchema,
-  type AdminUsageResponse,
-  type AlbumDetail,
-  AlbumDetail as AlbumDetailSchema,
-  type AlbumsQuery,
-  type AlbumsResponse,
-  AlbumsResponse as AlbumsResponseSchema,
-  type ArtistDetail,
-  ArtistDetail as ArtistDetailSchema,
-  type ArtistsQuery,
-  type ArtistsResponse,
-  ArtistsResponse as ArtistsResponseSchema,
-  type CreateDriveConnectionRequest,
-  type CreateLibraryRequest,
-  type CreateLibraryResponse,
-  CreateLibraryResponse as CreateLibraryResponseSchema,
-  type CreateRequestResponse,
-  CreateRequestResponse as CreateRequestResponseSchema,
-  type CreateUploadRequest,
-  type DiscoverResponse,
-  DiscoverResponse as DiscoverResponseSchema,
-  type DriveAuthorizeResponse,
-  DriveAuthorizeResponse as DriveAuthorizeResponseSchema,
-  type DriveConnectionResponse,
-  DriveConnectionResponse as DriveConnectionResponseSchema,
-  type DriveConnectionsResponse,
-  DriveConnectionsResponse as DriveConnectionsResponseSchema,
-  type DriveDisconnectResponse,
-  DriveDisconnectResponse as DriveDisconnectResponseSchema,
-  type DriveFolderCheck,
-  DriveFolderCheck as DriveFolderCheckSchema,
-  type DriveLibraryStatus,
-  DriveLibraryStatus as DriveLibraryStatusSchema,
-  type DriveStatus,
-  DriveStatus as DriveStatusSchema,
-  type EpisodeAudioState,
-  EpisodeAudioState as EpisodeAudioStateSchema,
-  type EpisodeDetail,
-  EpisodeDetail as EpisodeDetailSchema,
-  type EpisodeSegmentsResponse,
-  EpisodeSegmentsResponse as EpisodeSegmentsResponseSchema,
-  type EpisodeStreamResponse,
-  EpisodeStreamResponse as EpisodeStreamResponseSchema,
-  type EpisodesResponse,
-  EpisodesResponse as EpisodesResponseSchema,
-  type ErrorBody,
-  type GenreDetail,
-  GenreDetail as GenreDetailSchema,
-  type GenresResponse,
-  GenresResponse as GenresResponseSchema,
-  type GenreTrackIds,
-  GenreTrackIds as GenreTrackIdsSchema,
-  type HomeLayout,
-  type HomeLayoutResponse,
-  HomeLayoutResponse as HomeLayoutResponseSchema,
-  type HomeResponse,
-  HomeResponse as HomeResponseSchema,
-  type ItemDetail,
-  ItemDetail as ItemDetailSchema,
-  type ItemsQuery,
-  type ItemsResponse,
-  ItemsResponse as ItemsResponseSchema,
-  type LibrariesResponse,
-  type LikeIdsResponse,
-  LikeIdsResponse as LikeIdsResponseSchema,
-  type LikeResponse,
-  LikeResponse as LikeResponseSchema,
-  type LikesBulkResponse,
-  LikesBulkResponse as LikesBulkResponseSchema,
-  type LikesQuery,
-  type LikesResponse,
-  LikesResponse as LikesResponseSchema,
-  type MeResponse,
-  MeResponse as MeResponseSchema,
-  type MfaRequiredResponse,
-  type MusicHomeResponse,
-  MusicHomeResponse as MusicHomeResponseSchema,
-  type MusicRequestMode,
-  type MusicRequestStatus,
-  type MusicRequestView,
-  type MusicSearchResponse,
-  MusicSearchResponse as MusicSearchResponseSchema,
-  type OAuthConnectionsResponse,
-  OAuthConnectionsResponse as OAuthConnectionsResponseSchema,
-  type OAuthConsentBody,
-  type OAuthConsentResponse,
-  OAuthConsentResponse as OAuthConsentResponseSchema,
-  type OAuthRequestView,
-  OAuthRequestView as OAuthRequestViewSchema,
-  type Pin,
-  type PlaylistAddResponse,
-  PlaylistAddResponse as PlaylistAddResponseSchema,
-  type PlaylistCreateResponse,
-  PlaylistCreateResponse as PlaylistCreateResponseSchema,
-  type PlaylistDetail,
-  PlaylistDetail as PlaylistDetailSchema,
-  type PlaylistSummary,
-  PlaylistSummary as PlaylistSummarySchema,
-  type PlaylistsResponse,
-  PlaylistsResponse as PlaylistsResponseSchema,
-  type PlayPut,
-  type PlayResponse,
-  type PodcastCreate,
-  type PodcastDetail,
-  PodcastDetail as PodcastDetailSchema,
-  type PodcastPatch,
-  type PodcastSearchResponse,
-  PodcastSearchResponse as PodcastSearchResponseSchema,
-  type PodcastsResponse,
-  PodcastsResponse as PodcastsResponseSchema,
-  type PreservedClearResponse,
-  ProgressListResponse,
-  type ProgressRow,
-  type RadioRequest,
-  type RadioResponse,
-  RadioResponse as RadioResponseSchema,
-  type ReportedSegmentsResponse,
-  ReportedSegmentsResponse as ReportedSegmentsResponseSchema,
-  type RequestListResponse,
-  RequestListResponse as RequestListResponseSchema,
-  type RequestSearchResponse,
-  RequestSearchResponse as RequestSearchResponseSchema,
-  type RequestsConfig,
-  RequestsConfig as RequestsConfigSchema,
-  type ScanRun,
-  type SegmentFlagPut,
-  type SegmentFlagResponse,
-  SegmentFlagResponse as SegmentFlagResponseSchema,
-  type SermonDetail,
-  SermonDetail as SermonDetailSchema,
-  type SermonProgress,
-  SermonProgress as SermonProgressSchema,
-  type SermonsQuery,
-  type SermonsResponse,
-  SermonsResponse as SermonsResponseSchema,
-  type SessionResponse,
-  SessionResponse as SessionResponseSchema,
-  type SetupStatus,
-  SetupStatus as SetupStatusSchema,
-  SHARE_KINDS,
-  type ShareCacheClearResponse,
-  ShareCacheClearResponse as ShareCacheClearResponseSchema,
-  type ShareCacheSummary,
-  ShareCacheSummary as ShareCacheSummarySchema,
-  type ShareCreate,
-  type ShareOut,
-  ShareOut as ShareOutSchema,
-  type SharesResponse,
-  SharesResponse as SharesResponseSchema,
-  type SkipPrefsPut,
-  type SkipPrefsResponse,
-  SkipPrefsResponse as SkipPrefsResponseSchema,
-  type SmartPreviewResponse,
-  SmartPreviewResponse as SmartPreviewResponseSchema,
-  type SmartRules,
-  type StorageSummary,
-  StorageSummary as StorageSummarySchema,
-  type StreamResponse,
-  StreamResponse as StreamResponseSchema,
-  type SyncRequest,
-  type SyncResponse,
-  SyncResponse as SyncResponseSchema,
-  type TrackStreamsResponse,
-  TrackStreamsResponse as TrackStreamsResponseSchema,
-  type TracksQuery,
-  type TracksResponse,
-  TracksResponse as TracksResponseSchema,
-  type UnlikeResponse,
-  UnlikeResponse as UnlikeResponseSchema,
-  type UploadedDeleteResponse,
-  UploadedDeleteResponse as UploadedDeleteResponseSchema,
-  type UploadedListResponse,
-  UploadedListResponse as UploadedListResponseSchema,
-  type UploadListResponse,
-  UploadListResponse as UploadListResponseSchema,
-  type UploadSession,
-  UploadSessionResponse as UploadSessionResponseSchema,
-  type UserLibrary,
-  type UserPreferences,
+import type {
+  AdminLidarrStatus,
+  AdminOAuthConnectionsResponse,
+  AdminSharesQuery,
+  AdminSharesResponse,
+  AdminUploadsResponse,
+  AdminUsageResponse,
+  AlbumDetail,
+  AlbumsQuery,
+  AlbumsResponse,
+  ArtistDetail,
+  ArtistsQuery,
+  ArtistsResponse,
+  CreateDriveConnectionRequest,
+  CreateLibraryRequest,
+  CreateLibraryResponse,
+  CreateRequestResponse,
+  CreateUploadRequest,
+  DiscoverResponse,
+  DriveAuthorizeResponse,
+  DriveConnectionResponse,
+  DriveConnectionsResponse,
+  DriveDisconnectResponse,
+  DriveFolderCheck,
+  DriveLibraryStatus,
+  DriveStatus,
+  EpisodeAudioState,
+  EpisodeDetail,
+  EpisodeSegmentsResponse,
+  EpisodeStreamResponse,
+  EpisodesResponse,
+  ErrorBody,
+  GenreDetail,
+  GenresResponse,
+  GenreTrackIds,
+  HomeLayout,
+  HomeLayoutResponse,
+  HomeResponse,
+  ItemDetail,
+  ItemsQuery,
+  ItemsResponse,
+  LibrariesResponse,
+  LikeIdsResponse,
+  LikeResponse,
+  LikesBulkResponse,
+  LikesQuery,
+  LikesResponse,
+  MeResponse,
+  MfaRequiredResponse,
+  MusicHomeResponse,
+  MusicRequestMode,
+  MusicRequestStatus,
+  MusicRequestView,
+  MusicSearchResponse,
+  OAuthConnectionsResponse,
+  OAuthConsentBody,
+  OAuthConsentResponse,
+  OAuthRequestView,
+  Pin,
+  PlaylistAddResponse,
+  PlaylistCreateResponse,
+  PlaylistDetail,
+  PlaylistSummary,
+  PlaylistsResponse,
+  PlayPut,
+  PlayResponse,
+  PodcastCreate,
+  PodcastDetail,
+  PodcastPatch,
+  PodcastSearchResponse,
+  PodcastsResponse,
+  PreservedClearResponse,
+  ProgressRow,
+  RadioRequest,
+  RadioResponse,
+  ReportedSegmentsResponse,
+  RequestListResponse,
+  RequestSearchResponse,
+  RequestsConfig,
+  ScanRun,
+  SegmentFlagPut,
+  SegmentFlagResponse,
+  SermonDetail,
+  SermonProgress,
+  SermonsQuery,
+  SermonsResponse,
+  SessionResponse,
+  SetupStatus,
+  ShareCacheClearResponse,
+  ShareCacheSummary,
+  ShareCreate,
+  ShareOut,
+  SharesResponse,
+  SkipPrefsPut,
+  SkipPrefsResponse,
+  SmartPreviewResponse,
+  SmartRules,
+  StepUpFields,
+  StorageSummary,
+  StreamResponse,
+  SyncRequest,
+  SyncResponse,
+  TrackStreamsResponse,
+  TracksQuery,
+  TracksResponse,
+  UnlikeResponse,
+  UploadedDeleteResponse,
+  UploadedListResponse,
+  UploadListResponse,
+  UploadSession,
+  UserLibrary,
+  UserPreferences,
 } from "@soundbucket/api";
+
+import { readPreferences } from "./shared";
 
 export type { ErrorBody };
 
@@ -218,6 +144,8 @@ export class ApiError extends Error {
   state?: string;
   /** Set on `youtube_not_ready` when `state` is `failed`: why. */
   reason?: string | null;
+  /** Set on 403 `step_up_required` / `step_up_failed`: what to ask for (`password`, `totp`, `passkey`). */
+  factors?: string[];
 
   constructor(opts: {
     kind: ApiErrorKind;
@@ -277,7 +205,13 @@ type Opts = {
   signal?: AbortSignal;
   /** Public calls (login, setup, invites) never trigger onUnauthorized. */
   public?: boolean;
-  schema?: { safeParse(data: unknown): { success: boolean; data?: unknown } };
+  /**
+   * Top-level keys the response must have: `name` must be present, `name[]` must be an array. A
+   * response that is not an object or misses one fails as `bad_response`. This is the cheap stand-in
+   * for schema validation (the app ships the types only): it catches a mismatched server before a
+   * page dereferences a missing list.
+   */
+  expect?: readonly string[];
   fetchImpl?: typeof fetch;
   /** Extra request headers (for example `If-None-Match`). */
   headers?: Record<string, string>;
@@ -295,6 +229,29 @@ function buildUrl(path: string, query?: Opts["query"]): string {
   }
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path;
+}
+
+/** True when `data` is an object with every key `expect` names (see `Opts.expect`). */
+export function fitsShape(data: unknown, expect: readonly string[]): boolean {
+  if (typeof data !== "object" || data === null) return false;
+  const rec = data as Record<string, unknown>;
+  for (const key of expect) {
+    if (key.endsWith("[]")) {
+      if (!Array.isArray(rec[key.slice(0, -2)])) return false;
+    } else if (rec[key] === undefined || rec[key] === null) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function badResponse(status: number): ApiError {
+  return new ApiError({
+    kind: "http",
+    status,
+    code: "bad_response",
+    message: "Unexpected response from the server",
+  });
 }
 
 export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
@@ -337,6 +294,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     let maxMs: number | undefined;
     let minMs: number | undefined;
     let maxTracks: number | undefined;
+    let factors: string[] | undefined;
     try {
       const data = (await res.json()) as Partial<ErrorBody> & { podcastId?: string };
       if (data?.error) {
@@ -353,6 +311,8 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
         if (typeof inMax === "number") maxMs = inMax;
         const inMin = (data.error as { minMs?: unknown }).minMs;
         if (typeof inMin === "number") minMs = inMin;
+        const inFactors = (data.error as { factors?: unknown }).factors;
+        if (Array.isArray(inFactors)) factors = inFactors.filter((f) => typeof f === "string");
         const inTracks = (data.error as { maxTracks?: unknown }).maxTracks;
         if (typeof inTracks === "number") maxTracks = inTracks;
         // `already_subscribed` carries the existing show's id (top level or inside `error`)
@@ -378,6 +338,7 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
     if (maxMs !== undefined) err.maxMs = maxMs;
     if (minMs !== undefined) err.minMs = minMs;
     if (maxTracks !== undefined) err.maxTracks = maxTracks;
+    if (factors) err.factors = factors;
     if (res.status === 401 && !opts.public && code === "unauthorized") hooks.onUnauthorized?.();
     throw err;
   }
@@ -395,55 +356,11 @@ export async function request<T>(path: string, opts: Opts = {}): Promise<T> {
       message: "Bad response",
     });
   }
-  if (opts.schema) {
-    const parsed = opts.schema.safeParse(data);
-    if (!parsed.success) {
-      throw new ApiError({
-        kind: "http",
-        status: res.status,
-        code: "bad_response",
-        message: "Unexpected response from the server",
-      });
-    }
-    return parsed.data as T;
-  }
+  if (opts.expect && !fitsShape(data, opts.expect)) throw badResponse(res.status);
   return data as T;
 }
 
 const enc = encodeURIComponent;
-
-/**
- * A list of shares that survives a link kind this app does not know yet (a newer server): the schema
- * is checked with each unknown kind swapped for a known one, then the real kind is put back. The row
- * then draws generically instead of the whole list failing as "Unexpected response".
- */
-function tolerateUnknownKinds(schema: NonNullable<Opts["schema"]>): NonNullable<Opts["schema"]> {
-  const known = new Set<string>(SHARE_KINDS);
-  return {
-    safeParse(data) {
-      const list = (data as { shares?: unknown } | null)?.shares;
-      if (!Array.isArray(list)) return schema.safeParse(data);
-      const kinds = list.map((s) => (s as { kind?: unknown } | null)?.kind);
-      const swapped = list.map((s, i) =>
-        typeof kinds[i] === "string" && !known.has(kinds[i] as string)
-          ? { ...(s as object), kind: "track" }
-          : s,
-      );
-      const res = schema.safeParse({ ...(data as object), shares: swapped });
-      if (!res.success) return res;
-      const out = res.data as { shares: { kind: string }[] };
-      out.shares.forEach((s, i) => {
-        if (typeof kinds[i] === "string") s.kind = kinds[i] as string;
-      });
-      return res;
-    },
-  };
-}
-
-/** The status schema plus the `browse` flag (a server that has the folder browser sends it). */
-const DriveStatusWithBrowseSchema = DriveStatusSchema.extend({
-  browse: DriveStatusSchema.shape.readOnly.optional(),
-});
 
 /** `GET /api/drive/status` with the optional `browse` flag. */
 export type DriveStatusView = DriveStatus & { browse?: boolean };
@@ -473,9 +390,13 @@ async function requestAction(
 export type LoginResult = { session: SessionResponse } | { mfa: MfaRequiredResponse };
 
 export const api = {
-  setupStatus: () =>
-    request<SetupStatus>("/api/setup/status", { public: true, schema: SetupStatusSchema }),
-  me: () => request<MeResponse>("/api/me", { public: true, schema: MeResponseSchema }),
+  setupStatus: () => request<SetupStatus>("/api/setup/status", { public: true, expect: [] }),
+  async me(): Promise<MeResponse> {
+    const me = await request<MeResponse>("/api/me", { public: true, expect: ["libraries[]"] });
+    return me.preferences === undefined
+      ? me
+      : { ...me, preferences: readPreferences(me.preferences) };
+  },
 
   async login(username: string, password: string): Promise<LoginResult> {
     const data = await request<SessionResponse | MfaRequiredResponse>("/api/auth/login", {
@@ -484,14 +405,15 @@ export const api = {
       public: true,
     });
     if ("mfaRequired" in data) return { mfa: data };
-    return { session: SessionResponseSchema.parse(data) };
+    if (!fitsShape(data, ["user"])) throw badResponse(200);
+    return { session: data };
   },
   loginMfa: (challenge: string, input: { code?: string; recoveryCode?: string }) =>
     request<SessionResponse>("/api/auth/login/mfa", {
       method: "POST",
       body: { challenge, ...input },
       public: true,
-      schema: SessionResponseSchema,
+      expect: ["user"],
     }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
 
@@ -500,7 +422,7 @@ export const api = {
       method: "POST",
       body: { ...body, client: "web" },
       public: true,
-      schema: SessionResponseSchema,
+      expect: ["user"],
     }),
   createLibrary: (body: {
     name: string;
@@ -524,7 +446,7 @@ export const api = {
       method: "POST",
       body: { ...body, client: "web" },
       public: true,
-      schema: SessionResponseSchema,
+      expect: ["user"],
     }),
 
   /** Set a new password from an admin reset link or the new-user link. Does not sign in. */
@@ -537,22 +459,24 @@ export const api = {
 
   // Phase 9: connecting AI assistants (OAuth consent and connections)
   oauthRequest: (id: string) =>
-    request<OAuthRequestView>(`/api/oauth/requests/${enc(id)}`, { schema: OAuthRequestViewSchema }),
+    request<OAuthRequestView>(`/api/oauth/requests/${enc(id)}`, {
+      expect: ["scopes[]", "requiredScopes[]"],
+    }),
   oauthConsent: (body: OAuthConsentBody) =>
     request<OAuthConsentResponse>("/api/oauth/consent", {
       method: "POST",
       body,
-      schema: OAuthConsentResponseSchema,
+      expect: [],
     }),
   myConnections: () =>
     request<OAuthConnectionsResponse>("/api/me/connections", {
-      schema: OAuthConnectionsResponseSchema,
+      expect: ["connections[]"],
     }),
   disconnectConnection: (id: string) =>
     request<{ ok: true }>(`/api/me/connections/${enc(id)}`, { method: "DELETE" }),
   adminConnections: () =>
     request<AdminOAuthConnectionsResponse>("/api/admin/connections", {
-      schema: AdminOAuthConnectionsResponseSchema,
+      expect: ["connections[]"],
     }),
   adminRevokeConnection: (id: string) =>
     request<{ ok: true }>(`/api/admin/connections/${enc(id)}`, { method: "DELETE" }),
@@ -579,10 +503,12 @@ export const api = {
     }),
   totpDisable: (password: string, code: string) =>
     request<{ ok: true }>("/api/me/totp/disable", { method: "POST", body: { password, code } }),
-  recoveryCodes: (password: string) =>
+  /** `code` is a current authenticator code; the server needs it when two-factor is on. */
+  recoveryCodes: (password: string, code?: string) =>
     request<{ recoveryCodes: string[] }>("/api/me/recovery-codes", {
       method: "POST",
-      body: { password },
+      body: code ? { password, code } : { password },
+      expect: ["recoveryCodes[]"],
     }),
   sessions: () => request<{ sessions: SessionInfo[] }>("/api/me/sessions"),
   revokeSession: (id: string) =>
@@ -590,7 +516,7 @@ export const api = {
 
   libraries: () => request<LibrariesResponse>("/api/libraries"),
   storageSummary: () =>
-    request<StorageSummary>("/api/storage/summary", { schema: StorageSummarySchema }),
+    request<StorageSummary>("/api/storage/summary", { expect: ["libraries[]"] }),
 
   // ---- admin ----
   adminUsers: () => request<{ users: AdminUser[] }>("/api/admin/users"),
@@ -609,26 +535,57 @@ export const api = {
       /** Phase 7: album requests mode and the per-day override (`null` = server default). */
       musicRequests?: MusicRequestMode;
       musicRequestsPerDay?: number | null;
-    },
-  ) => request<{ user: AdminUser }>(`/api/admin/users/${enc(id)}`, { method: "PATCH", body }),
-  adminResetPassword: (id: string) =>
+      /** Promoting to admin needs a step-up (see `withStepUp`). */
+      isAdmin?: boolean;
+    } & StepUpFields,
+  ) =>
+    request<{ user: AdminUser }>(`/api/admin/users/${enc(id)}`, {
+      method: "PATCH",
+      body,
+      expect: ["user"],
+    }),
+  /** Needs a step-up: call through `withStepUp` and pass `proofFields(proof)`. */
+  adminResetPassword: (id: string, step?: StepUpFields) =>
     request<{ url?: string; code?: string; expiresAt: number }>(
       `/api/admin/users/${enc(id)}/password-reset`,
-      { method: "POST" },
+      {
+        method: "POST",
+        body: step && Object.keys(step).length > 0 ? step : undefined,
+        expect: ["expiresAt"],
+      },
     ),
+  /** Turns off a member's two-factor sign-in. Needs a step-up. */
+  adminResetTotp: (id: string, step?: StepUpFields) =>
+    request<{ ok: true }>(`/api/admin/users/${enc(id)}/totp-reset`, {
+      method: "POST",
+      body: step && Object.keys(step).length > 0 ? step : undefined,
+    }),
+  /** Creates a member (needs a step-up when `isAdmin` is true). */
+  adminCreateUser: (
+    body: {
+      username: string;
+      password: string;
+      displayName?: string;
+      isAdmin?: boolean;
+    } & StepUpFields,
+  ) => request<{ user: AdminUser }>("/api/admin/users", { method: "POST", body, expect: ["user"] }),
   adminRevokeSessions: (id: string) =>
     request<{ revoked: number }>(`/api/admin/users/${enc(id)}/sessions`, { method: "DELETE" }),
   adminInvites: () => request<{ invites: AdminInvite[] }>("/api/admin/invites"),
-  adminCreateInvite: (body: {
-    expiresInHours: number;
-    grants: { libraryId: string; role: GrantRole; canDownload: boolean; canUpload?: boolean }[];
-    maxLibraries?: number;
-    maxStorageBytes?: number;
-    canUseDrive?: boolean;
-    maxDriveLibraries?: number | null;
-    musicRequests?: MusicRequestMode;
-    musicRequestsPerDay?: number | null;
-  }) =>
+  adminCreateInvite: (
+    body: {
+      expiresInHours: number;
+      grants: { libraryId: string; role: GrantRole; canDownload: boolean; canUpload?: boolean }[];
+      maxLibraries?: number;
+      maxStorageBytes?: number;
+      canUseDrive?: boolean;
+      maxDriveLibraries?: number | null;
+      musicRequests?: MusicRequestMode;
+      musicRequestsPerDay?: number | null;
+      /** The invitee becomes an admin: needs a step-up. */
+      makeAdmin?: boolean;
+    } & StepUpFields,
+  ) =>
     request<{ id: string; url?: string; code?: string; expiresAt: number }>("/api/admin/invites", {
       method: "POST",
       body,
@@ -679,7 +636,7 @@ export const api = {
       { method: "POST", body: full ? { full: true } : {} },
     ),
   adminUploads: () =>
-    request<AdminUploadsResponse>("/api/admin/uploads", { schema: AdminUploadsResponseSchema }),
+    request<AdminUploadsResponse>("/api/admin/uploads", { expect: ["uploads[]"] }),
   adminAbortUpload: (id: string) =>
     request<void>(`/api/admin/uploads/${enc(id)}`, { method: "DELETE" }),
 
@@ -689,26 +646,26 @@ export const api = {
       await request<{ upload: UploadSession }>("/api/uploads", {
         method: "POST",
         body,
-        schema: UploadSessionResponseSchema,
+        expect: ["upload"],
       })
     ).upload,
   upload: async (id: string): Promise<UploadSession> =>
     (
       await request<{ upload: UploadSession }>(`/api/uploads/${enc(id)}`, {
-        schema: UploadSessionResponseSchema,
+        expect: ["upload"],
       })
     ).upload,
   uploads: (status: "open" | "completing" | "finished" | "all" = "open", limit = 20) =>
     request<UploadListResponse>("/api/uploads", {
       query: { status, limit },
-      schema: UploadListResponseSchema,
+      expect: ["uploads[]"],
     }),
   completeUpload: async (id: string): Promise<UploadSession> =>
     (
       await request<{ upload: UploadSession }>(`/api/uploads/${enc(id)}/complete`, {
         method: "POST",
         body: {},
-        schema: UploadSessionResponseSchema,
+        expect: ["upload"],
       })
     ).upload,
   abortUpload: (id: string) => request<void>(`/api/uploads/${enc(id)}`, { method: "DELETE" }),
@@ -717,12 +674,12 @@ export const api = {
   uploaded: (limit = 50, offset = 0) =>
     request<UploadedListResponse>("/api/uploaded", {
       query: { limit, offset },
-      schema: UploadedListResponseSchema,
+      expect: ["groups[]"],
     }),
   deleteUploadedGroup: (groupId: string) =>
     request<UploadedDeleteResponse>(`/api/uploaded/groups/${enc(groupId)}`, {
       method: "DELETE",
-      schema: UploadedDeleteResponseSchema,
+      expect: ["failed[]"],
     }),
   /** Owner edit of a library the caller owns: its name. The type is fixed at creation. */
   updateUserLibrary: (id: string, body: { name?: string }) =>
@@ -731,46 +688,44 @@ export const api = {
     request<CreateLibraryResponse>("/api/libraries", {
       method: "POST",
       body,
-      schema: CreateLibraryResponseSchema,
+      expect: ["library"],
     }),
 
   // ---- snippet sharing ----
   /** Works with sharing off (`limits.enabled: false`, no shares): the Share entry points hide on it. */
-  shares: () =>
-    request<SharesResponse>("/api/shares", { schema: tolerateUnknownKinds(SharesResponseSchema) }),
+  shares: () => request<SharesResponse>("/api/shares", { expect: ["limits", "shares[]"] }),
   createShare: (body: ShareCreate) =>
-    request<ShareOut>("/api/shares", { method: "POST", body, schema: ShareOutSchema }),
-  share: (id: string) => request<ShareOut>(`/api/shares/${enc(id)}`, { schema: ShareOutSchema }),
+    request<ShareOut>("/api/shares", { method: "POST", body, expect: [] }),
+  share: (id: string) => request<ShareOut>(`/api/shares/${enc(id)}`, { expect: [] }),
   revokeShare: (id: string) => request<undefined>(`/api/shares/${enc(id)}`, { method: "DELETE" }),
   adminShares: (q: Partial<AdminSharesQuery> = {}) =>
     request<AdminSharesResponse>("/api/admin/shares", {
       query: q as Record<string, string | number | undefined>,
-      schema: tolerateUnknownKinds(AdminSharesResponseSchema),
+      expect: ["shares[]"],
     }),
   adminShareCache: () =>
-    request<ShareCacheSummary>("/api/admin/shares/cache", { schema: ShareCacheSummarySchema }),
+    request<ShareCacheSummary>("/api/admin/shares/cache", { expect: ["links[]"] }),
   /** One link's cached audio, or every link's when `shareId` is left out. Links are not changed. */
   clearShareCache: (shareId?: string) =>
     request<ShareCacheClearResponse>("/api/admin/shares/cache/clear", {
       method: "POST",
       body: shareId === undefined ? {} : { shareId },
-      schema: ShareCacheClearResponseSchema,
+      expect: [],
     }),
 
   // ---- album requests (phase 7) ----
-  requestsConfig: () =>
-    request<RequestsConfig>("/api/requests/config", { schema: RequestsConfigSchema }),
+  requestsConfig: () => request<RequestsConfig>("/api/requests/config", { expect: [] }),
   requestSearch: (q: string, signal?: AbortSignal) =>
     request<RequestSearchResponse>("/api/requests/search", {
       query: { q },
       signal,
-      schema: RequestSearchResponseSchema,
+      expect: ["results[]"],
     }),
   createRequest: (mbid: string) =>
     request<CreateRequestResponse>("/api/requests", {
       method: "POST",
       body: { mbid },
-      schema: CreateRequestResponseSchema,
+      expect: ["request"],
     }),
   /** `mine` limits an approver to their own and watched requests; members always get just theirs. */
   requests: (
@@ -780,7 +735,7 @@ export const api = {
     request<RequestListResponse>("/api/requests", {
       query: { ...q, mine: q.mine ? 1 : undefined },
       signal,
-      schema: RequestListResponseSchema,
+      expect: ["requests[]"],
     }),
   approveRequest: (id: string) => requestAction(id, "approve"),
   rejectRequest: (id: string, reason?: string) =>
@@ -791,21 +746,22 @@ export const api = {
   deleteRequest: (id: string) =>
     request<undefined>(`/api/requests/${enc(id)}`, { method: "DELETE" }),
   adminLidarr: () =>
-    request<AdminLidarrStatus>("/api/admin/lidarr", { schema: AdminLidarrStatusSchema }),
+    request<AdminLidarrStatus>("/api/admin/lidarr", {
+      expect: ["qualityProfile", "metadataProfile"],
+    }),
 
   // ---- google drive (phase 6) ----
-  driveStatus: () =>
-    request<DriveStatusView>("/api/drive/status", { schema: DriveStatusWithBrowseSchema }),
+  driveStatus: () => request<DriveStatusView>("/api/drive/status", { expect: ["modes[]"] }),
   driveConnections: async (all = false): Promise<DriveConnectionsResponse["connections"]> =>
     (
       await request<DriveConnectionsResponse>(`/api/drive/connections${all ? "?all=1" : ""}`, {
-        schema: DriveConnectionsResponseSchema,
+        expect: ["connections[]"],
       })
     ).connections,
   driveConnection: async (id: string) =>
     (
       await request<DriveConnectionResponse>(`/api/drive/connections/${enc(id)}`, {
-        schema: DriveConnectionResponseSchema,
+        expect: ["connection"],
       })
     ).connection,
   createDriveConnection: async (body: CreateDriveConnectionRequest) =>
@@ -813,7 +769,7 @@ export const api = {
       await request<DriveConnectionResponse>("/api/drive/connections", {
         method: "POST",
         body,
-        schema: DriveConnectionResponseSchema,
+        expect: ["connection"],
       })
     ).connection,
   /** Step 2 of the OAuth flow: the Google URL the browser must navigate to by a user tap. */
@@ -821,14 +777,14 @@ export const api = {
     request<DriveAuthorizeResponse>(`/api/drive/connections/${enc(id)}/authorize`, {
       method: "POST",
       body: { replaceAccount },
-      schema: DriveAuthorizeResponseSchema,
+      expect: [],
     }),
   driveTest: async (id: string) =>
     (
       await request<DriveConnectionResponse>(`/api/drive/connections/${enc(id)}/test`, {
         method: "POST",
         body: {},
-        schema: DriveConnectionResponseSchema,
+        expect: ["connection"],
       })
     ).connection,
   driveRenameConnection: async (id: string, label: string) =>
@@ -836,13 +792,13 @@ export const api = {
       await request<DriveConnectionResponse>(`/api/drive/connections/${enc(id)}`, {
         method: "PATCH",
         body: { label },
-        schema: DriveConnectionResponseSchema,
+        expect: ["connection"],
       })
     ).connection,
   driveDisconnect: (id: string) =>
     request<DriveDisconnectResponse>(`/api/drive/connections/${enc(id)}`, {
       method: "DELETE",
-      schema: DriveDisconnectResponseSchema,
+      expect: ["affectedLibraries[]", "affectedGrantees[]"],
     }),
   /** Folder browser (one level). `parent` is `root`, `shared` or a folder id. */
   driveListFolders: (connectionId: string, parent: string, pageToken?: string) =>
@@ -855,11 +811,11 @@ export const api = {
     request<DriveFolderCheck>("/api/drive/folders/check", {
       method: "POST",
       body: { connectionId, folder },
-      schema: DriveFolderCheckSchema,
+      expect: [],
     }),
   driveLibrary: (libraryId: string) =>
     request<DriveLibraryStatus>(`/api/libraries/${enc(libraryId)}/drive`, {
-      schema: DriveLibraryStatusSchema,
+      expect: [],
     }),
   /** Owner's sharing (6a.12): listeners only; the path takes the grantee's exact username. */
   libraryGrants: (libraryId: string) =>
@@ -894,114 +850,129 @@ export const api = {
   deleteDriveLibrary: (libraryId: string) =>
     request<{ ok: true }>(`/api/libraries/${enc(libraryId)}`, { method: "DELETE" }),
 
-  home: () => request<HomeResponse>("/api/home", { schema: HomeResponseSchema }),
-  homeLayout: () =>
-    request<HomeLayoutResponse>("/api/home/layout", { schema: HomeLayoutResponseSchema }),
+  async home(): Promise<HomeResponse> {
+    const r = await request<HomeResponse>("/api/home", {
+      expect: ["continueListening[]", "recentlyAdded[]"],
+    });
+    // what the schema's defaults used to fill in
+    return { ...r, shortcuts: r.shortcuts ?? [], newEpisodes: r.newEpisodes ?? [] };
+  },
+  homeLayout: () => request<HomeLayoutResponse>("/api/home/layout", { expect: ["layout"] }),
   putHomeLayout: (layout: HomeLayout) =>
     request<HomeLayoutResponse>("/api/home/layout", {
       method: "PUT",
       body: { layout },
-      schema: HomeLayoutResponseSchema,
+      expect: ["layout"],
     }),
   resetHomeLayout: () => request<void>("/api/home/layout", { method: "DELETE" }),
   pinToHome: (pin: Pin, rowId?: string) =>
     request<HomeLayoutResponse>("/api/home/pins", {
       method: "POST",
       body: rowId ? { pin, rowId } : { pin },
-      schema: HomeLayoutResponseSchema,
+      expect: ["layout"],
     }),
   unpinFromHome: (pin: Pin, rowId?: string) =>
     request<HomeLayoutResponse>("/api/home/pins", {
       method: "DELETE",
       body: rowId ? { pin, rowId } : { pin },
-      schema: HomeLayoutResponseSchema,
+      expect: ["layout"],
     }),
   items: (q: Partial<ItemsQuery> = {}, signal?: AbortSignal) =>
     request<ItemsResponse>("/api/items", {
       query: q as Record<string, string | number | undefined>,
       signal,
-      schema: ItemsResponseSchema,
+      expect: ["items[]"],
     }),
-  item: (id: string) => request<ItemDetail>(`/api/items/${enc(id)}`, { schema: ItemDetailSchema }),
+  item: (id: string) =>
+    request<ItemDetail>(`/api/items/${enc(id)}`, {
+      expect: ["authors[]", "narrators[]", "series[]", "files[]", "chapters[]", "bookmarks[]"],
+    }),
   sermons: (q: Partial<SermonsQuery> = {}, signal?: AbortSignal) =>
     request<SermonsResponse>("/api/sermons", {
       query: q as Record<string, string | number | undefined>,
       signal,
-      schema: SermonsResponseSchema,
+      expect: ["items[]", "facets"],
     }),
-  sermon: (id: string) =>
-    request<SermonDetail>(`/api/sermons/${enc(id)}`, { schema: SermonDetailSchema }),
+  sermon: (id: string) => request<SermonDetail>(`/api/sermons/${enc(id)}`, { expect: ["files[]"] }),
   setSermonPlayed: (id: string, played: boolean) =>
     request<SermonProgress>(`/api/sermons/${enc(id)}/played`, {
       method: "POST",
       body: { played },
-      schema: SermonProgressSchema,
+      expect: [],
     }),
   stream: (id: string) =>
-    request<StreamResponse>(`/api/items/${enc(id)}/stream`, { schema: StreamResponseSchema }),
+    request<StreamResponse>(`/api/items/${enc(id)}/stream`, { expect: ["files[]"] }),
   progressSince: async (updatedSince?: number) => {
     const r = await request<{ progress: ProgressRow[] }>("/api/progress", {
       query: { updatedSince },
-      schema: ProgressListResponse,
+      expect: ["progress[]"],
     });
     return r.progress;
   },
   sync: (body: SyncRequest) =>
-    request<SyncResponse>("/api/sync", { method: "POST", body, schema: SyncResponseSchema }),
+    request<SyncResponse>("/api/sync", {
+      method: "POST",
+      body,
+      expect: ["progress[]", "bookmarks[]"],
+    }),
 
   // ---- music ----
   albums: (q: Partial<AlbumsQuery> = {}, signal?: AbortSignal) =>
     request<AlbumsResponse>("/api/albums", {
       query: q as Record<string, string | number | undefined>,
       signal,
-      schema: AlbumsResponseSchema,
+      expect: ["albums[]"],
     }),
   album: (id: string) =>
-    request<AlbumDetail>(`/api/albums/${enc(id)}`, { schema: AlbumDetailSchema }),
+    request<AlbumDetail>(`/api/albums/${enc(id)}`, {
+      expect: ["albumArtist", "genres[]", "tracks[]"],
+    }),
   artists: (q: Partial<ArtistsQuery> = {}, signal?: AbortSignal) =>
     request<ArtistsResponse>("/api/artists", {
       query: q as Record<string, string | number | undefined>,
       signal,
-      schema: ArtistsResponseSchema,
+      expect: ["artists[]"],
     }),
   artist: (id: string) =>
-    request<ArtistDetail>(`/api/artists/${enc(id)}`, { schema: ArtistDetailSchema }),
+    request<ArtistDetail>(`/api/artists/${enc(id)}`, {
+      expect: ["artist", "albums[]", "appearsOn[]"],
+    }),
   genres: (q: { library?: string } = {}, signal?: AbortSignal) =>
     request<GenresResponse>("/api/music/genres", {
       query: q,
       signal,
-      schema: GenresResponseSchema,
+      expect: ["genres[]"],
     }),
   /** The genre, its albums and one page of its songs (`limit` up to 200). */
   genre: (id: string, q: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
     request<GenreDetail>(`/api/music/genres/${enc(id)}`, {
       query: q,
       signal,
-      schema: GenreDetailSchema,
+      expect: ["genre", "albums[]", "tracks[]"],
     }),
   /** Up to 500 track ids of a genre in play order, for "add all to a playlist". */
   genreTrackIds: (id: string) =>
     request<GenreTrackIds>(`/api/music/genres/${enc(id)}/track-ids`, {
-      schema: GenreTrackIdsSchema,
+      expect: ["trackIds[]"],
     }),
   tracks: (q: Partial<TracksQuery> = {}, signal?: AbortSignal) =>
     request<TracksResponse>("/api/tracks", {
       query: q as Record<string, string | number | undefined>,
       signal,
-      schema: TracksResponseSchema,
+      expect: ["tracks[]"],
     }),
   musicSearch: (q: string, limit = 6, signal?: AbortSignal) =>
     request<MusicSearchResponse>("/api/music/search", {
       query: { q, limit },
       signal,
-      schema: MusicSearchResponseSchema,
+      expect: ["albums[]", "artists[]", "tracks[]", "playlists[]"],
     }),
   /** Presigned URLs for up to 10 tracks in one round trip. Never stored or shown. */
   trackStreams: (trackIds: string[]) =>
     request<TrackStreamsResponse>("/api/tracks/streams", {
       method: "POST",
       body: { trackIds },
-      schema: TrackStreamsResponseSchema,
+      expect: ["tracks[]", "unavailable[]"],
     }),
   // ---- podcasts ----
   podcasts: (
@@ -1011,10 +982,10 @@ export const api = {
     request<PodcastsResponse>("/api/podcasts", {
       query: { ...q, followed: q.followed ? 1 : undefined },
       signal,
-      schema: PodcastsResponseSchema,
+      expect: ["podcasts[]", "capabilities"],
     }),
   podcast: (id: string) =>
-    request<PodcastDetail>(`/api/podcasts/${enc(id)}`, { schema: PodcastDetailSchema }),
+    request<PodcastDetail>(`/api/podcasts/${enc(id)}`, { expect: ["retention"] }),
   podcastEpisodes: (
     id: string,
     q: {
@@ -1028,7 +999,7 @@ export const api = {
     request<EpisodesResponse>(`/api/podcasts/${enc(id)}/episodes`, {
       query: q,
       signal,
-      schema: EpisodesResponseSchema,
+      expect: ["episodes[]"],
     }),
   episodes: (
     q: {
@@ -1043,29 +1014,28 @@ export const api = {
     request<EpisodesResponse>("/api/episodes", {
       query: { ...q, followed: q.followed ? 1 : undefined, unplayed: q.unplayed ? 1 : undefined },
       signal,
-      schema: EpisodesResponseSchema,
+      expect: ["episodes[]"],
     }),
-  episode: (id: string) =>
-    request<EpisodeDetail>(`/api/episodes/${enc(id)}`, { schema: EpisodeDetailSchema }),
+  episode: (id: string) => request<EpisodeDetail>(`/api/episodes/${enc(id)}`, { expect: [] }),
   podcastSearch: (q: string, limit = 6, signal?: AbortSignal) =>
     request<PodcastSearchResponse>("/api/podcasts/search", {
       query: { q, limit },
       signal,
-      schema: PodcastSearchResponseSchema,
+      expect: ["podcasts[]", "episodes[]"],
     }),
   discoverPodcasts: (q: string, limit = 15, signal?: AbortSignal) =>
     request<DiscoverResponse>("/api/podcasts/discover", {
       query: { q, limit },
       signal,
-      schema: DiscoverResponseSchema,
+      expect: ["results[]"],
     }),
   createPodcast: (body: PodcastCreate) =>
-    request<PodcastDetail>("/api/podcasts", { method: "POST", body, schema: PodcastDetailSchema }),
+    request<PodcastDetail>("/api/podcasts", { method: "POST", body, expect: ["retention"] }),
   patchPodcast: (id: string, body: PodcastPatch) =>
     request<PodcastDetail>(`/api/podcasts/${enc(id)}`, {
       method: "PATCH",
       body,
-      schema: PodcastDetailSchema,
+      expect: ["retention"],
     }),
   deletePodcast: (id: string, deletePreserved = false) =>
     request<void>(`/api/podcasts/${enc(id)}`, {
@@ -1088,10 +1058,9 @@ export const api = {
       headers: opts.etag ? { "If-None-Match": opts.etag } : undefined,
       allowNotModified: true,
       onResponse: (res) => opts.onEtag?.(res.headers.get("ETag")),
-      schema: EpisodeSegmentsResponseSchema,
+      expect: ["segments[]"],
     }),
-  skipPrefs: () =>
-    request<SkipPrefsResponse>("/api/skip-prefs", { schema: SkipPrefsResponseSchema }),
+  skipPrefs: () => request<SkipPrefsResponse>("/api/skip-prefs", { expect: ["default", "shows"] }),
   putSkipDefault: (body: SkipPrefsPut) =>
     request<unknown>("/api/skip-prefs/default", { method: "PUT", body }),
   putShowSkip: (itemId: string, body: SkipPrefsPut) =>
@@ -1102,13 +1071,13 @@ export const api = {
     request<SegmentFlagResponse>(`/api/segments/${enc(id)}/flag`, {
       method: "POST",
       body,
-      schema: SegmentFlagResponseSchema,
+      expect: [],
     }),
   unflagSegment: (id: string) =>
     request<unknown>(`/api/segments/${enc(id)}/flag`, { method: "DELETE" }),
   adminReportedSegments: () =>
     request<ReportedSegmentsResponse>("/api/admin/segments/reported", {
-      schema: ReportedSegmentsResponseSchema,
+      expect: ["segments[]"],
     }),
   adminRestoreSegment: (id: string) =>
     request<unknown>(`/api/admin/segments/${enc(id)}/restore`, { method: "POST", body: {} }),
@@ -1132,22 +1101,22 @@ export const api = {
     request<EpisodeDetail>(`/api/episodes/${enc(id)}/pin`, {
       method: "PUT",
       body: { pinned },
-      schema: EpisodeDetailSchema,
+      expect: [],
     }),
   episodeStream: (id: string) =>
     request<EpisodeStreamResponse>(`/api/episodes/${enc(id)}/stream`, {
-      schema: EpisodeStreamResponseSchema,
+      expect: [],
     }),
   /** Ask the server to extract audio from a video episode (offline copy): 200 ready, 202 preparing. */
   prepareEpisodeAudio: (id: string) =>
     request<EpisodeAudioState>(`/api/episodes/${enc(id)}/audio`, {
       method: "POST",
       body: {},
-      schema: EpisodeAudioStateSchema,
+      expect: [],
     }),
   episodeAudio: (id: string) =>
     request<EpisodeAudioState>(`/api/episodes/${enc(id)}/audio`, {
-      schema: EpisodeAudioStateSchema,
+      expect: [],
     }),
   recordPlay: (body: PlayPut) => request<PlayResponse>("/api/plays", { method: "POST", body }),
 
@@ -1156,10 +1125,12 @@ export const api = {
   playlists: (trackId?: string, opts: { system?: boolean } = {}) =>
     request<PlaylistsResponse>("/api/playlists", {
       query: { trackId, system: opts.system ? 1 : undefined },
-      schema: PlaylistsResponseSchema,
+      expect: ["playlists[]"],
     }),
   playlist: (id: string) =>
-    request<PlaylistDetail>(`/api/playlists/${enc(id)}`, { schema: PlaylistDetailSchema }),
+    request<PlaylistDetail>(`/api/playlists/${enc(id)}`, {
+      expect: ["unavailableIds[]", "tracks[]"],
+    }),
   createPlaylist: (body: {
     name: string;
     trackIds?: string[];
@@ -1169,13 +1140,13 @@ export const api = {
     request<PlaylistCreateResponse>("/api/playlists", {
       method: "POST",
       body,
-      schema: PlaylistCreateResponseSchema,
+      expect: ["unavailableIds[]", "tracks[]"],
     }),
   renamePlaylist: (id: string, name: string) =>
     request<PlaylistSummary>(`/api/playlists/${enc(id)}`, {
       method: "PATCH",
       body: { name },
-      schema: PlaylistSummarySchema,
+      expect: [],
     }),
   deletePlaylist: (id: string) => request<void>(`/api/playlists/${enc(id)}`, { method: "DELETE" }),
   addToPlaylist: (
@@ -1185,7 +1156,7 @@ export const api = {
     request<PlaylistAddResponse>(`/api/playlists/${enc(id)}/tracks`, {
       method: "POST",
       body,
-      schema: PlaylistAddResponseSchema,
+      expect: [],
     }),
   removeFromPlaylist: (id: string, trackId: string) =>
     request<void>(`/api/playlists/${enc(id)}/tracks/${enc(trackId)}`, { method: "DELETE" }),
@@ -1194,7 +1165,7 @@ export const api = {
     request<PlaylistDetail>(`/api/playlists/${enc(id)}/order`, {
       method: "PUT",
       body: { trackIds },
-      schema: PlaylistDetailSchema,
+      expect: ["unavailableIds[]", "tracks[]"],
     }),
 
   // ---- smart playlists (phase 8) ----
@@ -1202,7 +1173,7 @@ export const api = {
     request<PlaylistCreateResponse>("/api/playlists", {
       method: "POST",
       body: { name, rules },
-      schema: PlaylistCreateResponseSchema,
+      expect: ["unavailableIds[]", "tracks[]"],
     }),
   /** Rename and/or change the rules of a smart playlist (send at least one). */
   updatePlaylist: (
@@ -1212,14 +1183,14 @@ export const api = {
     request<PlaylistSummary>(`/api/playlists/${enc(id)}`, {
       method: "PATCH",
       body: patch,
-      schema: PlaylistSummarySchema,
+      expect: [],
     }),
   /** Set a playlist's cover to an album's art, or clear it with `null`. */
   setPlaylistCover: (id: string, coverAlbumId: string | null) =>
     request<PlaylistSummary>(`/api/playlists/${enc(id)}`, {
       method: "PATCH",
       body: { coverAlbumId },
-      schema: PlaylistSummarySchema,
+      expect: [],
     }),
   /** The count and first tracks the rules would match, without saving anything. */
   previewSmartPlaylist: (rules: SmartRules, signal?: AbortSignal) =>
@@ -1227,56 +1198,56 @@ export const api = {
       method: "POST",
       body: { rules },
       signal,
-      schema: SmartPreviewResponseSchema,
+      expect: ["tracks[]"],
     }),
   /** Copy a smart playlist into a new manual one (201). */
   freezePlaylist: (id: string) =>
     request<PlaylistDetail>(`/api/playlists/${enc(id)}/freeze`, {
       method: "POST",
       body: {},
-      schema: PlaylistDetailSchema,
+      expect: ["unavailableIds[]", "tracks[]"],
     }),
   reshufflePlaylist: (id: string) =>
     request<PlaylistDetail>(`/api/playlists/${enc(id)}/reshuffle`, {
       method: "POST",
       body: {},
-      schema: PlaylistDetailSchema,
+      expect: ["unavailableIds[]", "tracks[]"],
     }),
 
   // ---- likes, home rows, radio (phase 8) ----
   likeTrack: (id: string) =>
     request<LikeResponse>(`/api/tracks/${enc(id)}/like`, {
       method: "PUT",
-      schema: LikeResponseSchema,
+      expect: [],
     }),
   unlikeTrack: (id: string) =>
     request<UnlikeResponse>(`/api/tracks/${enc(id)}/like`, {
       method: "DELETE",
-      schema: UnlikeResponseSchema,
+      expect: [],
     }),
   /** Like or unlike up to 500 tracks at once. */
   bulkLike: (trackIds: string[], liked: boolean) =>
     request<LikesBulkResponse>("/api/likes", {
       method: "POST",
       body: { trackIds, liked },
-      schema: LikesBulkResponseSchema,
+      expect: [],
     }),
   listLikes: (q: Partial<LikesQuery> = {}, signal?: AbortSignal) =>
     request<LikesResponse>("/api/likes", {
       query: q as Record<string, string | number | undefined>,
       signal,
-      schema: LikesResponseSchema,
+      expect: ["tracks[]"],
     }),
   likeIds: (signal?: AbortSignal) =>
-    request<LikeIdsResponse>("/api/likes/ids", { signal, schema: LikeIdsResponseSchema }),
+    request<LikeIdsResponse>("/api/likes/ids", { signal, expect: ["ids[]"] }),
   musicHome: (signal?: AbortSignal) =>
-    request<MusicHomeResponse>("/api/music/home", { signal, schema: MusicHomeResponseSchema }),
+    request<MusicHomeResponse>("/api/music/home", { signal, expect: ["rows[]"] }),
   radio: (body: RadioRequest, signal?: AbortSignal) =>
     request<RadioResponse>("/api/music/radio", {
       method: "POST",
       body,
       signal,
-      schema: RadioResponseSchema,
+      expect: ["tracks[]"],
     }),
 };
 
@@ -1304,6 +1275,8 @@ export type AdminUser = {
   /** Phase 7: album requests mode and per-day override. Optional for older payloads. */
   musicRequests?: MusicRequestMode;
   musicRequestsPerDay?: number | null;
+  /** Passkeys of the user (other hosts' included). Optional for older payloads. */
+  passkeyCount?: number;
 };
 export type AdminInvite = {
   id: string;
@@ -1390,11 +1363,5 @@ export type SessionInfo = {
   current: boolean;
 };
 
-export function coverUrl(
-  id: string,
-  hash: string | null,
-  size: "thumb" | "full" = "thumb",
-): string | null {
-  if (!hash) return null;
-  return `/api/items/${enc(id)}/cover?size=${size}&v=${enc(hash)}`;
-}
+// The worker imports it from ./urls directly; existing callers keep importing it from here.
+export { coverUrl } from "./urls";

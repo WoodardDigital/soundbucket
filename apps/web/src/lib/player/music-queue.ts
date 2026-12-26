@@ -267,8 +267,13 @@ export class MusicQueue<T extends QueueTrack = QueueTrack> {
     return out;
   }
 
-  /** The next `n` tracks (the Up next card). */
+  /** The next `n` tracks (the Up next card). Stops after `n`: a context can hold 1,000 tracks. */
   upNext(n = 3): { track: T; pos: number }[] {
-    return this.remaining().slice(0, n);
+    const out: { track: T; pos: number }[] = [];
+    for (let p = this.position + 1; p < this.order.length && out.length < n; p++) {
+      const t = this.tracks[this.order[p] as number];
+      if (t && this.isAvailable(this.order[p] as number)) out.push({ track: t, pos: p });
+    }
+    return out;
   }
 }

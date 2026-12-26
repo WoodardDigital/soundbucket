@@ -2,8 +2,11 @@
 import { goto } from "$app/navigation";
 import { ApiError, api } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import { passkeyApi } from "$lib/api/passkeys";
 import LibraryStep from "$lib/auth/LibraryStep.svelte";
+import PasskeyOffer from "$lib/auth/PasskeyOffer.svelte";
 import PasswordField from "$lib/auth/PasswordField.svelte";
+import { browserHasPasskeys, passkeySupport } from "$lib/auth/passkeys";
 import { session } from "$lib/auth/session.svelte";
 import { passwordStrength } from "$lib/format";
 import Icon from "$lib/ui/Icon.svelte";
@@ -18,6 +21,8 @@ let password = $state("");
 let confirm = $state("");
 let busy = $state(false);
 let error = $state("");
+/** After the admin account: the one-time "Add a passkey" screen, before the library step. */
+let offer = $state(false);
 
 const strength = $derived(passwordStrength(password));
 const mismatch = $derived(confirm.length > 0 && confirm !== password);
@@ -50,6 +55,10 @@ async function next() {
         await goto("/enrol");
         return;
       }
+      // Offer a passkey when this server and browser can use one; never blocks setup.
+      const v = browserHasPasskeys() ? await passkeyApi.version().catch(() => null) : null;
+      if (passkeySupport(v?.passkeys) === "ok") offer = true;
+      else password = confirm = "";
       step = 3;
     } catch (err) {
       error = errorMessage(err, "setup");
@@ -82,7 +91,16 @@ function back() {
 {/snippet}
 
 <main class="screen">
-  {#if step === 3}
+  {#if step === 3 && offer}
+    <div class="scroll body">
+      <PasskeyOffer
+        {password}
+        ondone={() => {
+          password = confirm = "";
+          offer = false;
+        }} />
+    </div>
+  {:else if step === 3}
     <!-- Only reached when enrolment is not forced (SB_REQUIRE_TOTP=none, or the user is not an admin). -->
     <LibraryStep header={head} oncreated={() => goto("/")} />
   {:else}

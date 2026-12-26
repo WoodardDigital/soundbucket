@@ -3,7 +3,7 @@ import type { EpisodeDetail } from "@soundbucket/api";
 import { untrack } from "svelte";
 import { api } from "../api/client";
 import { syncRuntime } from "../sync-runtime.svelte";
-import { prefetchCoverList } from "./covers";
+import { prefetchCoverList, schedulePinnedCoverReconcile } from "./covers";
 import {
   EpisodeDownloadManager,
   type EpisodeState,
@@ -54,8 +54,14 @@ class EpisodeDownloadsStore {
       },
       finalize: (id) => finalizeEpisodePart(id),
       removePart: (id) => removeEpisodePart(id),
-      removeFile: (id) => removeEpisode(id),
-      removeAllFiles: removeAllEpisodes,
+      removeFile: async (id) => {
+        await removeEpisode(id);
+        schedulePinnedCoverReconcile();
+      },
+      removeAllFiles: async () => {
+        await removeAllEpisodes();
+        schedulePinnedCoverReconcile();
+      },
       prepareAudio: (id) => api.prepareEpisodeAudio(id),
       audioState: (id) => api.episodeAudio(id),
       bgApi: realBgApi,

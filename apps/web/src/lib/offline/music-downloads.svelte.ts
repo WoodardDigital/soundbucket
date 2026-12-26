@@ -1,7 +1,7 @@
 /** Reactive wrapper around MusicDownloadManager with the real browser dependencies. */
 import type { AlbumDetail, PlaylistDetail, TrackSummary } from "@soundbucket/api";
 import { untrack } from "svelte";
-import { musicCoverTargets, prefetchCoverList } from "./covers";
+import { musicCoverTargets, prefetchCoverList, schedulePinnedCoverReconcile } from "./covers";
 import { DownloadError, type FgDeps } from "./foreground";
 import type { MusicDownloadKind, MusicDownloadRecord } from "./idb";
 import type { BgApiLike } from "./manager";
@@ -75,8 +75,12 @@ class MusicDownloadsStore {
       trackSize: async (id) => (await trackFile(id))?.size ?? null,
       removeTracks: async (ids) => {
         for (const id of ids) await removeTrack(id);
+        schedulePinnedCoverReconcile();
       },
-      removeAllTracks,
+      removeAllTracks: async () => {
+        await removeAllTracks();
+        schedulePinnedCoverReconcile();
+      },
       prefetchCovers: async (rec) => {
         const t = musicCoverTargets(rec.kind, rec.snapshot as never);
         await prefetchCoverList(t.items, t.sizes);

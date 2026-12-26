@@ -45,7 +45,7 @@ $effect(() => {
     display: flex;
     align-items: flex-end;
     padding: 8%;
-    font-family: var(--font-serif);
+    font-family: var(--font-display);
     font-weight: 600;
     line-height: 1.1;
     font-size: 14cqw;

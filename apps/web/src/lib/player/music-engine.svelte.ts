@@ -167,8 +167,9 @@ function parseSession(raw: string): StoredSession | null {
 }
 
 export class MusicPlayer {
-  context = $state<MusicTrackContext | null>(null);
-  current = $state<TrackSummary | null>(null);
+  // Raw state: these are replaced whole, never mutated, and a context can hold 1,000 tracks.
+  context = $state.raw<MusicTrackContext | null>(null);
+  current = $state.raw<TrackSummary | null>(null);
   playing = $state(false);
   loading = $state(false);
   /** Playback was asked for but the audio has run dry (the network, or the server still preparing it). */
@@ -187,9 +188,9 @@ export class MusicPlayer {
   /** The context ended with repeat off: Play restarts it. */
   stopped = $state(false);
   /** The next three tracks in play order (the Up next card). */
-  upNext = $state<{ track: TrackSummary; pos: number }[]>([]);
+  upNext = $state.raw<{ track: TrackSummary; pos: number }[]>([]);
   /** Everything left in this round ("Show all"). */
-  remaining = $state<{ track: TrackSummary; pos: number }[]>([]);
+  remaining = $state.raw<{ track: TrackSummary; pos: number }[]>([]);
   /** Name of the context autoplay continued from ("Autoplay: similar to ..."), or null. */
   autoplayFrom = $state<string | null>(null);
 
@@ -434,8 +435,7 @@ export class MusicPlayer {
     this.error = null;
     this.skips = 0;
     this.wantPlay = opts.autoplay ?? true;
-    this.syncView();
-    await this.startCurrent(token, opts.startMs ?? 0);
+    await this.startCurrent(token, opts.startMs ?? 0); // it syncs the view first
   }
 
   private syncView(): void {
@@ -443,8 +443,10 @@ export class MusicPlayer {
     this.shuffle = this.queue.shuffle;
     this.repeat = this.queue.repeat;
     this.stopped = this.queue.stopped;
-    this.upNext = this.queue.upNext(3);
-    this.remaining = this.queue.remaining();
+    // one pass over the queue: Up next is the head of what remains
+    const remaining = this.queue.remaining();
+    this.remaining = remaining;
+    this.upNext = remaining.slice(0, 3);
   }
 
   /** Load the queue's current track into the element and play it if wanted. */

@@ -11,6 +11,7 @@ import { ApiError, api as realApi, signalUnauthorized } from "../api/client";
 import { errorMessage, quotaMessage, READ_ONLY_TEXT, rejectMessage } from "../api/messages";
 import { session as sessionStore } from "../auth/session.svelte";
 import { chunkCount, chunkRange, missingParts } from "./chunker";
+import { uploadHooks } from "./hooks";
 import { putPart as realPutPart } from "./part-client";
 import { matchFiles, needsBytes } from "./resume";
 
@@ -797,3 +798,5 @@ export class UploadManager {
 }
 
 export const uploads = new UploadManager();
+uploadHooks.onSignedIn = () => uploads.onSignedIn();
+uploadHooks.setOnline = (online) => uploads.setOnline(online);

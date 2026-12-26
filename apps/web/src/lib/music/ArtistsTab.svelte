@@ -117,7 +117,7 @@ function initial(name: string): string {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: var(--font-serif);
+    font-family: var(--font-display);
     font-size: 24px;
     font-weight: 600;
   }

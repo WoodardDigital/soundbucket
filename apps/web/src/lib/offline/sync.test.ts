@@ -12,6 +12,7 @@ import {
 } from "./sync";
 
 const entry = (id: string, at = 1) => ({
+  userId: "u1",
   itemId: id,
   body: { positionMs: 5, durationMs: 100, isFinished: false, clientUpdatedAt: at, deviceId: "d" },
 });
@@ -31,6 +32,7 @@ function make(send: (b: SyncRequest) => Promise<SyncResponse>, online = true) {
   const outcomes: unknown[] = [];
   const m = new SyncManager({
     send,
+    userId: () => "u1",
     now: () => now,
     online: () => online,
     setTimer: (fn, ms) => {
@@ -79,7 +81,7 @@ describe("SyncManager.flush", () => {
     }));
     const { m, outcomes } = make(send);
     expect(await m.flush()).toBe("synced");
-    expect(await queueSize()).toBe(0);
+    expect(await queueSize("u1")).toBe(0);
     expect(outcomes).toHaveLength(1);
   });
 
@@ -99,7 +101,7 @@ describe("SyncManager.flush", () => {
       plays: [],
     }));
     await m.flush();
-    expect(await queueSize()).toBe(0);
+    expect(await queueSize("u1")).toBe(0);
   });
 
   it("a network failure keeps the queue and backs off", async () => {
@@ -110,7 +112,7 @@ describe("SyncManager.flush", () => {
       .mockResolvedValueOnce({ progress: [], bookmarks: [] });
     const { m, timers } = make(send);
     expect(await m.flush()).toBe("retry");
-    expect(await queueSize()).toBe(1);
+    expect(await queueSize("u1")).toBe(1);
     m.schedule();
     expect(timers[0]?.ms).toBeGreaterThanOrEqual(BACKOFF_MIN_MS);
   });
@@ -121,7 +123,7 @@ describe("SyncManager.flush", () => {
       throw new ApiError({ kind: "http", status: 503, code: "unavailable" });
     });
     expect(await m.flush()).toBe("retry");
-    expect(await queueSize()).toBe(1);
+    expect(await queueSize("u1")).toBe(1);
   });
 
   it("401 pauses the queue until resume() and keeps entries", async () => {
@@ -139,10 +141,10 @@ describe("SyncManager.flush", () => {
     expect(await m.flush()).toBe("paused");
     expect(await m.flush()).toBe("paused");
     expect(send).toHaveBeenCalledTimes(1);
-    expect(await queueSize()).toBe(1);
+    expect(await queueSize("u1")).toBe(1);
     m.resume();
     expect(await m.flush()).toBe("synced");
-    expect(await queueSize()).toBe(0);
+    expect(await queueSize("u1")).toBe(0);
   });
 
   it("offline: no call", async () => {

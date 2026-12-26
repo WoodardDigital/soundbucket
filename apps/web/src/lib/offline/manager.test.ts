@@ -73,7 +73,15 @@ function make(
   return new DownloadManager(deps);
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30));
+// The foreground download runs on its own: wait until book b1 is stored as complete (a fixed 30 ms
+// was too short on a busy machine), up to 3 s, then let the manager's own state catch up.
+const settle = async () => {
+  for (let i = 0; i < 300; i++) {
+    if ((await getDownload("u1", "b1"))?.status === "complete") break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  await new Promise((r) => setTimeout(r, 10));
+};
 
 describe("path selection", () => {
   it("Background Fetch when available, foreground otherwise", () => {

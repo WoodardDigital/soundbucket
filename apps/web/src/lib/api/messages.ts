@@ -113,7 +113,7 @@ export function errorMessage(err: unknown, ctx: ErrorContext = "generic"): strin
   switch (err.status) {
     case 429: {
       const n = minutes(err.retryAfterSec);
-      return `Too many attempts, try again in ${n} min`;
+      return `Too many attempts. Try again in ${n} ${n === 1 ? "minute" : "minutes"}.`;
     }
     case 413:
       return "That request was too large.";
@@ -126,6 +126,12 @@ export function errorMessage(err: unknown, ctx: ErrorContext = "generic"): strin
   switch (err.code) {
     case "invalid_credentials":
       return ctx === "login" ? "Wrong username or password" : "Wrong password";
+    case "step_up_required":
+      return "Confirm with your password and authenticator code to do this.";
+    case "step_up_failed":
+      return "Wrong password or code";
+    case "self_target_refused":
+      return "You can't do this to your own account here. Use Account security instead.";
     case "invalid_challenge":
       return "That sign-in expired. Start again.";
     case "invalid_code":

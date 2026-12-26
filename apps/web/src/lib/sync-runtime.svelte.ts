@@ -4,11 +4,18 @@
  */
 import type { Bookmark, PlayPut, ProgressRow } from "@soundbucket/api";
 import { api } from "./api/client";
+import { session } from "./auth/session.svelte";
 import { likes } from "./music/likes.svelte";
 import { downloads } from "./offline/downloads.svelte";
 import { getDeviceId } from "./offline/idb";
 import type { SyncOutcome } from "./offline/progress-queue";
-import { queueBookmark, queuePlay, queueProgress, snapshotQueue } from "./offline/progress-queue";
+import {
+  queueBookmark,
+  queuePlay,
+  queueProgress,
+  snapshotQueue,
+  unmatchedQueueCount,
+} from "./offline/progress-queue";
 import { beaconFlush, SyncManager } from "./offline/sync";
 import { progressStore } from "./progress.svelte";
 
@@ -57,10 +64,13 @@ class SyncRuntime {
   onLocalEpisodeFinished: ((episodeId: string) => void) | null = null;
   /** Count of queued items, for UI (optional). */
   pending = $state(0);
+  /** Offline changes from before an upgrade that no account could be matched to (kept, never sent). */
+  unmatched = $state(0);
 
   constructor() {
     this.manager = new SyncManager({
       send: (body) => api.sync(body),
+      userId: () => session.userId,
       now: () => Date.now(),
       online: () => (typeof navigator === "undefined" ? true : navigator.onLine),
       setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -102,7 +112,10 @@ class SyncRuntime {
       clientUpdatedAt,
     });
     if (targetType === "episode" && p.isFinished) this.onLocalEpisodeFinished?.(itemId);
+    const userId = session.userId;
+    if (!userId) return; // nobody to send it for (signed out mid-play)
     await queueProgress({
+      userId,
       itemId,
       // Books keep the exact entry shape they always had; only episodes carry the field.
       ...(targetType === "episode" ? { targetType } : {}),
@@ -121,7 +134,9 @@ class SyncRuntime {
 
   /** Queue one music play (history only; music has no progress), then try to flush. */
   async recordPlay(entry: PlayPut): Promise<void> {
-    await queuePlay({ ...entry, deviceId: entry.deviceId || (await this.deviceId()) });
+    const userId = session.userId;
+    if (!userId) return;
+    await queuePlay({ ...entry, userId, deviceId: entry.deviceId || (await this.deviceId()) });
     this.manager.schedule();
   }
 
@@ -143,12 +158,16 @@ class SyncRuntime {
       updatedAt: now,
     };
     bookmarkStore.upsertLocal(b);
-    await queueBookmark({
-      id,
-      op: "upsert",
-      clientUpdatedAt: now,
-      body: { itemId, positionMs: b.positionMs, note, clientUpdatedAt: now },
-    });
+    const userId = session.userId;
+    if (userId) {
+      await queueBookmark({
+        userId,
+        id,
+        op: "upsert",
+        clientUpdatedAt: now,
+        body: { itemId, positionMs: b.positionMs, note, clientUpdatedAt: now },
+      });
+    }
     this.manager.schedule();
     this.persistBookmarks(itemId);
     return b;
@@ -157,7 +176,16 @@ class SyncRuntime {
   async deleteBookmark(itemId: string, id: string): Promise<void> {
     const now = Date.now();
     bookmarkStore.removeLocal(itemId, id);
-    await queueBookmark({ id, op: "delete", clientUpdatedAt: now, body: { clientUpdatedAt: now } });
+    const userId = session.userId;
+    if (userId) {
+      await queueBookmark({
+        userId,
+        id,
+        op: "delete",
+        clientUpdatedAt: now,
+        body: { clientUpdatedAt: now },
+      });
+    }
     this.manager.schedule();
     this.persistBookmarks(itemId);
   }
@@ -171,7 +199,8 @@ class SyncRuntime {
 
   async flush(): Promise<void> {
     await this.manager.flush();
-    this.pending = (await snapshotQueue()).progress.length;
+    this.pending = (await snapshotQueue(session.userId)).progress.length;
+    this.unmatched = await unmatchedQueueCount().catch(() => 0);
   }
 
   /** Install triggers. Call once after sign-in; harmless to call twice. */
@@ -184,7 +213,9 @@ class SyncRuntime {
       if (document.visibilityState === "visible") void this.flush();
     });
     window.addEventListener("pagehide", () => {
-      void snapshotQueue().then((s) => beaconFlush(s));
+      // only while signed in: the keepalive request carries the session cookie of this account
+      if (session.status !== "signed-in") return;
+      void snapshotQueue(session.userId).then((s) => beaconFlush(s));
     });
     void this.flush();
   }

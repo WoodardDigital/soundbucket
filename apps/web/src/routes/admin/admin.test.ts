@@ -9,6 +9,7 @@ vi.mock("$lib/api/client", async (orig) => {
     "adminUsers",
     "adminUpdateUser",
     "adminResetPassword",
+    "adminResetTotp",
     "adminRevokeSessions",
     "adminInvites",
     "adminCreateInvite",
@@ -203,15 +204,21 @@ describe("Admin", () => {
     expect(screen.getByText(/no per-library grants/)).toBeInTheDocument();
   });
 
-  it("shows the reset link and surfaces last_admin on disable", async () => {
+  it("shows the reset link for another member", async () => {
     a.adminResetPassword.mockResolvedValue({ url: "https://x/reset/abc", expiresAt: 1 });
+    render(Admin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Open BEN" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    expect(await screen.findByDisplayValue("https://x/reset/abc")).toBeInTheDocument();
+    expect(a.adminResetPassword).toHaveBeenCalledWith("ben", {});
+  });
+
+  it("surfaces last_admin on disable", async () => {
     a.adminUpdateUser.mockRejectedValue(
       new ApiError({ kind: "http", status: 409, code: "last_admin" }),
     );
     render(Admin);
     await fireEvent.click(await screen.findByRole("button", { name: "Open ROOT" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
-    expect(await screen.findByDisplayValue("https://x/reset/abc")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Disable account" }));
     expect(await screen.findByText("That would leave no active admin.")).toBeInTheDocument();
   });
@@ -244,5 +251,126 @@ describe("Admin", () => {
     render(Admin);
     await screen.findByRole("tab", { name: "Invites" });
     expect(screen.queryByRole("tab", { name: "Libraries" })).toBeNull();
+  });
+});
+
+describe("Admin step-up", () => {
+  const stepUpErr = (code: string, factors: string[]) => {
+    const e = new ApiError({ kind: "http", status: 403, code });
+    e.factors = factors;
+    return e;
+  };
+  const openBen = async () => {
+    render(Admin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Open BEN" }));
+  };
+  const typeProof = async (pw: string, code?: string) => {
+    await fireEvent.input(await screen.findByLabelText("Your password"), { target: { value: pw } });
+    if (code) {
+      await fireEvent.input(screen.getByLabelText("Authenticator code"), {
+        target: { value: code },
+      });
+    }
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  };
+
+  it("password reset: asks, retries with the proof and shows the link", async () => {
+    a.adminResetPassword
+      .mockRejectedValueOnce(stepUpErr("step_up_required", ["password", "totp"]))
+      .mockResolvedValueOnce({ url: "https://x/reset/zzz", expiresAt: 1 });
+    await openBen();
+    await fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    await typeProof("pw", "123456");
+    expect(await screen.findByDisplayValue("https://x/reset/zzz")).toBeInTheDocument();
+    expect(a.adminResetPassword).toHaveBeenLastCalledWith("ben", {
+      currentPassword: "pw",
+      totpCode: "123456",
+    });
+  });
+
+  it("password reset: a wrong password shows the message in the dialog", async () => {
+    a.adminResetPassword
+      .mockRejectedValueOnce(stepUpErr("step_up_required", ["password"]))
+      .mockRejectedValueOnce(stepUpErr("step_up_failed", ["password"]));
+    await openBen();
+    await fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    await typeProof("nope");
+    expect(await screen.findByText("Wrong password or code")).toBeInTheDocument();
+  });
+
+  it("password reset: cancel changes nothing and shows no error", async () => {
+    a.adminResetPassword.mockRejectedValue(stepUpErr("step_up_required", ["password"]));
+    await openBen();
+    await fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByLabelText("Your password")).toBeNull());
+    expect(a.adminResetPassword).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByLabelText("One-time reset link")).toBeNull();
+  });
+
+  it("two-factor reset is offered only when the member has two-factor on", async () => {
+    a.adminUsers.mockResolvedValue({
+      users: [user("root", { isAdmin: true }), user("ben", { totpEnabled: true }), user("cy")],
+    });
+    render(Admin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Open CY" }));
+    expect(screen.queryByRole("button", { name: "Turn off two-factor" })).toBeNull();
+  });
+
+  it("two-factor reset: asks for the step-up, then confirms", async () => {
+    a.adminUsers.mockResolvedValue({
+      users: [user("root", { isAdmin: true }), user("ben", { totpEnabled: true })],
+    });
+    a.adminResetTotp
+      .mockRejectedValueOnce(stepUpErr("step_up_required", ["password"]))
+      .mockResolvedValueOnce({ ok: true });
+    await openBen();
+    await fireEvent.click(screen.getByRole("button", { name: "Turn off two-factor" }));
+    await typeProof("pw");
+    expect(await screen.findByText(/Two-factor is off for BEN/)).toBeInTheDocument();
+    expect(a.adminResetTotp).toHaveBeenLastCalledWith("ben", { currentPassword: "pw" });
+  });
+
+  it("the signed-in admin's own row has no reset buttons and points to Account security", async () => {
+    a.adminUsers.mockResolvedValue({
+      users: [user("root", { isAdmin: true, totpEnabled: true }), user("ben")],
+    });
+    render(Admin);
+    await fireEvent.click(await screen.findByRole("button", { name: "Open ROOT" }));
+    expect(screen.queryByRole("button", { name: "Reset password" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Turn off two-factor" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Account security" })).toHaveAttribute(
+      "href",
+      "/library/account",
+    );
+  });
+
+  it("handles self_target_refused gracefully if the server still sends it", async () => {
+    a.adminResetPassword.mockRejectedValue(
+      new ApiError({ kind: "http", status: 403, code: "self_target_refused", message: "x" }),
+    );
+    await openBen();
+    await fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Use Account security");
+  });
+
+  it("an admin invite asks for the step-up; a plain invite does not", async () => {
+    a.adminCreateInvite
+      .mockRejectedValueOnce(stepUpErr("step_up_required", ["password"]))
+      .mockResolvedValue({ id: "i", code: "tok", expiresAt: 1 });
+    render(Admin);
+    await fireEvent.click(await screen.findByRole("tab", { name: "Invites" }));
+    await fireEvent.change(screen.getByLabelText(/Classics/), { target: { value: "listener" } });
+    await fireEvent.click(screen.getByLabelText(/Make this person an admin/));
+    await fireEvent.click(screen.getByRole("button", { name: "Create invite link" }));
+    await typeProof("pw");
+    await waitFor(() =>
+      expect(a.adminCreateInvite).toHaveBeenLastCalledWith(
+        expect.objectContaining({ makeAdmin: true, currentPassword: "pw" }),
+      ),
+    );
+    expect(a.adminCreateInvite.mock.calls[0]?.[0]).toMatchObject({ makeAdmin: true });
+    expect(a.adminCreateInvite.mock.calls[0]?.[0]).not.toHaveProperty("currentPassword");
   });
 });

@@ -41,7 +41,7 @@ describe("Login", () => {
     render(Login);
     await fill("ann", "x");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Too many attempts, try again in 12 min",
+      "Too many attempts. Try again in 12 minutes.",
     );
   });
 

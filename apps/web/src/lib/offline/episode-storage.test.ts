@@ -60,7 +60,7 @@ describe("IndexedDB v2 to v3", () => {
     v2.close();
 
     const db = await getDb();
-    expect(db.version).toBe(3);
+    expect(db.version).toBe(4);
     expect([...db.objectStoreNames]).toContain("episodeDownloads");
     expect(await db.get("downloads", ["u1", "b1"])).toMatchObject({ status: "complete" });
     expect(await db.get("musicDownloads", ["u1", "album", "a1"])).toMatchObject({
@@ -76,6 +76,7 @@ describe("IndexedDB v2 to v3", () => {
 
 describe("ProgressQueueEntry.targetType", () => {
   const entry = (over: Partial<ProgressQueueEntry> = {}): ProgressQueueEntry => ({
+    userId: "u1",
     itemId: "x1",
     body: { positionMs: 5, durationMs: 100, isFinished: false, clientUpdatedAt: 10, deviceId: "d" },
     ...over,
@@ -84,9 +85,9 @@ describe("ProgressQueueEntry.targetType", () => {
   it("entries written before this phase have no targetType and are read as book", async () => {
     expect(entryTargetType(entry())).toBe("book");
     await queueProgress(entry()); // legacy shape
-    expect(await getQueuedProgress("x1")).not.toHaveProperty("targetType");
+    expect(await getQueuedProgress("u1", "x1")).not.toHaveProperty("targetType");
     const req = toSyncRequest({
-      progress: [(await getQueuedProgress("x1")) as ProgressQueueEntry],
+      progress: [(await getQueuedProgress("u1", "x1")) as ProgressQueueEntry],
       bookmarks: [],
     });
     expect(req.progress[0]?.targetType).toBe("book");
@@ -108,7 +109,7 @@ describe("ProgressQueueEntry.targetType", () => {
         },
       }),
     );
-    const q = (await getQueuedProgress("e1")) as ProgressQueueEntry;
+    const q = (await getQueuedProgress("u1", "e1")) as ProgressQueueEntry;
     expect(q.targetType).toBe("episode");
     expect(q.body.positionMs).toBe(9);
     expect(toSyncRequest({ progress: [q], bookmarks: [] }).progress[0]).toMatchObject({

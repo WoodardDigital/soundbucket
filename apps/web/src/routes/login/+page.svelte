@@ -1,11 +1,21 @@
 <script lang="ts">
+import type { AuthenticationResponseJSON } from "@soundbucket/api";
+import { onMount, tick } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { api } from "$lib/api/client";
+import { ApiError, api } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import { passkeyApi } from "$lib/api/passkeys";
 import { inviteCode } from "$lib/auth/invite";
 import { nav, nextFromLocation, withNext } from "$lib/auth/next";
 import PasswordField from "$lib/auth/PasswordField.svelte";
+import {
+  browserHasPasskeys,
+  loadWebAuthn,
+  type Prepared,
+  passkeySupport,
+  passkeyText,
+} from "$lib/auth/passkeys";
 import { session } from "$lib/auth/session.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 
@@ -21,30 +31,186 @@ const note = page.url.searchParams.get("reset")
 let inviteOpen = $state(false);
 let inviteInput = $state("");
 
+/** Signed in (password or passkey): carry on where the person was going. */
+async function signedIn(mfaSetupRequired: boolean | undefined) {
+  // A connection that sent the browser here (`/oauth/authorize`): carry on there afterwards.
+  const next = nextFromLocation();
+  await session.refresh();
+  if (mfaSetupRequired) await goto(withNext("/enrol", next));
+  else if (next) nav.hard(next);
+  else await goto("/");
+}
+
 async function submit(e: Event) {
   e.preventDefault();
   if (busy || !username || !password) return;
+  stopPasskey(); // only one WebAuthn request (or sign-in) at a time
   busy = true;
   error = "";
   try {
     const r = await api.login(username.trim(), password);
-    // A connection that sent the browser here (`/oauth/authorize`): carry on there afterwards.
-    const next = nextFromLocation();
     if ("mfa" in r) {
       session.challenge = r.mfa.challenge;
-      await goto(withNext("/login/totp", next));
+      await goto(withNext("/login/totp", nextFromLocation()));
       return;
     }
-    await session.refresh();
-    if (r.session.mfaSetupRequired) await goto(withNext("/enrol", next));
-    else if (next) nav.hard(next);
-    else await goto("/");
+    await signedIn(r.session.mfaSetupRequired);
   } catch (err) {
     error = errorMessage(err, "login");
+    void armPasskey();
   } finally {
     busy = false;
   }
 }
+
+// --- passkeys ----------------------------------------------------------------------------------
+// Shown only when the server offers them here and the browser can use them. Options are fetched
+// ahead (Safari wants the prompt to start inside the tap) and replaced after every attempt and every
+// 4 minutes while the page is visible (a ceremony lives 5). Where the browser supports it, a
+// conditional request puts saved passkeys in the username field's autofill; the button or a password
+// sign-in aborts it first.
+const REARM_MS = 4 * 60_000;
+let pkShown = $state(false);
+let pkBusy = $state(false);
+let autofill = $state(false);
+let conditionalOk = false;
+let prepared: Promise<Prepared> | null = null;
+let preparedAt = 0;
+let pending: AbortController | null = null;
+let rearmTimer: ReturnType<typeof setTimeout> | undefined;
+let alive = true;
+const offline = $derived(session.offline);
+
+function prepare(): Promise<Prepared> {
+  const p = Promise.all([loadWebAuthn(), passkeyApi.loginOptions()]).then(([w, o]) => ({
+    w,
+    ceremony: o.ceremony,
+    publicKey: o.publicKey,
+  }));
+  p.catch(() => undefined);
+  return p;
+}
+
+/** Abort the pending autofill request and the re-arm timer. */
+function stopPasskey() {
+  const c = pending;
+  pending = null;
+  c?.abort();
+  clearTimeout(rearmTimer);
+}
+
+/** New options and, where supported, a new conditional (autofill) request. */
+async function armPasskey() {
+  if (!alive || !pkShown || document.visibilityState === "hidden") return;
+  stopPasskey();
+  const p = prepare();
+  prepared = p;
+  preparedAt = Date.now();
+  rearmTimer = setTimeout(() => void armPasskey(), REARM_MS);
+  if (!conditionalOk) return;
+  let ready: Prepared;
+  try {
+    ready = await p;
+  } catch {
+    return; // the button fetches again when tapped
+  }
+  await tick(); // the `webauthn` autocomplete token must be on the field first
+  if (prepared !== p || !alive || busy || pkBusy) return;
+  const ctrl = new AbortController();
+  pending = ctrl;
+  let response: AuthenticationResponseJSON;
+  try {
+    response = await ready.w.getPasskey(ready.publicKey, {
+      signal: ctrl.signal,
+      conditional: true,
+    });
+  } catch (err) {
+    if (ctrl.signal.aborted || pending !== ctrl) return;
+    pending = null;
+    const t = passkeyText(err);
+    if (t) error = t;
+    // Not at once: a browser that refuses conditional requests would loop. The server never saw
+    // these options, so the button can still use them; the timer re-arms the autofill.
+    return;
+  }
+  if (pending !== ctrl) return;
+  pending = null;
+  prepared = null;
+  await verifyPasskey(ready.ceremony, response);
+}
+
+async function verifyPasskey(ceremony: string, response: AuthenticationResponseJSON) {
+  busy = true;
+  error = "";
+  try {
+    const s = await passkeyApi.loginVerify(ceremony, response);
+    await signedIn(s.mfaSetupRequired);
+  } catch (err) {
+    failPasskey(err);
+  } finally {
+    busy = false;
+  }
+}
+
+function failPasskey(err: unknown) {
+  if (err instanceof ApiError && err.code === "passkeys_unavailable") {
+    pkShown = false;
+    autofill = false;
+    stopPasskey();
+  }
+  const t = passkeyText(err);
+  if (t) error = t;
+  void armPasskey(); // the ceremony may be spent: always start again with new options
+}
+
+async function passkeyTap() {
+  if (busy || pkBusy || offline) return;
+  stopPasskey();
+  const p = prepared && Date.now() - preparedAt < REARM_MS ? prepared : prepare();
+  prepared = null;
+  pkBusy = true;
+  error = "";
+  try {
+    const ready = await p;
+    const response = await ready.w.getPasskey(ready.publicKey);
+    await verifyPasskey(ready.ceremony, response);
+  } catch (err) {
+    failPasskey(err);
+  } finally {
+    pkBusy = false;
+  }
+}
+
+function onVisibility() {
+  if (document.visibilityState === "hidden") stopPasskey();
+  else void armPasskey();
+}
+
+onMount(() => {
+  if (browserHasPasskeys()) {
+    // Never blocks the form: the button appears when the server says passkeys work here.
+    void (async () => {
+      try {
+        const v = await passkeyApi.version();
+        if (!alive || passkeySupport(v.passkeys) !== "ok") return;
+        const w = await loadWebAuthn();
+        conditionalOk = await w.conditionalAvailable();
+        if (!alive) return;
+        pkShown = true;
+        autofill = conditionalOk;
+        void armPasskey(); // options are on their way before the button can be tapped
+      } catch {
+        // no button: password sign-in is always there
+      }
+    })();
+  }
+  document.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    alive = false;
+    stopPasskey();
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+});
 
 function openInvite(e: Event) {
   e.preventDefault();
@@ -77,7 +243,7 @@ function openInvite(e: Event) {
         class="input"
         class:invalid={!!error}
         type="text"
-        autocomplete="username"
+        autocomplete={autofill ? "username webauthn" : "username"}
         autocapitalize="none"
         spellcheck="false"
         placeholder="Username"
@@ -89,6 +255,16 @@ function openInvite(e: Event) {
       {busy ? "Signing in..." : "Sign in"}
     </button>
   </form>
+  {#if pkShown}
+    <p class="or" aria-hidden="true"><span>or</span></p>
+    <button
+      class="btn-secondary passkey"
+      type="button"
+      disabled={busy || pkBusy || offline}
+      onclick={passkeyTap}>
+      <Icon name="key" size={18} /><span>Sign in with a passkey</span>
+    </button>
+  {/if}
   <p class="forgot">Forgot your password? Ask an admin to reset your password.</p>
 
   <span class="spacer"></span>
@@ -172,6 +348,30 @@ function openInvite(e: Event) {
   }
   .submit {
     margin-top: 24px;
+  }
+  .or {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .or::before,
+  .or::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .passkey {
+    margin-top: 14px;
+    width: 100%;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
   }
   .forgot {
     margin-top: 14px;

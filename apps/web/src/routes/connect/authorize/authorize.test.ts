@@ -6,7 +6,16 @@ vi.mock("$app/state", () => ({
 }));
 
 import { ApiError, api } from "$lib/api/client";
+import { passkeyApi } from "$lib/api/passkeys";
 import { nav } from "$lib/auth/next";
+import {
+  ASSERTION_JSON,
+  installWebAuthn,
+  mePasskeys,
+  REQUEST_OPTIONS,
+  uninstallWebAuthn,
+} from "$lib/auth/passkey-fakes";
+import { session } from "$lib/auth/session.svelte";
 import Authorize from "./+page.svelte";
 
 const view = (over: Record<string, unknown> = {}) => ({
@@ -243,5 +252,70 @@ describe("Consent screen", () => {
     vi.spyOn(api, "oauthRequest").mockRejectedValue(http(500, "internal"));
     render(Authorize);
     expect(await screen.findByRole("alert")).toHaveTextContent("The server had a problem");
+  });
+});
+
+describe("Consent screen with a passkey", () => {
+  const USE = "Use a passkey instead";
+  beforeEach(() => {
+    installWebAuthn();
+    session.me = { id: "u1", passkeys: mePasskeys({ count: 1 }) } as never;
+    vi.spyOn(passkeyApi, "stepUpOptions").mockResolvedValue({
+      ceremony: "s1",
+      publicKey: REQUEST_OPTIONS,
+    });
+  });
+  afterEach(() => {
+    uninstallWebAuthn();
+    session.me = null;
+  });
+
+  it("offers a passkey in place of the code for admin scopes, and sends only the passkey", async () => {
+    vi.spyOn(api, "oauthRequest").mockResolvedValue({
+      ...adminView(),
+      passkeyAllowedForAdminScopes: true,
+    } as never);
+    const consent = vi
+      .spyOn(api, "oauthConsent")
+      .mockResolvedValue({ redirectUrl: "https://claude.ai/cb?code=pk" });
+    render(Authorize);
+    await screen.findByRole("checkbox", { name: /Do admin jobs/ });
+    expect(screen.queryByRole("button", { name: USE })).toBeNull(); // only with an admin scope ticked
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Do admin jobs/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: USE }));
+    await waitFor(() => expect(consent).toHaveBeenCalled());
+    const body = consent.mock.calls[0][0];
+    expect(body.passkey).toEqual({ ceremony: "s1", response: ASSERTION_JSON });
+    expect(body.totpCode).toBeUndefined();
+    expect(body.recoveryCode).toBeUndefined();
+    expect(body.scopes).toContain("admin:write");
+    await waitFor(() => expect(hard).toHaveBeenCalledWith("https://claude.ai/cb?code=pk"));
+  });
+
+  it("does not offer it when the server says the user has no passkey that works here", async () => {
+    vi.spyOn(api, "oauthRequest").mockResolvedValue({
+      ...adminView(),
+      passkeyAllowedForAdminScopes: false,
+    } as never);
+    render(Authorize);
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /Do admin jobs/ }));
+    expect(screen.getByLabelText("6-digit code")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: USE })).toBeNull();
+  });
+
+  it("shows a failed passkey clearly and keeps the form", async () => {
+    vi.spyOn(api, "oauthRequest").mockResolvedValue({
+      ...adminView(),
+      passkeyAllowedForAdminScopes: true,
+    } as never);
+    vi.spyOn(api, "oauthConsent").mockRejectedValue(http(403, "invalid_passkey"));
+    render(Authorize);
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /Do admin jobs/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: USE }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That passkey didn't work. Try again.",
+    );
+    expect(screen.getByRole("button", { name: USE })).toBeInTheDocument();
+    expect(hard).not.toHaveBeenCalled();
   });
 });

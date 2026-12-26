@@ -8,26 +8,23 @@ import { installApiHooks, session } from "$lib/auth/session.svelte";
 import { reportClientError, shouldIgnoreWindowError } from "$lib/client-errors";
 import { installPrompt } from "$lib/install.svelte";
 import { runAutoNow } from "$lib/offline/auto-run";
+import { schedulePinnedCoverReconcile } from "$lib/offline/covers";
 import { downloads } from "$lib/offline/downloads.svelte";
 import { episodeDownloads } from "$lib/offline/episode-downloads.svelte";
 import { musicDownloads } from "$lib/offline/music-downloads.svelte";
 import { player } from "$lib/player/engine.svelte";
 import { playerMode } from "$lib/player/mode.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
-import VideoOverlay from "$lib/podcasts/VideoOverlay.svelte";
 import { progressStore } from "$lib/progress.svelte";
-import ShareSheet from "$lib/shares/ShareSheet.svelte";
 import { sharesStore } from "$lib/shares/store.svelte";
 import { swUpdate } from "$lib/sw-update.svelte";
 import { bookmarkStore, syncRuntime } from "$lib/sync-runtime.svelte";
 import { startTheme, theme } from "$lib/theme.svelte";
 import Drawer from "$lib/ui/Drawer.svelte";
 import EpisodeMiniPlayer from "$lib/ui/EpisodeMiniPlayer.svelte";
-import EpisodePlayerOverlay from "$lib/ui/EpisodePlayerOverlay.svelte";
+import { Lazy, whenIdle } from "$lib/ui/lazy.svelte";
 import MiniPlayer from "$lib/ui/MiniPlayer.svelte";
 import MusicMiniPlayer from "$lib/ui/MusicMiniPlayer.svelte";
-import MusicPlayerOverlay from "$lib/ui/MusicPlayerOverlay.svelte";
-import PlayerOverlay from "$lib/ui/PlayerOverlay.svelte";
 import SideNav from "$lib/ui/SideNav.svelte";
 import { entryKey, ScrollMemory } from "$lib/ui/scroll-memory";
 import TabBar from "$lib/ui/TabBar.svelte";
@@ -35,9 +32,20 @@ import Toast from "$lib/ui/Toast.svelte";
 import TopBar from "$lib/ui/TopBar.svelte";
 import { toast } from "$lib/ui/toast.svelte";
 import { viewport } from "$lib/ui/viewport.svelte";
-import { uploads } from "$lib/upload/queue.svelte";
+import { uploadHooks } from "$lib/upload/hooks";
 
 let { children } = $props();
+
+// Full-screen players, the video overlay and the Share sheet are loaded on demand, outside the
+// startup bundle. Their chunks are precached (they work offline) and are warmed once the signed-in
+// app is idle, so opening one renders at once.
+const musicOverlay = new Lazy(() => import("$lib/ui/MusicPlayerOverlay.svelte"));
+const bookOverlay = new Lazy(() => import("$lib/ui/PlayerOverlay.svelte"));
+const episodeOverlay = new Lazy(() => import("$lib/ui/EpisodePlayerOverlay.svelte"));
+const videoOverlay = new Lazy(() => import("$lib/podcasts/VideoOverlay.svelte"));
+const shareSheet = new Lazy(() => import("$lib/shares/ShareSheet.svelte"));
+const lazies = [musicOverlay, bookOverlay, episodeOverlay, videoOverlay, shareSheet];
+const ignore = () => undefined;
 
 const signedIn = $derived(session.status === "signed-in" || session.status === "offline");
 const chrome = $derived(hasChrome(page.url.pathname, signedIn));
@@ -81,6 +89,23 @@ onMount(() => {
 
 const musicMode = $derived(playerMode.current === "music" && musicPlayer.current !== null);
 
+let warmed = false;
+$effect(() => {
+  if (!signedIn || warmed) return;
+  warmed = true;
+  whenIdle(() => {
+    for (const l of lazies) l.load().catch(ignore);
+  });
+});
+// Whatever is needed now loads at once (before the idle warm-up got to it).
+$effect(() => {
+  if (player.expanded) {
+    (musicMode ? musicOverlay : player.item ? bookOverlay : episodeOverlay).load().catch(ignore);
+  }
+  if (player.watching) videoOverlay.load().catch(ignore);
+  if (sharesStore.target) shareSheet.load().catch(ignore);
+});
+
 $effect(() => startTheme());
 $effect(() => viewport.start());
 // Keep the browser's install prompt for the Install page (captured app-wide, once).
@@ -102,6 +127,8 @@ $effect(() => {
   void downloads.init(uid);
   void musicDownloads.init(uid);
   void episodeDownloads.init(uid).then(() => runAutoNow(uid));
+  // Pin covers of downloads made before the pinned cover cache existed; drop unused ones.
+  schedulePinnedCoverReconcile(5000);
   syncRuntime.onWinners = (rows) => player.onSyncWinners(rows);
   if (session.status === "signed-in") {
     syncRuntime.start();
@@ -131,7 +158,7 @@ $effect(() => {
 
 // Uploads paused by a mid-use 401 continue once the user is signed in again.
 $effect(() => {
-  if (session.status === "signed-in") untrack(() => uploads.onSignedIn());
+  if (session.status === "signed-in") untrack(() => uploadHooks.onSignedIn?.());
 });
 
 // Update toast.
@@ -173,11 +200,11 @@ $effect(() => {
   window.addEventListener("pagehide", onHide);
   const onOnline = () => {
     session.onlineFlag = true;
-    uploads.setOnline(true);
+    uploadHooks.setOnline?.(true);
   };
   const onOffline = () => {
     session.onlineFlag = false;
-    uploads.setOnline(false);
+    uploadHooks.setOnline?.(false);
   };
   const onVisible = () => {
     if (document.visibilityState === "visible") {
@@ -256,17 +283,19 @@ $effect(() => {
   {/if}
   {#if player.expanded}
     {#if musicMode}
-      <MusicPlayerOverlay />
+      {#if musicOverlay.component}<musicOverlay.component />{/if}
     {:else if player.item}
-      <PlayerOverlay />
+      {#if bookOverlay.component}<bookOverlay.component />{/if}
     {:else if player.target}
-      <EpisodePlayerOverlay />
+      {#if episodeOverlay.component}<episodeOverlay.component />{/if}
     {/if}
   {/if}
-  {#if player.watching}
-    <VideoOverlay />
+  {#if player.watching && videoOverlay.component}
+    <videoOverlay.component />
   {/if}
-  <ShareSheet />
+  {#if shareSheet.component}
+    <shareSheet.component />
+  {/if}
   <Toast />
 </div>
 

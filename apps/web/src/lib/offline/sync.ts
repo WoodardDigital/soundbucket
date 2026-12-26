@@ -16,6 +16,8 @@ import {
 
 export interface SyncDeps {
   send(body: SyncRequest): Promise<SyncResponse>;
+  /** The signed-in account: only its queued entries are sent (null sends nothing). */
+  userId(): string | null;
   now(): number;
   online(): boolean;
   setTimer(fn: () => void, ms: number): unknown;
@@ -69,7 +71,7 @@ export class SyncManager {
     if (!this.deps.online()) return "offline";
     this.flushing = true;
     try {
-      const snap = await snapshotQueue();
+      const snap = await snapshotQueue(this.deps.userId());
       if (snapshotEmpty(snap)) return "empty";
       this.lastFlushAt = this.deps.now();
       let res: SyncResponse;

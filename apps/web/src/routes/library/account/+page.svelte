@@ -1,8 +1,21 @@
 <script lang="ts">
+import type { PasskeyProof } from "@soundbucket/api";
 import { onMount } from "svelte";
 import { goto } from "$app/navigation";
 import { ApiError, api, type SessionInfo } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import { passkeyApi } from "$lib/api/passkeys";
+import PasskeyButton from "$lib/auth/PasskeyButton.svelte";
+import PasskeySection from "$lib/auth/PasskeySection.svelte";
+import PasskeysLeft from "$lib/auth/PasskeysLeft.svelte";
+import {
+  PreparedCeremony,
+  passkeyErrorText,
+  passkeySupport,
+  passkeysLeft,
+  passkeyText,
+  proofFrom,
+} from "$lib/auth/passkeys";
 import RecoveryCodes from "$lib/auth/RecoveryCodes.svelte";
 import { session } from "$lib/auth/session.svelte";
 import ConnectedApps from "$lib/connect/ConnectedApps.svelte";
@@ -73,6 +86,11 @@ function pickScheme(scheme: SchemeChoice): void {
   void saveLook({ scheme }, { classicScheme: scheme });
 }
 
+// A passkey can stand in for the password (and code) of the actions below.
+const canPasskey = $derived(
+  passkeySupport(session.me?.passkeys) === "ok" && (session.me?.passkeys?.count ?? 0) > 0,
+);
+
 // Change password
 let curPw = $state("");
 let newPw = $state("");
@@ -80,6 +98,17 @@ let newPw2 = $state("");
 let pwBusy = $state(false);
 let pwError = $state<string | null>(null);
 let pwSaved = $state(false);
+let pwLeft = $state<number | null>(null);
+// "Use a passkey instead" of the current password (for someone who forgot it).
+let pwPasskey = $state(false);
+const pwCeremony = new PreparedCeremony(() => passkeyApi.stepUpOptions());
+
+function usePasskeyForPassword() {
+  pwPasskey = true;
+  curPw = "";
+  pwError = null;
+  pwCeremony.arm();
+}
 
 async function savePassword(e: SubmitEvent) {
   e.preventDefault();
@@ -91,12 +120,31 @@ async function savePassword(e: SubmitEvent) {
   }
   pwBusy = true;
   try {
-    await api.changePassword(curPw, newPw);
+    let res: unknown;
+    if (pwPasskey) {
+      // The prompt starts inside this submit (a tap), with options fetched ahead.
+      let proof: PasskeyProof;
+      try {
+        proof = await proofFrom(pwCeremony);
+      } catch (err) {
+        pwError = passkeyText(err);
+        pwCeremony.arm();
+        return;
+      }
+      try {
+        res = await passkeyApi.changePassword(newPw, proof);
+      } finally {
+        pwCeremony.arm();
+      }
+    } else {
+      res = await api.changePassword(curPw, newPw);
+    }
     curPw = newPw = newPw2 = "";
     pwSaved = true;
+    pwLeft = passkeysLeft(res, session.me?.passkeys);
     void loadSessions();
   } catch (err) {
-    pwError = errorMessage(err, "password");
+    pwError = pwPasskey ? passkeyErrorText(err) : errorMessage(err, "password");
   } finally {
     pwBusy = false;
   }
@@ -109,9 +157,12 @@ let sheetPw = $state("");
 let sheetCode = $state("");
 let sheetBusy = $state(false);
 let sheetError = $state<string | null>(null);
+// regenerating codes needs an authenticator code when two-factor is on
+let needCode = $state(false);
 let codes = $state<string[] | null>(null);
 let required = $state(false);
 let disabledNote = $state(false);
+let disabledLeft = $state<number | null>(null);
 
 function openSheet(kind: "regen" | "disable") {
   sheet = kind;
@@ -119,6 +170,7 @@ function openSheet(kind: "regen" | "disable") {
   sheetCode = "";
   sheetError = null;
   codes = null;
+  needCode = false;
 }
 function closeSheet() {
   sheet = null;
@@ -127,37 +179,54 @@ function closeSheet() {
   sheetCode = "";
 }
 
-async function submitSheet(e: SubmitEvent) {
-  e.preventDefault();
+/** Regenerate codes or turn two-factor off, with the password (+ code) or a passkey proof. */
+async function runSheet(passkey: PasskeyProof | null) {
   sheetError = null;
   sheetBusy = true;
   try {
     if (sheet === "regen") {
-      const res = await api.recoveryCodes(sheetPw);
+      const res = passkey
+        ? await passkeyApi.recoveryCodes(passkey)
+        : await api.recoveryCodes(sheetPw, sheetCode.replace(/\s+/g, "") || undefined);
       codes = res.recoveryCodes;
       sheetPw = "";
+      sheetCode = "";
     } else {
-      await api.totpDisable(sheetPw, sheetCode.replace(/\s+/g, ""));
+      const res = passkey
+        ? await passkeyApi.totpDisable(passkey)
+        : await api.totpDisable(sheetPw, sheetCode.replace(/\s+/g, ""));
+      const left = passkeysLeft(res, session.me?.passkeys);
       closeSheet();
       disabledNote = true;
       await session.refresh();
+      disabledLeft = passkeysLeft(res, session.me?.passkeys) ?? left;
     }
   } catch (err) {
     if (err instanceof ApiError && err.code === "totp_required") {
       required = true;
       closeSheet();
+    } else if (!passkey && err instanceof ApiError && err.code === "step_up_required") {
+      // the server wants an authenticator code and none was sent
+      needCode = true;
+      sheetError = "Enter a code from your authenticator app to continue.";
     } else {
-      sheetError = errorMessage(err, "totp");
+      sheetError = passkey ? passkeyErrorText(err) : errorMessage(err, "totp");
     }
   } finally {
     sheetBusy = false;
   }
 }
 
+function submitSheet(e: SubmitEvent) {
+  e.preventDefault();
+  void runSheet(null);
+}
+
 // Sessions
 let sessions = $state<SessionInfo[] | null>(null);
 let sessionsError = $state<string | null>(null);
 let revoking = $state<string | null>(null);
+let revokedLeft = $state<number | null>(null);
 
 async function loadSessions() {
   try {
@@ -170,7 +239,8 @@ async function loadSessions() {
 async function revoke(id: string) {
   revoking = id;
   try {
-    await api.revokeSession(id);
+    const res = await api.revokeSession(id);
+    revokedLeft = passkeysLeft(res, session.me?.passkeys);
     await loadSessions();
   } catch (err) {
     sessionsError = errorMessage(err);
@@ -332,8 +402,16 @@ onMount(() => {
 
 <h2 class="section-title sec big">Change password</h2>
 <form class="form" onsubmit={savePassword}>
-  <div class="field"><label for="pw-cur">Current password</label>
-    <input id="pw-cur" class="input" type="password" autocomplete="current-password" bind:value={curPw} required /></div>
+  {#if pwPasskey}
+    <p class="s pknote" role="status">You'll confirm with your passkey when you update the password.</p>
+    <button type="button" class="link-accent pklink" onclick={() => (pwPasskey = false)}>Use your current password instead</button>
+  {:else}
+    <div class="field"><label for="pw-cur">Current password</label>
+      <input id="pw-cur" class="input" type="password" autocomplete="current-password" bind:value={curPw} required /></div>
+    {#if canPasskey}
+      <button type="button" class="link-accent pklink" onclick={usePasskeyForPassword}>Use a passkey instead</button>
+    {/if}
+  {/if}
   <div class="field"><label for="pw-new">New password</label>
     <input id="pw-new" class="input" type="password" autocomplete="new-password" bind:value={newPw} required /></div>
   <div class="field"><label for="pw-new2">Confirm new password</label>
@@ -342,8 +420,11 @@ onMount(() => {
   {#if pwError}<p class="alert" role="alert">{pwError}</p>{/if}
   {#if pwSaved}
     <p class="ok" role="status">Password updated. Your other devices and connected apps have been signed out.</p>
+    <PasskeysLeft count={pwLeft} />
   {/if}
 </form>
+
+<PasskeySection />
 
 <h2 class="section-title sec big">Two-factor authentication</h2>
 <div class="card">
@@ -366,7 +447,10 @@ onMount(() => {
       <button class="btn-danger" onclick={() => openSheet("disable")}>Disable 2FA</button>
     {/if}
   {:else}
-    {#if disabledNote}<p class="ok" role="status">Two-factor is off for this account.</p>{/if}
+    {#if disabledNote}
+      <p class="ok" role="status">Two-factor is off for this account.</p>
+      <PasskeysLeft count={disabledLeft} />
+    {/if}
     <button class="btn-primary" onclick={() => goto("/enrol")}>Set up 2FA</button>
   {/if}
 </div>
@@ -414,6 +498,7 @@ onMount(() => {
 <h2 class="section-title sec big">Active sessions</h2>
 <p class="s intro">Revoking a session signs that browser or device out at once.</p>
 {#if sessionsError}<p class="alert msg" role="alert">{sessionsError}</p>{/if}
+<PasskeysLeft count={revokedLeft} />
 {#if sessions}
   <ul class="list" aria-label="Active sessions">
     {#each sessions as s (s.id)}
@@ -450,6 +535,9 @@ onMount(() => {
     <RecoveryCodes {codes} onfinish={closeSheet} finishLabel="Done" />
   {:else}
     <form onsubmit={submitSheet}>
+      {#if canPasskey}
+        <div class="pkrow"><PasskeyButton onproof={runSheet} disabled={sheetBusy} /></div>
+      {/if}
       <p class="s intro2">
         {sheet === "regen"
           ? "Your old codes stop working once new ones are made."
@@ -458,7 +546,7 @@ onMount(() => {
       </p>
       <div class="field"><label for="sheet-pw">Current password</label>
         <input id="sheet-pw" class="input" type="password" autocomplete="current-password" bind:value={sheetPw} required /></div>
-      {#if sheet === "disable"}
+      {#if sheet === "disable" || totpOn || needCode}
         <div class="field"><label for="sheet-code">Authenticator code</label>
           <input id="sheet-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" bind:value={sheetCode} required /></div>
       {/if}
@@ -513,6 +601,9 @@ onMount(() => {
   .revoke { height: 48px; padding: 0 14px; border-radius: 24px; background: var(--chip); color: var(--danger-link); font-size: 13px; font-weight: 700; }
   .none { margin: 4px 16px 24px; font-size: 13px; }
   .intro2 { margin-top: 8px; }
+  .pkrow { margin-top: 8px; }
+  .pklink { align-self: flex-start; min-height: 44px; font-size: 13px; }
+  .pknote { margin: 4px 0 0; font-size: 13px; }
   .gap { margin-top: 12px; }
   .btns { display: flex; gap: 8px; margin-top: 16px; }
   .btns > :global(button) { flex: 1; }

@@ -4,11 +4,13 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { ApiError, api } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import PasskeyOffer from "$lib/auth/PasskeyOffer.svelte";
 import PasswordField from "$lib/auth/PasswordField.svelte";
+import { passkeySupport } from "$lib/auth/passkeys";
 import { session } from "$lib/auth/session.svelte";
 import Icon from "$lib/ui/Icon.svelte";
 
-type State = "loading" | "valid" | "expired" | "error";
+type State = "loading" | "valid" | "offer" | "expired" | "error";
 
 let view = $state<State>("loading");
 let loadError = $state("");
@@ -44,6 +46,12 @@ async function submit(e: Event) {
   try {
     const r = await api.acceptInvite(code, { username: username.trim(), password });
     await session.refresh();
+    // Offer a passkey once, unless the session is restricted to two-factor enrolment.
+    if (!r.mfaSetupRequired && passkeySupport(session.me?.passkeys) === "ok") {
+      view = "offer";
+      return;
+    }
+    password = confirm = "";
     await goto(r.mfaSetupRequired ? "/enrol" : "/");
   } catch (err) {
     if (err instanceof ApiError && err.status === 410) {
@@ -62,6 +70,13 @@ async function submit(e: Event) {
 <main class="screen">
   {#if view === "loading"}
     <p class="muted" aria-live="polite">Checking your invite...</p>
+  {:else if view === "offer"}
+    <PasskeyOffer
+      {password}
+      ondone={() => {
+        password = confirm = "";
+        void goto("/");
+      }} />
   {:else if view === "valid"}
     <h1 class="head">You're invited to SoundBucket</h1>
     <p class="lead">Choose a username and password to create your account.</p>

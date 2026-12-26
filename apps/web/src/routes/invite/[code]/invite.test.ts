@@ -10,6 +10,7 @@ vi.mock("$app/state", () => ({
 }));
 
 import { ApiError, api } from "$lib/api/client";
+import { installWebAuthn, mePasskeys, uninstallWebAuthn } from "$lib/auth/passkey-fakes";
 import { session } from "$lib/auth/session.svelte";
 import Invite from "./+page.svelte";
 
@@ -52,5 +53,57 @@ describe("Invite", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(goto).toHaveBeenCalledWith("/"));
     expect(accept).toHaveBeenCalledWith("abc", { username: "bob", password: "long enough pw" });
+  });
+});
+
+describe("Invite: passkey offer", () => {
+  afterEach(() => {
+    uninstallWebAuthn();
+    session.me = null;
+  });
+
+  async function accept(mfaSetupRequired: boolean) {
+    vi.spyOn(api, "invite").mockResolvedValue({ valid: true, expiresAt: 1 });
+    vi.spyOn(api, "acceptInvite").mockResolvedValue({
+      user: {},
+      mfaSetupRequired,
+      expiresAt: 1,
+    } as never);
+    vi.spyOn(session, "refresh").mockImplementation(async () => {
+      session.me = { id: "u", libraries: [], passkeys: mePasskeys() } as never;
+      return mfaSetupRequired ? "restricted" : "signed-in";
+    });
+    render(Invite);
+    await fireEvent.input(await screen.findByLabelText("Username"), { target: { value: "bob" } });
+    await fireEvent.input(screen.getByLabelText("Password"), {
+      target: { value: "long enough pw" },
+    });
+    await fireEvent.input(screen.getByLabelText("Confirm password"), {
+      target: { value: "long enough pw" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  }
+
+  it("offers a passkey once after the account is made; Not now goes home", async () => {
+    installWebAuthn();
+    await accept(false);
+    expect(
+      await screen.findByRole("heading", { name: "Sign in faster next time" }),
+    ).toBeInTheDocument();
+    expect(goto).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(goto).toHaveBeenCalledWith("/");
+  });
+
+  it("skips the offer for a restricted session (two-factor first)", async () => {
+    installWebAuthn();
+    await accept(true);
+    await waitFor(() => expect(goto).toHaveBeenCalledWith("/enrol"));
+    expect(screen.queryByRole("heading", { name: "Sign in faster next time" })).toBeNull();
+  });
+
+  it("skips the offer when this browser has no passkeys", async () => {
+    await accept(false);
+    await waitFor(() => expect(goto).toHaveBeenCalledWith("/"));
   });
 });

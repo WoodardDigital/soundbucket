@@ -11,6 +11,7 @@ import { player } from "$lib/player/engine.svelte";
 import { musicPlayer } from "$lib/player/music-engine.svelte";
 import { badgeText, requestsStore } from "$lib/requests/store.svelte";
 import { sharesStore } from "$lib/shares/store.svelte";
+import { forgetSignedOutUser } from "$lib/sign-out";
 import Icon from "$lib/ui/Icon.svelte";
 import StorageSection from "$lib/ui/StorageSection.svelte";
 
@@ -58,6 +59,7 @@ async function signOut() {
   sharesStore.reset();
   player.unload();
   downloads.reset();
+  await forgetSignedOutUser();
   await goto("/login");
 }
 </script>

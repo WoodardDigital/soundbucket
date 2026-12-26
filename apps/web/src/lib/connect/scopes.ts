@@ -1,5 +1,5 @@
 /** Plain wording for the OAuth scopes of phase 9, shared by the consent screen and the connection lists. */
-import { isAdminScope } from "@soundbucket/api";
+import { isAdminScope } from "../api/shared";
 
 export interface ScopeInfo {
   /** Checklist heading on the consent screen. */

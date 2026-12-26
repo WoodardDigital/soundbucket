@@ -278,8 +278,11 @@ describe("Account", () => {
     await fireEvent.input(screen.getByLabelText("Current password", { selector: "#sheet-pw" }), {
       target: { value: "hunter2hunter2" },
     });
+    await fireEvent.input(screen.getByLabelText("Authenticator code"), {
+      target: { value: "123 456" },
+    });
     await fireEvent.click(screen.getByRole("button", { name: "Generate codes" }));
-    await waitFor(() => expect(a.recoveryCodes).toHaveBeenCalledWith("hunter2hunter2"));
+    await waitFor(() => expect(a.recoveryCodes).toHaveBeenCalledWith("hunter2hunter2", "123456"));
     expect(await screen.findByText("aaaa-bbbb")).toBeInTheDocument();
   });
 
@@ -312,8 +315,46 @@ describe("Account", () => {
     await fireEvent.input(screen.getByLabelText("Current password", { selector: "#sheet-pw" }), {
       target: { value: "x" },
     });
+    await fireEvent.input(screen.getByLabelText("Authenticator code"), {
+      target: { value: "123456" },
+    });
     await fireEvent.click(screen.getByRole("button", { name: "Generate codes" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong password");
+  });
+
+  it("says when the authenticator code is wrong", async () => {
+    a.recoveryCodes.mockRejectedValue(
+      new ApiError({ kind: "http", status: 403, code: "invalid_code" }),
+    );
+    render(Account);
+    await fireEvent.click(screen.getByRole("button", { name: "Regenerate recovery codes" }));
+    await fireEvent.input(screen.getByLabelText("Current password", { selector: "#sheet-pw" }), {
+      target: { value: "pw" },
+    });
+    await fireEvent.input(screen.getByLabelText("Authenticator code"), {
+      target: { value: "000000" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Generate codes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That code isn't right");
+  });
+
+  it("asks for the code when the server answers step_up_required", async () => {
+    a.recoveryCodes.mockRejectedValue(
+      new ApiError({ kind: "http", status: 403, code: "step_up_required" }),
+    );
+    render(Account);
+    await fireEvent.click(screen.getByRole("button", { name: "Regenerate recovery codes" }));
+    await fireEvent.input(screen.getByLabelText("Current password", { selector: "#sheet-pw" }), {
+      target: { value: "pw" },
+    });
+    await fireEvent.input(screen.getByLabelText("Authenticator code"), {
+      target: { value: "111111" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Generate codes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a code from your authenticator",
+    );
+    expect(screen.getByLabelText("Authenticator code")).toBeInTheDocument();
   });
 
   it("marks this device and revokes another", async () => {

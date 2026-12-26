@@ -17,6 +17,81 @@ download manager, Background Fetch handlers), `src/lib/ui`, `src/routes`, `src/s
 
 Import alias: `$lib` is a Vite alias plus a tsconfig `paths` entry (SvelteKit 3 removed its own).
 
+## Bundle and offline notes
+
+- **Types only from `@soundbucket/api`.** The app imports the package with `import type` only: any value
+  import pulls zod and every schema into the bundle. Responses are not schema-validated at runtime; each
+  call names the top-level keys it needs (`expect: ["items[]"]` in `src/lib/api/client.ts`) and a
+  response without them fails cleanly as `bad_response`. The few runtime values the app needs (Home
+  constants, `isAdminScope`, the YouTube notice, `normalizeLegacyPreferences`) are copied in
+  `src/lib/api/shared.ts`; `shared.test.ts` fails when they drift from the package.
+- **The service worker stays small**: it may import only framework-free modules (`src/lib/offline/*`,
+  `src/lib/api/urls.ts`), never the API client. It never waits for `/api/web-config` before serving a
+  page: the dev "zero cache" flag counts as off until the answer is in (`src/lib/offline/dev-mode.ts`).
+- **Precache**: the shell, every page and every chunk they can `import()` (player overlays, Share sheet),
+  and the Latin font subsets. Admin, upload, Drive and setup pages are left out
+  (`src/lib/offline/precache-plan.ts`, list computed by `vite.config.ts`): they load when opened online
+  and show "You're offline" otherwise. Fonts: Inter, Space Grotesk and Roboto without their
+  extended-Latin, math and symbol subsets (rarer letters use the system font); cover placeholder letters
+  use the display face.
+- **Covers**: browsing fills `sb-covers-v1` (first in, first out, 600 entries); downloads keep theirs in
+  `sb-covers-pinned-v1`, which browsing never evicts and which is pruned when downloads are removed.
+- **Sign-out** (`src/lib/sign-out.ts`) clears the browse covers and the in-memory caches; downloads stay.
+  Queued progress, bookmarks and plays carry the account that recorded them (IndexedDB version 4) and are
+  sent only while that account is signed in.
+
+## Step-up (asking for the password again)
+
+Some admin actions (password reset, turning off a member's two-factor, making an admin) need the
+admin's own password, plus an authenticator code when they have two-factor on. `withStepUp` in
+`src/lib/auth/step-up.svelte.ts` runs the call, and on 403 `step_up_required` opens
+`StepUpDialog.svelte` (mounted on the Admin page) for exactly the `factors` the server named, then repeats
+the call with the proof. A wrong answer (`step_up_failed`) shows "Wrong password or code" and keeps the
+dialog open; Cancel throws `StepUpCancelled` and changes nothing. Nothing is stored: the fields are
+cleared when the dialog closes. The admin's own row has no reset buttons (the server refuses with
+`self_target_refused`); it links to Account security. Regenerating recovery codes sends the authenticator
+code as `code`. A 429 shows "Too many attempts. Try again in N minutes." from `Retry-After`.
+
+When the server lists `passkey` in `factors`, the dialog also offers **Use a passkey instead**: a fresh
+assertion (`POST /api/me/passkeys/step-up`) replaces the password and the code. A failed one
+(`invalid_passkey`) keeps the dialog open with "That passkey didn't work. Try again."
+
+## Passkeys
+
+Sign-in, step-up and Account & security support passkeys (WebAuthn: security keys, password managers
+such as 1Password, device passkeys). See `docs/API.md` "Passkeys".
+
+- **Where the code is.** `src/lib/auth/passkeys.ts` is small and statically imported: `passkeySupport()`
+  (`server_off`, `browser`, `wrong_host`, `ok`), `PreparedCeremony`, error texts. The WebAuthn half,
+  `src/lib/auth/webauthn.ts`, is loaded with `import()` on first use, so it is not in the startup bundle
+  (it is precached with the login and account pages). It converts base64url by hand both ways and never
+  relies on `parse*FromJSON` or `credential.toJSON()` (older iOS Safari and password-manager extensions
+  lack them). The endpoints are in `src/lib/api/passkeys.ts`, not `client.ts`, for the same reason.
+- **Prepared ceremonies.** Safari wants `navigator.credentials.get/create` to start inside the tap, so
+  options are fetched ahead (when the button appears) and the module is loaded ahead too. A ceremony
+  lives 5 minutes and is spent by any attempt the server sees, so options are used once and replaced
+  after every try and after 4 minutes.
+- **Login.** "Sign in with a passkey" shows only when `GET /api/version` says passkeys work here and
+  the browser has WebAuthn. Where `isConditionalMediationAvailable()` is true, a conditional request
+  offers saved passkeys in the username field's autofill (`autocomplete="username webauthn"`); the
+  button and a password sign-in abort it first. It re-arms after any failure, every 4 minutes while
+  visible, and on `visibilitychange`. A cancel is silent. After sign-in it continues exactly like a
+  password sign-in (`next`, `mfaSetupRequired`).
+- **Account & security → Passkeys** (`PasskeySection.svelte`): list, rename, remove (confirm), add
+  (confirm it's you, then the browser prompt, then a name), the limit of 10, rows made for another host
+  (only Remove), and why passkeys are off (admins see the reason). Password change, regenerating
+  recovery codes, turning two-factor off and starting two-factor setup accept a passkey instead of the
+  password.
+- **Admin user detail** (`src/lib/admin/AdminPasskeys.svelte`): count, list, remove one, remove all.
+  The reset-link box says a reset does not remove passkeys.
+- **Invite and first-run setup** show one skippable "Add a passkey" screen (`PasskeyOffer.svelte`)
+  when the new session is not restricted; the password just typed is the step-up.
+- **Consent** (`/connect/authorize`): "Use a passkey instead" next to the code for admin scopes, when
+  the server sets `passkeyAllowedForAdminScopes`.
+- **Service worker**: passkey GETs go through the network-only route, ceremony POSTs are never
+  intercepted (`sw-passkeys.test.ts`). Nothing about passkeys is stored in IndexedDB or localStorage.
+- **Offline**: every passkey button is disabled; nothing here works without the server.
+
 ## Installing the app
 
 In-app help at `/library/install` ("Install the app"), linked from the sign-in and invite pages. It loads
@@ -60,6 +135,22 @@ Each section below is written but unchecked. Run on Android Chrome against a rea
 - [ ] Update toast: deploy a new version, "Update available, tap to refresh" appears, no reload during playback.
 - [ ] `navigator.storage.persisted()` result shown on the Downloads screen.
 - [ ] Other-device offer: "Continue from 42:10 (other device)?" appears only while paused.
+
+### Passkeys
+
+Needs an https server whose `SB_PUBLIC_URL` host is the one opened (the test instance works).
+
+- [ ] Desktop Chrome + 1Password: add a passkey in Account (save to 1Password), sign out, sign in with the
+  button, then from the username autofill row.
+- [ ] Desktop + USB security key: add (set a PIN if asked), sign in, remove it, sign-in then fails with
+  the "isn't set up for this server" text. A key without a PIN, refusing to set one: "can't be used".
+- [ ] iPhone, Safari tab: add with iCloud Keychain; sign in by button and by autofill.
+- [ ] iPhone, installed PWA: sign in with that passkey; add a second one inside the PWA; NFC key.
+- [ ] Android Chrome and the installed PWA: add with Google Password Manager, sign in; repeat with
+  1Password as provider.
+- [ ] Step-up with a passkey: change password, turn off two-factor, admin reset link, MCP consent with
+  admin scopes.
+- [ ] Admin: remove one and all passkeys of another user. Another host name: no button, Account explains.
 
 ### Music (phase 3)
 

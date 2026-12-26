@@ -8,5 +8,5 @@
       "$lib/*": ["./src/lib/*"]
     }
   },
-  "include": ["src/service-worker.ts"]
+  "include": ["src/service-worker.ts", "src/virtual-modules.d.ts"]
 }

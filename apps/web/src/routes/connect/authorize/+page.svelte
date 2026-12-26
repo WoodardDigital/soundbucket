@@ -1,10 +1,14 @@
 <script lang="ts">
-import { isAdminScope, type OAuthRequestView } from "@soundbucket/api";
+import type { OAuthRequestView, PasskeyProof } from "@soundbucket/api";
 import { onMount } from "svelte";
 import { page } from "$app/state";
 import { ApiError, api } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import { isAdminScope } from "$lib/api/shared";
 import { nav } from "$lib/auth/next";
+import PasskeyButton from "$lib/auth/PasskeyButton.svelte";
+import { passkeyErrorText, passkeySupport } from "$lib/auth/passkeys";
+import { session } from "$lib/auth/session.svelte";
 import { scopeInfo, scopeWarning } from "$lib/connect/scopes";
 import Icon from "$lib/ui/Icon.svelte";
 
@@ -31,6 +35,10 @@ const warning = $derived(scopeWarning(ticked));
 const offersAdmin = $derived(!!req?.scopes.some(isAdminScope));
 const verified = $derived(req?.clientKind === "metadata" && !!req.clientHost);
 const canAllow = $derived(!busy && !done && (!needsCode || codeOk));
+// A passkey of this account can stand in for the code (the server says when one works here).
+const passkeyOk = $derived(
+  needsCode && !!req?.passkeyAllowedForAdminScopes && passkeySupport(session.me?.passkeys) === "ok",
+);
 
 onMount(async () => {
   if (!requestId) {
@@ -70,9 +78,9 @@ function leave(url: string): boolean {
   return true;
 }
 
-async function answer(approve: boolean) {
+async function answer(approve: boolean, passkey?: PasskeyProof) {
   if (!req || busy || done) return;
-  if (approve && !canAllow) return;
+  if (approve && !passkey && !canAllow) return;
   busy = true;
   error = "";
   needsSetup = false;
@@ -82,9 +90,11 @@ async function answer(approve: boolean) {
       approve,
       scopes: approve ? ticked : [],
       ...(approve && needsCode
-        ? recovery
-          ? { recoveryCode: code.trim() }
-          : { totpCode: code.replace(/\s+/g, "") }
+        ? passkey
+          ? { passkey }
+          : recovery
+            ? { recoveryCode: code.trim() }
+            : { totpCode: code.replace(/\s+/g, "") }
         : {}),
     };
     const r = await api.oauthConsent(body);
@@ -92,12 +102,16 @@ async function answer(approve: boolean) {
   } catch (err) {
     if (err instanceof ApiError && err.code === "request_not_found") {
       view = "gone";
+    } else if (err instanceof ApiError && err.code === "totp_required" && passkeyOk) {
+      error = "Confirm with your passkey to give admin access.";
     } else if (err instanceof ApiError && err.code === "totp_required") {
       needsSetup = true;
       error = "Admin access needs two-factor sign-in, and it isn't set up on your account yet.";
     } else if (err instanceof ApiError && err.code === "invalid_code") {
       error = "That code isn't right. Try again.";
       code = "";
+    } else if (passkey) {
+      error = passkeyErrorText(err);
     } else {
       error = errorMessage(err);
     }
@@ -238,6 +252,9 @@ function submit(e: Event) {
           >
             {recovery ? "Use authenticator code instead" : "Use a recovery code instead"}
           </button>
+          {#if passkeyOk}
+            <PasskeyButton onproof={(p) => answer(true, p)} disabled={busy || done} />
+          {/if}
         </div>
       {/if}
 

@@ -2,21 +2,17 @@
  * Pure logic of the customizable Home: editing a layout (reorder, hide, limits,
  * rows, pins), labels, and the links and filters of Home cards. Every function returns a new layout.
  */
+import type { HomeCard, HomeLayout, HomeRow, Pin, RowKind } from "@soundbucket/api";
 import {
   defaultHomeLayout,
   HOME_MAX_LIMIT,
   HOME_MAX_PINS,
   HOME_MAX_ROWS,
-  type HomeCard,
-  type HomeLayout,
-  type HomeRow,
-  type Pin,
   pinKey,
   ROW_DEFAULT_LIMIT,
   ROW_DEFAULT_TITLE,
-  type RowKind,
   VIEW_TITLE,
-} from "@soundbucket/api";
+} from "../api/shared";
 
 export { defaultHomeLayout, pinKey };
 

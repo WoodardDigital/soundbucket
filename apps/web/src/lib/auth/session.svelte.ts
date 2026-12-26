@@ -2,13 +2,11 @@
  * Session store. `me` is the last GET /api/me. When the server cannot be reached at start, the last
  * signed-in user (kept in IndexedDB meta, not localStorage) is used so downloads stay reachable.
  */
-import {
-  type MeResponse,
-  normalizeLegacyPreferences,
-  type UserPreferences,
-} from "@soundbucket/api";
+import type { MeResponse, UserPreferences } from "@soundbucket/api";
 import { ApiError, api, setApiHooks } from "../api/client";
+import { normalizeLegacyPreferences } from "../api/shared";
 import { getMeta, setMeta } from "../offline/idb";
+import { adoptLegacyQueue } from "../offline/progress-queue";
 
 /** The offline snapshot may predate the theme rename (`gmusic`, `gmusicScheme`). */
 function legacyPrefs(p: UserPreferences | undefined): UserPreferences {
@@ -24,6 +22,9 @@ export interface OfflineUser {
   /** Last known default views, so an offline start still opens where the user chose. */
   preferences?: UserPreferences;
 }
+
+/** Accounts whose sign-in has already been through `adoptLegacyQueue` in this page session. */
+const adoptionChecked = new Set<string>();
 
 class SessionStore {
   me = $state<MeResponse | null>(null);
@@ -172,6 +173,10 @@ class SessionStore {
         displayName: me.displayName,
         preferences: me.preferences ?? {},
       });
+      if (!adoptionChecked.has(me.id)) {
+        await adoptLegacyQueue(me.id);
+        adoptionChecked.add(me.id);
+      }
     } catch {
       // IndexedDB unavailable: the app still works online
     }
@@ -198,6 +203,8 @@ class SessionStore {
 
   clear(): void {
     this.me = null;
+    // Not the offline fallback either: nothing recorded while signed out may be queued under them.
+    this.offlineUser = null;
     this.status = "signed-out";
     this.challenge = null;
   }

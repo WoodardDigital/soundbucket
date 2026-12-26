@@ -376,8 +376,9 @@ const modeHelp = $derived(
   preserveAllowed={showStorage.allowed}
   where={showStorage.where}
   onchanged={(d) => {
+    // the list is raw state: replace it rather than write into it
     const i = list.items.findIndex((x) => x.id === d.id);
-    if (i >= 0) list.items[i] = d;
+    if (i >= 0) list.items = list.items.map((x, j) => (j === i ? d : x));
   }}
 />
 

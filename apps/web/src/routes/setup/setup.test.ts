@@ -7,6 +7,8 @@ const goto = vi.fn();
 vi.mock("$app/navigation", () => ({ goto: (...a: unknown[]) => goto(...a) }));
 
 import { api } from "$lib/api/client";
+import { passkeyApi } from "$lib/api/passkeys";
+import { installWebAuthn, uninstallWebAuthn } from "$lib/auth/passkey-fakes";
 import { session } from "$lib/auth/session.svelte";
 import { toast } from "$lib/ui/toast.svelte";
 import Setup from "./+page.svelte";
@@ -88,5 +90,53 @@ describe("Setup", () => {
     expect(refresh).toHaveBeenCalled();
     expect(lib).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Library name")).toBeNull();
+  });
+});
+
+describe("Setup: passkey offer", () => {
+  afterEach(uninstallWebAuthn);
+
+  it("offers a passkey after the admin account, then goes on to the library step", async () => {
+    installWebAuthn();
+    vi.spyOn(passkeyApi, "version").mockResolvedValue({
+      version: "1",
+      passkeys: { available: true, rpId: "localhost" },
+    });
+    vi.spyOn(api, "setup").mockResolvedValue({
+      user: {},
+      mfaSetupRequired: false,
+      expiresAt: 1,
+    } as never);
+    render(Setup);
+    await type("Setup token", "tok-123");
+    await click("Next");
+    await type("Admin username", "admin");
+    await type("Password", "correct horse battery");
+    await type("Confirm password", "correct horse battery");
+    await click("Next");
+    expect(
+      await screen.findByRole("heading", { name: "Sign in faster next time" }),
+    ).toBeInTheDocument();
+    await click("Not now");
+    expect(await screen.findByText("Create your first library")).toBeInTheDocument();
+  });
+
+  it("goes straight to the library step when passkeys are not available", async () => {
+    installWebAuthn();
+    vi.spyOn(passkeyApi, "version").mockResolvedValue({ version: "1" });
+    vi.spyOn(api, "setup").mockResolvedValue({
+      user: {},
+      mfaSetupRequired: false,
+      expiresAt: 1,
+    } as never);
+    render(Setup);
+    await type("Setup token", "tok-123");
+    await click("Next");
+    await type("Admin username", "admin");
+    await type("Password", "correct horse battery");
+    await type("Confirm password", "correct horse battery");
+    await click("Next");
+    expect(await screen.findByText("Create your first library")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sign in faster next time" })).toBeNull();
   });
 });

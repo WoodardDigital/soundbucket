@@ -1,7 +1,7 @@
 /** Reactive wrapper around DownloadManager with the real browser dependencies. */
 import type { ItemDetail } from "@soundbucket/api";
 import { untrack } from "svelte";
-import { prefetchCovers } from "./covers";
+import { prefetchCovers, schedulePinnedCoverReconcile } from "./covers";
 import { DownloadError, type FgDeps } from "./foreground";
 import type { DownloadRecord } from "./idb";
 import { type BgApiLike, DownloadManager } from "./manager";
@@ -74,8 +74,15 @@ class DownloadsStore {
       persisted: async () => (await navigator.storage?.persisted?.()) ?? false,
       connection: () =>
         (navigator as unknown as { connection?: { type?: string; saveData?: boolean } }).connection,
-      removeItemFiles: removeItemDir,
-      removeAllFiles: removeAllBooks,
+      // a removed download's covers leave the pinned cache (unless another download uses them)
+      removeItemFiles: async (id) => {
+        await removeItemDir(id);
+        schedulePinnedCoverReconcile();
+      },
+      removeAllFiles: async () => {
+        await removeAllBooks();
+        schedulePinnedCoverReconcile();
+      },
       prefetchCovers: (d: ItemDetail) => prefetchCovers(d),
       wakeLock: {
         async acquire() {

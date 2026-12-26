@@ -1,31 +1,25 @@
 /**
  * YouTube sources (YOUTUBE-ADSKIP-SPEC section 9). Every call to the YouTube routes lives here. The
- * request and response shapes are the server's own zod schemas from `@soundbucket/api`.
+ * request and response types come from `@soundbucket/api` (types only: the app does not ship zod).
  */
-import {
-  type PodcastCreate,
-  type PodcastDetail,
-  PodcastDetail as PodcastDetailSchema,
-  YOUTUBE_TOS_TEXT,
-  type YoutubeAdminStatus,
-  YoutubeAdminStatus as YoutubeAdminStatusSchema,
-  type YoutubeBackendId,
-  type YoutubeConfigResponse,
-  YoutubeConfigResponse as YoutubeConfigSchema,
-  type YoutubeResolveResponse,
-  YoutubeResolveResponse as YoutubeResolveSchema,
-  type YoutubeSettingsPut,
-  type YoutubeSourceInfo,
-  type YoutubeSourceKind,
-  type YoutubeSourceOptions,
-  type YoutubeSourceOptionsPatch,
-  type YoutubeWorkerCreated,
-  YoutubeWorkerCreated as YoutubeWorkerCreatedSchema,
-  type YoutubeWorkerInfo,
-  YoutubeWorkerInfo as YoutubeWorkerInfoSchema,
+import type {
+  PodcastCreate,
+  PodcastDetail,
+  YoutubeAdminStatus,
+  YoutubeBackendId,
+  YoutubeConfigResponse,
+  YoutubeResolveResponse,
+  YoutubeSettingsPut,
+  YoutubeSourceInfo,
+  YoutubeSourceKind,
+  YoutubeSourceOptions,
+  YoutubeSourceOptionsPatch,
+  YoutubeWorkerCreated,
+  YoutubeWorkerInfo,
 } from "@soundbucket/api";
 import { SvelteMap } from "svelte/reactivity";
 import { request } from "../api/client";
+import { YOUTUBE_TOS_TEXT } from "../api/shared";
 
 const enc = encodeURIComponent;
 
@@ -90,21 +84,21 @@ export const BACKENDS: { id: YoutubeBackend; label: string; help: string }[] = [
 ];
 
 export const youtubeApi = {
-  config: () => request<YoutubeConfig>("/api/youtube/config", { schema: YoutubeConfigSchema }),
+  config: () => request<YoutubeConfig>("/api/youtube/config", { expect: [] }),
   /** `library` is optional on the server; pass the one the add flow has selected. */
   resolve: (input: string, library?: string) =>
     request<YoutubeResolved>("/api/youtube/resolve", {
       method: "POST",
       body: { input },
       query: { library },
-      schema: YoutubeResolveSchema,
+      expect: [],
     }),
   /** `POST /api/podcasts` with a YouTube source: 201 with the full show detail. */
   createPodcast: (body: PodcastCreate) =>
     request<PodcastDetail>("/api/podcasts", {
       method: "POST",
       body,
-      schema: PodcastDetailSchema,
+      expect: ["retention"],
     }),
   patchOptions: (podcastId: string, options: YoutubeSourceOptionsPatch) =>
     request<YoutubeSourceInfo | null>(`/api/podcasts/${enc(podcastId)}/youtube`, {
@@ -113,14 +107,32 @@ export const youtubeApi = {
     }),
   adminStatus: () =>
     request<YoutubeAdminStatus>("/api/admin/youtube/status", {
-      schema: YoutubeAdminStatusSchema,
+      expect: [
+        "availableBackends[]",
+        "backendState",
+        "ytdlp",
+        "cookies",
+        "workers[]",
+        "queue",
+        "recentErrors[]",
+        "sources[]",
+      ],
     }),
   /** Answers with the new status. */
   adminSettings: (body: YoutubeSettingsPut) =>
     request<YoutubeAdminStatus>("/api/admin/youtube/settings", {
       method: "PUT",
       body,
-      schema: YoutubeAdminStatusSchema,
+      expect: [
+        "availableBackends[]",
+        "backendState",
+        "ytdlp",
+        "cookies",
+        "workers[]",
+        "queue",
+        "recentErrors[]",
+        "sources[]",
+      ],
     }),
   adminUnblock: () => request<unknown>("/api/admin/youtube/unblock", { method: "POST", body: {} }),
   adminUpdateYtdlp: () =>
@@ -137,19 +149,19 @@ export const youtubeApi = {
     request<YoutubeWorkerCreated>("/api/admin/youtube/workers", {
       method: "POST",
       body: { label },
-      schema: YoutubeWorkerCreatedSchema,
+      expect: ["worker"],
     }),
   adminRenameWorker: (id: string, label: string) =>
     request<YoutubeWorkerInfo>(`/api/admin/youtube/workers/${enc(id)}`, {
       method: "PATCH",
       body: { label },
-      schema: YoutubeWorkerInfoSchema,
+      expect: [],
     }),
   adminRotateWorker: (id: string) =>
     request<YoutubeWorkerCreated>(`/api/admin/youtube/workers/${enc(id)}/rotate`, {
       method: "POST",
       body: {},
-      schema: YoutubeWorkerCreatedSchema,
+      expect: ["worker"],
     }),
   adminRevokeWorker: (id: string) =>
     request<unknown>(`/api/admin/youtube/workers/${enc(id)}`, { method: "DELETE" }),

@@ -15,6 +15,7 @@ import type {
   StreamResponse,
 } from "@soundbucket/api";
 import { ApiError, api } from "../api/client";
+import { session } from "../auth/session.svelte";
 import { formatClock } from "../format";
 import { downloads } from "../offline/downloads.svelte";
 import { episodeDownloads } from "../offline/episode-downloads.svelte";
@@ -441,7 +442,8 @@ class Player {
     const local = l
       ? { positionMs: l.positionMs, isFinished: l.isFinished, at: l.clientUpdatedAt }
       : null;
-    const q = await getQueuedProgress(target.id).catch(() => undefined);
+    const uid = session.userId;
+    const q = uid ? await getQueuedProgress(uid, target.id).catch(() => undefined) : undefined;
     const queued = q
       ? {
           positionMs: q.body.positionMs,

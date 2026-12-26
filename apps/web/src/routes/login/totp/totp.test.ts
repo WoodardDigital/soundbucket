@@ -60,7 +60,7 @@ describe("TOTP sign-in", () => {
     );
     render(Totp);
     await pasteCode("111111");
-    expect(await screen.findByRole("alert")).toHaveTextContent("try again in 12 min");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again in 12 minutes");
     expect(screen.getByLabelText("Digit 1 of 6")).toBeDisabled();
   });
 

@@ -2,6 +2,9 @@
  * Offline queue for progress and bookmark writes. Every write lands here first (IndexedDB), latest
  * write per item/bookmark, then `sync.ts` flushes it with POST /api/sync. Pure merge/result logic is
  * exported separately so it can be tested without a database.
+ *
+ * Every entry carries the account that recorded it (`userId`). A flush reads only the signed-in
+ * account's entries, so after a sign-out another account never sends them; they wait for their owner.
  */
 import type { Bookmark, ProgressRow, SyncRequest, SyncResponse } from "@soundbucket/api";
 import {
@@ -9,6 +12,7 @@ import {
   getDb,
   type PlayQueueEntry,
   type ProgressQueueEntry,
+  UNKNOWN_OWNER,
 } from "./idb";
 
 export const MAX_LISTENED_MS = 6 * 3600_000;
@@ -33,6 +37,7 @@ export function mergeProgress(
   const offline = existing.body.streamed === false && incoming.body.streamed === false;
   const { streamed: _s, ...rest } = newer.body;
   return {
+    userId: newer.userId,
     itemId: newer.itemId,
     ...(newer.targetType ? { targetType: newer.targetType } : {}),
     body: {
@@ -64,7 +69,7 @@ export function mergeBookmark(
 export async function queueProgress(entry: ProgressQueueEntry): Promise<void> {
   const db = await getDb();
   const tx = db.transaction("progressQueue", "readwrite");
-  const existing = await tx.store.get(entry.itemId);
+  const existing = await tx.store.get([entry.userId, entry.itemId]);
   await tx.store.put(mergeProgress(existing, entry));
   await tx.done;
 }
@@ -89,31 +94,86 @@ export async function queuePlay(entry: PlayQueueEntry): Promise<void> {
   await (await getDb()).put("playQueue", entry);
 }
 
-export async function snapshotQueue(): Promise<QueueSnapshot> {
+/** Up to one batch of the given account's queued entries (nothing for no account). */
+export async function snapshotQueue(userId: string | null): Promise<QueueSnapshot> {
+  if (!userId) return { progress: [], bookmarks: [], plays: [] };
   const db = await getDb();
   const [progress, bookmarks, plays] = await Promise.all([
-    db.getAll("progressQueue", undefined, BATCH_LIMIT),
-    db.getAll("bookmarkQueue", undefined, BATCH_LIMIT),
-    db.getAll("playQueue", undefined, BATCH_LIMIT),
+    db.getAllFromIndex("progressQueue", "byUser", userId, BATCH_LIMIT),
+    db.getAllFromIndex("bookmarkQueue", "byUser", userId, BATCH_LIMIT),
+    db.getAllFromIndex("playQueue", "byUser", userId, BATCH_LIMIT),
   ]);
   return { progress, bookmarks, plays };
 }
 
-export async function queueSize(): Promise<number> {
+export async function queueSize(userId: string): Promise<number> {
   const db = await getDb();
   return (
-    (await db.count("progressQueue")) +
-    (await db.count("bookmarkQueue")) +
-    (await db.count("playQueue"))
+    (await db.countFromIndex("progressQueue", "byUser", userId)) +
+    (await db.countFromIndex("bookmarkQueue", "byUser", userId)) +
+    (await db.countFromIndex("playQueue", "byUser", userId))
   );
 }
 
-export async function getQueuedProgress(itemId: string): Promise<ProgressQueueEntry | undefined> {
-  return (await getDb()).get("progressQueue", itemId);
+/** Entries from before the owner was recorded that no account could be matched to (kept, never sent). */
+export async function unmatchedQueueCount(): Promise<number> {
+  return queueSize(UNKNOWN_OWNER);
 }
 
-export async function listQueuedBookmarks(): Promise<BookmarkQueueEntry[]> {
-  return (await getDb()).getAll("bookmarkQueue");
+/**
+ * Give entries queued before version 4 (owner `UNKNOWN_OWNER`) to the account that signs in, but only
+ * when that is safe: they were recorded by someone who used this browser before the upgrade, and
+ * with no last user on record we cannot tell who. If exactly one account has ever signed in here
+ * since the upgrade, it is the only one that can have been using it, so the entries are theirs. As
+ * soon as a second account has signed in the doubt is real: the entries stay unsent (never under an
+ * account that may not have recorded them) and `unmatchedQueueCount` reports them. Returns how many
+ * entries were adopted.
+ */
+export async function adoptLegacyQueue(userId: string): Promise<number> {
+  const db = await getDb();
+  const tx = db.transaction(["meta", "progressQueue", "bookmarkQueue", "playQueue"], "readwrite");
+  const row = await tx.objectStore("meta").get("queueAccounts");
+  const known = Array.isArray(row?.value) ? (row.value as string[]) : [];
+  const accounts = known.includes(userId) ? known : [...known, userId];
+  if (accounts !== known)
+    await tx.objectStore("meta").put({ key: "queueAccounts", value: accounts });
+  let adopted = 0;
+  const legacyProgress = await tx
+    .objectStore("progressQueue")
+    .index("byUser")
+    .getAll(UNKNOWN_OWNER);
+  const legacyBookmarks = await tx
+    .objectStore("bookmarkQueue")
+    .index("byUser")
+    .getAll(UNKNOWN_OWNER);
+  const legacyPlays = await tx.objectStore("playQueue").index("byUser").getAll(UNKNOWN_OWNER);
+  const total = legacyProgress.length + legacyBookmarks.length + legacyPlays.length;
+  if (total > 0 && accounts.length === 1) {
+    const pq = tx.objectStore("progressQueue");
+    for (const e of legacyProgress) {
+      await pq.delete([UNKNOWN_OWNER, e.itemId]);
+      const mine = await pq.get([userId, e.itemId]);
+      await pq.put(mergeProgress(mine, { ...e, userId }));
+    }
+    for (const e of legacyBookmarks) await tx.objectStore("bookmarkQueue").put({ ...e, userId });
+    for (const e of legacyPlays) await tx.objectStore("playQueue").put({ ...e, userId });
+    adopted = total;
+  } else if (total > 0) {
+    console.warn(`${total} offline changes could not be matched to an account and stay unsent`);
+  }
+  await tx.done;
+  return adopted;
+}
+
+export async function getQueuedProgress(
+  userId: string,
+  itemId: string,
+): Promise<ProgressQueueEntry | undefined> {
+  return (await getDb()).get("progressQueue", [userId, itemId]);
+}
+
+export async function listQueuedBookmarks(userId: string): Promise<BookmarkQueueEntry[]> {
+  return (await getDb()).getAllFromIndex("bookmarkQueue", "byUser", userId);
 }
 
 /** True when the snapshot holds nothing to send. */
@@ -123,7 +183,8 @@ export function snapshotEmpty(snap: QueueSnapshot): boolean {
 
 export function toSyncRequest(snap: QueueSnapshot): SyncRequest {
   return {
-    plays: snap.plays ?? [],
+    // the owner is local bookkeeping, not part of the request
+    plays: (snap.plays ?? []).map(({ userId: _u, ...play }) => play),
     progress: snap.progress.map((e) => ({
       itemId: e.itemId,
       targetType: entryTargetType(e),
@@ -222,12 +283,14 @@ export async function removeSettled(sent: QueueSnapshot, outcome: SyncOutcome): 
   const tx = db.transaction(["progressQueue", "bookmarkQueue", "playQueue"], "readwrite");
   const pStore = tx.objectStore("progressQueue");
   const bStore = tx.objectStore("bookmarkQueue");
+  // A snapshot holds one account's entries, so the item id alone finds the one that was sent.
   const sentP = new Map(sent.progress.map((e) => [e.itemId, e]));
   for (const id of outcome.doneProgress) {
-    const cur = await pStore.get(id);
     const was = sentP.get(id);
-    if (cur && was && cur.body.clientUpdatedAt === was.body.clientUpdatedAt)
-      await pStore.delete(id);
+    if (!was) continue;
+    const key: [string, string] = [was.userId, id];
+    const cur = await pStore.get(key);
+    if (cur && cur.body.clientUpdatedAt === was.body.clientUpdatedAt) await pStore.delete(key);
   }
   const sentB = new Map(sent.bookmarks.map((e) => [e.id, e]));
   for (const id of outcome.doneBookmarks) {

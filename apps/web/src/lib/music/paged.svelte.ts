@@ -18,8 +18,12 @@ export function clearPagedCache(): void {
   cache.clear();
 }
 
+/** Row identity for merging a refreshed first page into cached rows (rows without an id never match). */
+const idOf = (row: unknown): unknown => (row as { id?: unknown } | null)?.id;
+
 export class Paged<T> {
-  items = $state<T[]>([]);
+  /** Replaced, never mutated in place: raw state skips deep proxies over hundreds of rows. */
+  items = $state.raw<T[]>([]);
   total = $state(0);
   loading = $state(false);
   error = $state<string | null>(null);
@@ -47,7 +51,7 @@ export class Paged<T> {
     if (hit) {
       this.items = hit.items as T[];
       this.total = hit.total;
-      void this.refresh(hit.items.length);
+      void this.refresh();
       return;
     }
     this.items = [];
@@ -98,23 +102,33 @@ export class Paged<T> {
     }
   }
 
-  /** Re-fetch as many pages as the cached copy had, then swap them in at once. Errors are quiet. */
-  private async refresh(want: number): Promise<void> {
+  /**
+   * Re-fetch the first page only and lay it over the cached rows; when page one is unchanged the rows
+   * further down stay as they were until scrolled to again (re-fetching every page in turn cost one
+   * request per 50 rows on each return). When it changed, they are dropped and load again as the list
+   * is scrolled. Errors are quiet.
+   */
+  private async refresh(): Promise<void> {
     const mine = new AbortController();
     this.ctl = mine;
     this.refreshing = true;
     try {
-      let items: T[] = [];
-      let total = 0;
-      do {
-        const r = await this.fetcher(items.length, mine.signal);
-        if (mine.signal.aborted) return;
-        items = [...items, ...r.items];
-        total = r.total;
-        if (r.items.length === 0) break;
-      } while (items.length < want && items.length < total);
-      this.items = items;
-      this.total = total;
+      const r = await this.fetcher(0, mine.signal);
+      if (mine.signal.aborted) return;
+      // The cached tail is only safe when nothing moved: same total and the same ids in page one.
+      // Rows inserted or removed above the boundary shift every later row, so a kept tail would lose
+      // rows at the seam and then repeat rows (the next page is fetched by offset). Rows without an
+      // id cannot be compared, so they never keep a tail.
+      const n = r.items.length;
+      const same =
+        r.total === this.total &&
+        this.items.length >= n &&
+        r.items.every((row, i) => {
+          const id = idOf(row);
+          return id !== undefined && id === idOf(this.items[i]);
+        });
+      this.items = same ? [...r.items, ...this.items.slice(n)] : r.items;
+      this.total = r.total;
       this.remember();
     } catch {
       // the cached copy stays on screen; scrolling for more or reopening retries

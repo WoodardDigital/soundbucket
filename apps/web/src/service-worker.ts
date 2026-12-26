@@ -3,6 +3,7 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 
+import onlineOnlyFiles from "virtual:sb-precache-skip";
 import type { EpisodeDetail, EpisodeSummary, PodcastDetail } from "@soundbucket/api";
 import {
   cleanupOutdatedCaches,
@@ -27,9 +28,11 @@ import {
 import {
   COVER_CACHE,
   musicCoverTargets,
+  PINNED_COVER_CACHE,
   prefetchCoverList,
   prefetchCovers,
 } from "./lib/offline/covers";
+import { DevMode } from "./lib/offline/dev-mode";
 import {
   handleEpisodeBgAbort,
   handleEpisodeBgFail,
@@ -55,11 +58,16 @@ import {
   parseBgIdMusic,
   trackDownloadPath,
 } from "./lib/offline/music-bgfetch-sw";
+import { shouldPrecache } from "./lib/offline/precache-plan";
 
 const COVER_MAX_ENTRIES = 600;
+/** Trim once every this many new browse covers (and on the first one after the worker starts). */
+const COVER_TRIM_EVERY = 25;
+let coversSinceTrim = COVER_TRIM_EVERY;
 
-/** Keep the cover cache at most COVER_MAX_ENTRIES entries (oldest inserted go first). */
+/** Keep the browse cover cache at most COVER_MAX_ENTRIES entries (oldest inserted go first). */
 async function trimCovers(): Promise<void> {
+  coversSinceTrim = 0;
   const cache = await caches.open(COVER_CACHE);
   const keys = await cache.keys();
   for (const k of keys.slice(0, Math.max(0, keys.length - COVER_MAX_ENTRIES)))
@@ -69,28 +77,21 @@ async function trimCovers(): Promise<void> {
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
 // ---- Dev "zero cache" mode (server SB_DEV_NO_CACHE) -------------------------------------------
-// The server says via GET /api/web-config. null = not asked yet; a failed ask counts as false.
-// Only the app shell is affected: media, cover and download caches are never touched here.
-let devNoCache: boolean | null = null;
-let lastWebConfigCheck = 0;
-const WEB_CONFIG_RECHECK_MS = 30_000;
-
-async function refreshWebConfig(): Promise<boolean> {
-  lastWebConfigCheck = Date.now();
-  try {
+// The server says via GET /api/web-config. Unknown counts as off: a page load never waits for the
+// answer (see lib/offline/dev-mode.ts). Only the app shell is affected: media, cover and download
+// caches are never touched here.
+const devMode = new DevMode({
+  async fetchFlag() {
     const res = await fetch("/api/web-config", {
       cache: "no-store",
       credentials: "same-origin",
       signal: AbortSignal.timeout(4000),
     });
     const body = res.ok ? ((await res.json()) as { devNoCache?: unknown }) : null;
-    devNoCache = body?.devNoCache === true;
-  } catch {
-    devNoCache = false;
-  }
-  if (devNoCache) await dropPrecache();
-  return devNoCache;
-}
+    return body?.devNoCache === true;
+  },
+  onEnabled: () => dropPrecache(),
+});
 
 /** Delete only Workbox's precache of the app shell (`workbox-precache-v2-…`). */
 async function dropPrecache(): Promise<void> {
@@ -113,30 +114,18 @@ const isShellRequest = (url: URL, request: Request): boolean =>
 
 sw.addEventListener("install", (event) => {
   event.waitUntil(
-    refreshWebConfig().then((dev) => {
+    devMode.refresh().then((dev) => {
       if (dev) return sw.skipWaiting();
     }),
   );
 });
 
-// Registered before the precache routes, so it wins while dev mode is on (or not yet known):
-// the network first and a cached copy only when the network fails.
+// Registered before the precache routes, so it wins while dev mode is on: the network first and a
+// cached copy only when the network fails. While the flag is unknown or off the precache answers.
 registerRoute(
-  ({ url, request }) => {
-    if (!isShellRequest(url, request)) return false;
-    if (SERVER_PATHS.test(url.pathname)) return false;
-    if (devNoCache !== null && Date.now() - lastWebConfigCheck > WEB_CONFIG_RECHECK_MS) {
-      void refreshWebConfig();
-    }
-    return devNoCache !== false;
-  },
+  ({ url, request }) =>
+    isShellRequest(url, request) && !SERVER_PATHS.test(url.pathname) && devMode.networkFirst(),
   async ({ request }) => {
-    const dev = devNoCache ?? (await refreshWebConfig());
-    if (!dev) {
-      // Dev mode is off: behave like the precache routes below.
-      const hit = await caches.match(request.mode === "navigate" ? "/index.html" : request);
-      return hit ?? fetch(request);
-    }
     try {
       return await fetch(request);
     } catch (err) {
@@ -170,9 +159,12 @@ registerRoute(
 );
 
 // Precache the app shell: SvelteKit's build output and static files, plus the SPA fallback page.
+// Online-only pages (admin, upload, Drive, setup) and rare font subsets are left out: they load from
+// the network when opened (lib/offline/precache-plan.ts).
+const onlineOnly = new Set(onlineOnlyFiles);
 const manifest = [
   ...immutable
-    .filter((e) => !/-(cyrillic|greek|vietnamese)(-ext)?-wght-/.test(e.path))
+    .filter((e) => shouldPrecache(e.path, onlineOnly))
     .map((e) => ({ url: `/${e.path.replace(/^\//, "")}`, revision: null })),
   ...assets.map((e) => ({ url: `/${String(e.path).replace(/^\//, "")}`, revision: version })),
   { url: "/index.html", revision: version },
@@ -198,19 +190,28 @@ registerRoute(
   }),
 );
 
-// Covers: cache first (the URLs carry ?v=<hash>), only 200s, at most 600 entries.
+// Covers: cache first (the URLs carry ?v=<hash>), only 200s. Covers of downloads come from their
+// own pinned cache, which browsing never evicts; the browse cache keeps at most 600 entries.
+const browseCovers = new CacheFirst({
+  cacheName: COVER_CACHE,
+  plugins: [
+    {
+      cacheWillUpdate: async ({ response }) => (response.status === 200 ? response : null),
+    },
+    {
+      cacheDidUpdate: async () => {
+        if (++coversSinceTrim >= COVER_TRIM_EVERY) await trimCovers();
+      },
+    },
+  ],
+});
 registerRoute(
   ({ url, request }) =>
     request.method === "GET" && /^\/api\/items\/[^/]+\/cover$/.test(url.pathname),
-  new CacheFirst({
-    cacheName: COVER_CACHE,
-    plugins: [
-      {
-        cacheWillUpdate: async ({ response }) => (response.status === 200 ? response : null),
-      },
-      { cacheDidUpdate: async () => trimCovers() },
-    ],
-  }),
+  async (options) => {
+    const pinned = await (await caches.open(PINNED_COVER_CACHE)).match(options.request);
+    return pinned ?? browseCovers.handle(options);
+  },
 );
 
 // Everything else under /api: network only. API data is never served from a cache by the worker.
@@ -235,7 +236,8 @@ sw.addEventListener("message", (event) => {
 sw.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      await refreshWebConfig();
+      // Not awaited: fetches wait for activation, so a slow answer would hold the first page load.
+      if (devMode.known === null) void devMode.refresh();
       await sw.clients.claim();
     })(),
   );

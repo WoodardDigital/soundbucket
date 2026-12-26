@@ -42,8 +42,9 @@ import { toast } from "$lib/ui/toast.svelte";
 const id = $derived(page.params.id ?? "");
 const virtual = $derived(id === "downloaded");
 
-let detail = $state<PlaylistDetail | null>(null);
-let live = $state<PlaylistDetail | null>(null);
+// Raw: payloads are replaced, never mutated, so no deep proxies over every track.
+let detail = $state.raw<PlaylistDetail | null>(null);
+let live = $state.raw<PlaylistDetail | null>(null);
 let loading = $state(true);
 let failure = $state<"offline" | "notfound" | "error" | null>(null);
 let token = 0;

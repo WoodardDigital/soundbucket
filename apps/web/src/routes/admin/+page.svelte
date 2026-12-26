@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { MusicRequestMode } from "@soundbucket/api";
+import AdminPasskeys from "$lib/admin/AdminPasskeys.svelte";
 import BandwidthAdmin from "$lib/admin/BandwidthAdmin.svelte";
 import ConnectionsAdmin from "$lib/admin/ConnectionsAdmin.svelte";
 import LibrariesAdmin from "$lib/admin/LibrariesAdmin.svelte";
@@ -17,7 +18,9 @@ import {
   api,
   type GrantRole,
 } from "$lib/api/client";
+import StepUpDialog from "$lib/auth/StepUpDialog.svelte";
 import { session } from "$lib/auth/session.svelte";
+import { isStepUpCancelled, proofFields, withStepUp } from "$lib/auth/step-up.svelte";
 import { requestsStore } from "$lib/requests/store.svelte";
 import { sharesStore } from "$lib/shares/store.svelte";
 import Icon from "$lib/ui/Icon.svelte";
@@ -80,6 +83,8 @@ let invUnit = $state<SizeUnit>("GB");
 let invTouched = $state(false);
 // phase 6: Google Drive access and the Drive library cap (blank = the server default)
 let invDrive = $state(false);
+let invAdmin = $state(false);
+let totpResetFor = $state<string | null>(null);
 let invDriveCap = $state("");
 // phase 7: album requests mode and the optional per-day limit (blank = the server default)
 let invMode = $state<MusicRequestMode>("off");
@@ -126,6 +131,9 @@ const uPerDayBad = $derived(uPerDay.trim() !== "" && uPerDayParsed === null);
 
 function msg(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
+    if (err.code === "self_target_refused") {
+      return "Use Account security for your own password and two-factor sign-in.";
+    }
     if (err.code === "last_admin") return "That would leave no active admin.";
     if (err.isNetwork) return "Can't reach the server.";
     return err.message || fallback;
@@ -310,6 +318,7 @@ function openUser(id: string): void {
   uLabelError = null;
   uLabelSaved = false;
   resetLink = null;
+  totpResetFor = null;
   revokedFor = null;
   copied = "";
   actionError = null;
@@ -319,10 +328,24 @@ async function resetPassword(u: AdminUser): Promise<void> {
   actionError = null;
   copied = "";
   try {
-    const r = await api.adminResetPassword(u.id);
+    const r = await withStepUp((proof) => api.adminResetPassword(u.id, proofFields(proof)));
     resetLink = { userId: u.id, link: absolute("/reset/", r.code, r.url), expiresAt: r.expiresAt };
   } catch (err) {
+    if (isStepUpCancelled(err)) return;
     actionError = msg(err, "Couldn't make a reset link.");
+  }
+}
+
+async function resetTotp(u: AdminUser): Promise<void> {
+  actionError = null;
+  copied = "";
+  try {
+    await withStepUp((proof) => api.adminResetTotp(u.id, proofFields(proof)));
+    replaceUser({ ...u, totpEnabled: false });
+    totpResetFor = u.id;
+  } catch (err) {
+    if (isStepUpCancelled(err)) return;
+    actionError = msg(err, "Couldn't turn off two-factor.");
   }
 }
 
@@ -408,7 +431,7 @@ async function createInvite(): Promise<void> {
     return;
   }
   try {
-    const r = await api.adminCreateInvite({
+    const body = {
       expiresInHours: invDays * 24,
       grants: chosen,
       maxLibraries: invLibParsed,
@@ -423,12 +446,17 @@ async function createInvite(): Promise<void> {
             ...(invPerDayParsed !== null ? { musicRequestsPerDay: invPerDayParsed } : {}),
           }
         : {}),
-    });
+      ...(invAdmin ? { makeAdmin: true } : {}),
+    };
+    const r = invAdmin
+      ? await withStepUp((proof) => api.adminCreateInvite({ ...body, ...proofFields(proof) }))
+      : await api.adminCreateInvite(body);
     invLink = absolute("/invite/", r.code, r.url);
     invDaysShown = invDays;
     copied = "";
     invites = (await api.adminInvites()).invites;
   } catch (err) {
+    if (isStepUpCancelled(err)) return;
     actionError = msg(err, "Couldn't create the invite.");
   }
 }
@@ -456,6 +484,8 @@ function tabKey(e: KeyboardEvent): void {
     {#if u.disabled}<span class="badge off">Disabled</span>{/if}
   </span>
 {/snippet}
+
+<StepUpDialog />
 
 <div class="wrap">
   <div class="top" class:bare={!sel}>
@@ -633,6 +663,12 @@ function tabKey(e: KeyboardEvent): void {
 
       <h2 class="h2">Account actions</h2>
       <div class="actions">
+        {#if sel.id === session.me?.id}
+          <p class="note0" id="self-note">
+            This is your own account. Change your password or two-factor sign-in in
+            <a href="/library/account">Account security</a>.
+          </p>
+        {:else}
         <button class="pill" onclick={() => resetPassword(sel)}>Reset password</button>
         {#if resetLink && resetLink.userId === sel.id}
           <div class="linkbox">
@@ -644,7 +680,18 @@ function tabKey(e: KeyboardEvent): void {
               </button>
             </div>
             <span class="note0">The link works once. There is no email, so send it to {shownName(sel)} yourself.</span>
+            {#if (sel.passkeyCount ?? 0) > 0}
+              <span class="note0">This does not remove their {sel.passkeyCount} {sel.passkeyCount === 1 ? "passkey" : "passkeys"}.</span>
+            {/if}
           </div>
+        {/if}
+        {#if sel.totpEnabled}
+          <button class="pill" onclick={() => resetTotp(sel)}>Turn off two-factor</button>
+        {/if}
+        {#if totpResetFor === sel.id}
+          <p class="ok" role="status">Two-factor is off for {shownName(sel)}. They can set it up again after signing in.</p>
+        {/if}
+        <AdminPasskeys user={sel} onchange={(n) => replaceUser({ ...sel, passkeyCount: n })} />
         {/if}
         <button class="pill" onclick={() => revokeSessions(sel)}>Revoke sessions</button>
         {#if revokedFor === sel.id}
@@ -728,6 +775,10 @@ function tabKey(e: KeyboardEvent): void {
         </div>
       </div>
       <p class="note">0 means none. You can change this later on the user.</p>
+      <label class="field">
+        <input type="checkbox" bind:checked={invAdmin} />
+        Make this person an admin (asks for your password)
+      </label>
       <label class="field">
         <input type="checkbox" bind:checked={invDrive} />
         Can connect Google Drive

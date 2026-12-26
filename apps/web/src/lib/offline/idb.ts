@@ -1,7 +1,10 @@
 /**
- * IndexedDB (`soundbucket`, version 3). Framework-free: imported by the page and by the service worker.
+ * IndexedDB (`soundbucket`, version 4). Framework-free: imported by the page and by the service worker.
  * Version 2 is an additive upgrade: `musicDownloads`, `playQueue` and `bookSpeed`. Version 3 adds
- * `episodeDownloads`.
+ * `episodeDownloads`. Version 4 records which account queued each progress, bookmark and play entry
+ * (`userId`, indexed `byUser`) so a sync only ever sends the signed-in account's entries. The
+ * progress queue's key becomes `[userId, itemId]`; entries queued before version 4 are given to the
+ * last signed-in user (`meta.lastUser`), who recorded them.
  */
 
 import type {
@@ -44,6 +47,8 @@ export interface DownloadRecord {
 }
 
 export interface ProgressQueueEntry {
+  /** The account that recorded it; only that account's sync sends it. */
+  userId: string;
   itemId: string;
   /** Absent on entries queued before phase 4: those are books. */
   targetType?: "book" | "episode";
@@ -59,14 +64,15 @@ export interface ProgressQueueEntry {
   };
 }
 
-export type BookmarkQueueEntry =
+export type BookmarkQueueEntry = { userId: string } & (
   | {
       id: string;
       op: "upsert";
       clientUpdatedAt: number;
       body: { itemId: string; positionMs: number; note: string; clientUpdatedAt: number };
     }
-  | { id: string; op: "delete"; clientUpdatedAt: number; body: { clientUpdatedAt: number } };
+  | { id: string; op: "delete"; clientUpdatedAt: number; body: { clientUpdatedAt: number } }
+);
 
 export type MusicDownloadKind = "album" | "playlist";
 
@@ -99,7 +105,8 @@ export interface MusicDownloadRecord {
   skipped?: number;
 }
 
-export type PlayQueueEntry = PlayPut;
+/** A music play waiting to be sent, with the account that played it. */
+export type PlayQueueEntry = PlayPut & { userId: string };
 
 export interface BookSpeedRow {
   itemId: string;
@@ -148,25 +155,44 @@ export interface SBSchema extends DBSchema {
     indexes: { byUser: string };
   };
   downloads: { key: [string, string]; value: DownloadRecord; indexes: { byUser: string } };
-  progressQueue: { key: string; value: ProgressQueueEntry };
-  bookmarkQueue: { key: string; value: BookmarkQueueEntry };
+  progressQueue: {
+    key: [string, string];
+    value: ProgressQueueEntry;
+    indexes: { byUser: string };
+  };
+  bookmarkQueue: { key: string; value: BookmarkQueueEntry; indexes: { byUser: string } };
   meta: { key: string; value: { key: string; value: unknown } };
   musicDownloads: {
     key: [string, string, string];
     value: MusicDownloadRecord;
     indexes: { byUser: string };
   };
-  playQueue: { key: string; value: PlayQueueEntry };
+  playQueue: { key: string; value: PlayQueueEntry; indexes: { byUser: string } };
   bookSpeed: { key: string; value: BookSpeedRow };
 }
 
 export type SBDb = IDBPDatabase<SBSchema>;
 
+/** Owner of queued entries from before version 4 when no last user was known. */
+export const UNKNOWN_OWNER = "";
+
 let dbPromise: Promise<SBDb> | null = null;
 
+/** Why the last open failed (an upgrade that was rolled back), or null. Cleared by the next good open. */
+export let dbOpenError: Error | null = null;
+
 export function getDb(): Promise<SBDb> {
-  dbPromise ??= openDB<SBSchema>("soundbucket", DB_VERSION, {
-    upgrade(db, oldVersion) {
+  if (dbPromise) return dbPromise;
+  const opening = openDB<SBSchema>("soundbucket", DB_VERSION, {
+    // A newer build (another tab or the new worker) wants to upgrade: let go so it is not blocked.
+    blocking() {
+      void dbPromise?.then((db) => db.close());
+      dbPromise = null;
+    },
+    terminated() {
+      dbPromise = null;
+    },
+    upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         const dl = db.createObjectStore("downloads", { keyPath: ["userId", "itemId"] });
         dl.createIndex("byUser", "userId");
@@ -188,9 +214,80 @@ export function getDb(): Promise<SBDb> {
         });
         ed.createIndex("byUser", "userId");
       }
+      if (oldVersion < 4) {
+        // An error aborts the whole upgrade (nothing half-migrated is kept) and the open fails; the
+        // next getDb() tries again from the old version.
+        upgradeQueuesToV4(db, tx).catch((err) => {
+          console.error("IndexedDB upgrade to v4 failed; will retry on next open", err);
+          tx.done.catch(() => {}); // the abort rejects it; openDB reports the failure
+          try {
+            tx.abort();
+          } catch {
+            // already finished or aborted
+          }
+        });
+      }
     },
   });
-  return dbPromise;
+  dbPromise = opening;
+  opening.then(
+    () => {
+      if (dbPromise === opening) dbOpenError = null;
+    },
+    (err) => {
+      // Do not keep a rejected promise: every offline feature would stay broken until a reload.
+      if (dbPromise === opening) dbPromise = null;
+      dbOpenError = err instanceof Error ? err : new Error(String(err));
+    },
+  );
+  return opening;
+}
+
+/**
+ * Version 4: owner on every queued entry. Runs inside the upgrade transaction (only IndexedDB
+ * requests are awaited, so it stays active); the database opens once this is done. Entries already
+ * queued are given to the last signed-in user; with no known user they are kept under
+ * `UNKNOWN_OWNER` (never sent; see `adoptLegacyQueue` in progress-queue.ts).
+ */
+async function upgradeQueuesToV4(
+  db: IDBPDatabase<SBSchema>,
+  // biome-ignore lint/suspicious/noExplicitAny: the upgrade transaction spans every store
+  tx: any,
+): Promise<void> {
+  const last = (await tx.objectStore("meta").get("lastUser")) as
+    | { value?: { id?: unknown } }
+    | undefined;
+  const owner = typeof last?.value?.id === "string" ? last.value.id : UNKNOWN_OWNER;
+  const legacyProgress = (await tx.objectStore("progressQueue").getAll()) as Omit<
+    ProgressQueueEntry,
+    "userId"
+  >[];
+  db.deleteObjectStore("progressQueue");
+  const pq = db.createObjectStore("progressQueue", { keyPath: ["userId", "itemId"] });
+  pq.createIndex("byUser", "userId");
+  for (const e of legacyProgress) await pq.put({ ...e, userId: owner });
+  for (const name of ["bookmarkQueue", "playQueue"] as const) {
+    const store = tx.objectStore(name);
+    store.createIndex("byUser", "userId");
+    for (const e of (await store.getAll()) as { userId?: string }[]) {
+      if (typeof e.userId !== "string") await store.put({ ...e, userId: owner });
+    }
+  }
+}
+
+/** Every download record on this device, of every user (the pinned cover cache spans them all). */
+export async function listAllDownloadRecords(): Promise<{
+  books: DownloadRecord[];
+  music: MusicDownloadRecord[];
+  episodes: EpisodeDownloadRecord[];
+}> {
+  const db = await getDb();
+  const [books, music, episodes] = await Promise.all([
+    db.getAll("downloads"),
+    db.getAll("musicDownloads"),
+    db.getAll("episodeDownloads"),
+  ]);
+  return { books, music, episodes };
 }
 
 /** Test hook: forget the cached connection so a fresh fake database is opened. */
@@ -299,7 +396,7 @@ export async function updateMusicDownload(
 
 // ---- episode downloads --------------------------------------------------------------------------
 
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 export async function getEpisodeDownload(
   userId: string,

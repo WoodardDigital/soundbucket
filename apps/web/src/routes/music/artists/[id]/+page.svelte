@@ -241,7 +241,7 @@ function back(): void {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: var(--font-serif);
+    font-family: var(--font-display);
     font-size: 48px;
     font-weight: 600;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);

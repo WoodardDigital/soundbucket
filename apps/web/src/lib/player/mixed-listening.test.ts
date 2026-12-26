@@ -5,6 +5,7 @@
 import type { PlayPut, StreamResponse, TrackSummary } from "@soundbucket/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
+import { session } from "../auth/session.svelte";
 import { getBookSpeed, resetDbForTests } from "../offline/idb";
 import { getQueuedProgress, snapshotQueue } from "../offline/progress-queue";
 import { detail } from "../testing/fixtures";
@@ -13,6 +14,11 @@ import { track } from "../testing/music-fixtures";
 import { player } from "./engine.svelte";
 import { playerMode } from "./mode.svelte";
 import { type MusicEngineDeps, MusicPlayer } from "./music-engine.svelte";
+
+// Queued progress belongs to the signed-in account.
+beforeEach(() => {
+  session.offlineUser = { id: "u1", username: "u1", displayName: null };
+});
 
 type Handlers = Record<string, unknown>;
 const handlers: Handlers = {};
@@ -40,7 +46,7 @@ function musicPlayer(): MusicPlayer {
     suspendBook: async () => {
       await player.suspendForMusic();
       events.push("suspended");
-      atSuspend = await getQueuedProgress("b1");
+      atSuspend = await getQueuedProgress("u1", "b1");
     },
     streams: async (ids) => ({
       expiresAt: now + 3_600_000,
@@ -156,7 +162,7 @@ describe("starting music while a book is loaded (rule 1)", () => {
     // play a track fully: no progress entry for it, only the book's
     now += 60_000;
     await mp.next();
-    const snap = await snapshotQueue();
+    const snap = await snapshotQueue("u1");
     expect(snap.progress.map((p) => p.itemId)).toEqual(["b1"]);
     expect(plays).toHaveLength(1);
     // music never changes the per-book or the device speed

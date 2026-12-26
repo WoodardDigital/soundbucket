@@ -186,6 +186,20 @@ describe("starting a context", () => {
     expect(s.mp.upNext.map((u) => u.track.id)).toEqual(["t2", "t3", "t4"]);
   });
 
+  it("Up next is the head of what remains, and the queue is not rebuilt twice on a track change", async () => {
+    const s = setup();
+    await s.mp.playContext(ctx());
+    expect(s.mp.upNext).toEqual(s.mp.remaining.slice(0, 3));
+    // the view is replaced whole (raw state), so the same track object comes back, not a proxy
+    expect(s.mp.current).toBe(s.mp.context?.tracks[0]);
+    const q = (s.mp as unknown as { queue: { remaining(): unknown[] } }).queue;
+    const spy = vi.spyOn(q, "remaining");
+    await s.mp.next();
+    expect(s.mp.current?.id).toBe("t2");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(s.mp.upNext.map((u) => u.track.id)).toEqual(["t3", "t4", "t5"]);
+  });
+
   it("starts at the tapped track, and a downloaded track plays from the OPFS copy (blob URL, revoked later)", async () => {
     const s = setup();
     const created: string[] = [];
@@ -358,7 +372,7 @@ describe("plays and progress", () => {
     });
     await s.mp.next();
     expect(s.o.plays).toHaveLength(1);
-    expect((await snapshotQueue()).progress).toEqual([]);
+    expect((await snapshotQueue("u1")).progress).toEqual([]);
   });
 
   it("a play from a downloaded copy is flagged streamed: false", async () => {

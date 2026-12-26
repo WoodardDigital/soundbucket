@@ -5,13 +5,18 @@
  * restricted (true when the server forces enrolment: shows the "your server requires" banner).
  * Uses api.totpBegin / api.totpConfirm.
  */
+import type { PasskeyProof } from "@soundbucket/api";
 import { renderSVG } from "uqr";
 import { api } from "$lib/api/client";
 import { errorMessage } from "$lib/api/messages";
+import { passkeyApi } from "$lib/api/passkeys";
 import { groupKey } from "$lib/format";
 import Icon from "$lib/ui/Icon.svelte";
+import PasskeyButton from "./PasskeyButton.svelte";
 import PasswordField from "./PasswordField.svelte";
+import { passkeyErrorText, passkeySupport } from "./passkeys";
 import RecoveryCodes from "./RecoveryCodes.svelte";
+import { session } from "./session.svelte";
 import TotpBoxes from "./TotpBoxes.svelte";
 
 let {
@@ -32,19 +37,31 @@ let busy = $state(false);
 let keyCopied = $state(false);
 let boxes = $state<ReturnType<typeof TotpBoxes>>();
 
+// A restricted session cannot reach the passkey routes, so the passkey is offered only from Account.
+const canPasskey = $derived(
+  !restricted &&
+    passkeySupport(session.me?.passkeys) === "ok" &&
+    (session.me?.passkeys?.count ?? 0) > 0,
+);
+
 async function begin(e: Event) {
   e.preventDefault();
   if (!password || busy) return;
+  await start(null);
+}
+
+async function start(passkey: PasskeyProof | null) {
+  if (busy) return;
   busy = true;
   error = "";
   try {
-    const r = await api.totpBegin(password);
+    const r = passkey ? await passkeyApi.totpBegin(passkey) : await api.totpBegin(password);
     secret = r.secret;
     qr = renderSVG(r.otpauthUri, { border: 2 });
     password = "";
     step = 2;
   } catch (err) {
-    error = errorMessage(err, "password");
+    error = passkey ? passkeyErrorText(err) : errorMessage(err, "password");
   } finally {
     busy = false;
   }
@@ -112,6 +129,9 @@ async function finish() {
     <p class="hint">
       You will add an authenticator app, then save recovery codes. First, confirm it is you.
     </p>
+    {#if canPasskey}
+      <div class="pkrow"><PasskeyButton onproof={(p) => start(p)} disabled={busy} /></div>
+    {/if}
     <form onsubmit={begin}>
       <PasswordField id="curpw" label="Current password" bind:value={password} />
       <div class="footer">
@@ -147,6 +167,7 @@ async function finish() {
 </div>
 
 <style>
+  .pkrow { margin-top: 16px; }
   .flow {
     padding: 24px 24px 24px;
   }

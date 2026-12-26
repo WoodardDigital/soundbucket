@@ -36,8 +36,9 @@ import { toast } from "$lib/ui/toast.svelte";
 
 const id = $derived(page.params.id ?? "");
 
-let detail = $state<AlbumDetail | null>(null);
-let live = $state<AlbumDetail | null>(null); // fresh from the server (null offline)
+// Raw: payloads are replaced, never mutated, so no deep proxies over every track.
+let detail = $state.raw<AlbumDetail | null>(null);
+let live = $state.raw<AlbumDetail | null>(null); // fresh from the server (null offline)
 let loading = $state(true);
 let failure = $state<"offline" | "notfound" | "error" | null>(null);
 let menu = $state(false);

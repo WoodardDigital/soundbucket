@@ -3,7 +3,7 @@
  * plain TypeScript with injected dependencies; `downloads.svelte.ts` wraps it in a reactive store.
  */
 import type { ItemDetail } from "@soundbucket/api";
-import { coverUrl } from "../api/client";
+import { coverUrl } from "../api/urls";
 import { BG_BATCH_SIZE, batchFiles, bgId, nextBatch, parseBgId } from "./bgfetch-sw";
 import {
   DownloadError,
