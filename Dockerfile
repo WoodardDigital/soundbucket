@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM node:24-bookworm-slim AS build
+# Base image pinned by digest (the tag is for reading). Bump both together when taking a new Node 24 image.
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /app
 # Toolchain only needed if better-sqlite3 has no prebuilt binary for the platform.
 RUN apt-get update \
@@ -32,7 +33,7 @@ RUN npm ci --omit=dev -w @soundbucket/server
 # the fallback: the server keeps an updatable copy on the /data volume (/data/tools/yt-dlp) because
 # the root filesystem is read-only, seeding it from this one. Bump version and both hashes together;
 # the hashes are the release's SHA2-256SUMS entries for yt-dlp_linux and yt-dlp_linux_aarch64.
-FROM node:24-bookworm-slim AS ytdlp
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS ytdlp
 ARG TARGETARCH
 ARG YTDLP_VERSION=2026.12.06
 ARG YTDLP_SHA256_AMD64=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
@@ -50,7 +51,7 @@ RUN apt-get update \
  && echo "${sum}  /opt/yt-dlp/yt-dlp" | sha256sum -c - \
  && chmod 0755 /opt/yt-dlp/yt-dlp
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg tini \
  && rm -rf /var/lib/apt/lists/* \
@@ -67,7 +68,9 @@ COPY --from=prod-deps /app/node_modules /app/node_modules
 COPY --from=build /app/packages/api/package.json /app/packages/api/package.json
 COPY --from=build /app/packages/api/dist /app/packages/api/dist
 COPY --from=build /app/apps/server/dist ./dist
-COPY --from=build /app/apps/server/drizzle ./drizzle
+# The migrator reads only the journal and the SQL files, so the JSON snapshots stay out of the image.
+COPY --from=build /app/apps/server/drizzle/*.sql ./drizzle/
+COPY --from=build /app/apps/server/drizzle/meta/_journal.json ./drizzle/meta/_journal.json
 COPY --from=build /app/apps/server/package.json ./package.json
 COPY --from=web-build /app/apps/web/build /app/web
 USER node
