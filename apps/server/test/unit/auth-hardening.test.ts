@@ -31,7 +31,9 @@ describe("TOTP enrolment start requires the password", () => {
       };
 
     const none = await e.api.post("/api/me/totp/begin", {}, { cookie });
-    expect(none.statusCode).toBe(400);
+    // Nothing sent: 403 step_up_required naming what is accepted (a passkey proof also is).
+    expect(none.statusCode).toBe(403);
+    expect(none.json().error).toMatchObject({ code: "step_up_required", factors: ["password"] });
     const wrong = await e.api.post(
       "/api/me/totp/begin",
       { password: "nope nope nope" },

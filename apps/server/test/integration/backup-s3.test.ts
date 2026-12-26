@@ -187,7 +187,11 @@ describe("separate backup credentials (two MinIO servers, media read-only)", () 
         const stored = await bkAdmin.send(
           new ListObjectsV2Command({ Bucket: "shared-bucket", Prefix: "soundbucket/backups/" }),
         );
-        expect(stored.Contents?.map((o) => o.Key)).toEqual([`soundbucket/backups/${made.name}`]);
+        // The shrink guard's counts file sits next to the backups; it must not show up as a backup.
+        expect(stored.Contents?.map((o) => o.Key).sort()).toEqual([
+          "soundbucket/backups/backup-counts.json",
+          `soundbucket/backups/${made.name}`,
+        ]);
         // Nothing was written to the media bucket.
         const mediaList = await mediaAdmin.send(new ListObjectsV2Command({ Bucket: "media" }));
         expect(mediaList.KeyCount).toBe(0);

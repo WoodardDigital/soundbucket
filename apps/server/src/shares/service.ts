@@ -641,11 +641,37 @@ export function createShares(deps: SharesDeps) {
     },
 
     /**
+     * One song of a playlist link, for the audio route (the browser sends many Range requests per
+     * song): only that song is looked up, not the whole list. Anything but a playable song takes the
+     * full path, so ended links and missing songs answer exactly as `resolvePublic` does.
+     */
+    resolvePublicTrack(
+      token: string,
+      idx: number,
+    ): PublicCheck | { status: "track"; share: Share; track: PublicTrack } {
+      const share = config.enabled ? api.byToken(token) : undefined;
+      if (
+        share?.kind === "playlist" &&
+        share.revokedAt === null &&
+        share.expiresAt > now() &&
+        config.maxPlaylistTracks > 0
+      ) {
+        const row = db
+          .select()
+          .from(shareTracks)
+          .where(and(eq(shareTracks.shareId, share.id), eq(shareTracks.idx, idx)))
+          .get();
+        const track = row ? api.publicTracks(share, [row])[0] : undefined;
+        if (track?.available) return { status: "track", share, track };
+      }
+      return api.resolvePublic(token);
+    },
+
+    /**
      * The songs of a playlist link with whether each still plays: the track is there and visible, in the
      * library it was shared from, and the sharer is still an enabled listener of that library.
      */
-    publicTracks(share: Share): PublicTrack[] {
-      const rows = api.tracksOf(share.id);
+    publicTracks(share: Share, rows: ShareTrack[] = api.tracksOf(share.id)): PublicTrack[] {
       const live = targets.liveTracks(rows.map((r) => r.trackId));
       const access = new Map<string, boolean>();
       const can = (libraryId: string) => {

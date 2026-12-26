@@ -117,6 +117,12 @@ export function effectiveScopes(
 }
 
 /** `https`, or `http` on a loopback address (CLI clients), no fragment, no credentials. */
+/** Same set of scopes, whatever the order or spacing. */
+export function sameScopes(a: string, b: string): boolean {
+  const set = (s: string) => [...new Set(s.split(/\s+/).filter(Boolean))].sort().join(" ");
+  return set(a) === set(b);
+}
+
 export function validRedirectUri(raw: string): boolean {
   let u: URL;
   try {
@@ -392,9 +398,24 @@ export function createOAuth(opts: OAuthOptions) {
           )
           .get();
         if (existing) {
+          const next = scopes.join(" ");
+          // Tokens read their scopes from the grant, so changing them would silently widen (or
+          // narrow) every token other installs of this client already hold. Until scopes live on
+          // the tokens, a changed consent ends the earlier tokens and codes: only the code issued
+          // for this consent carries the new scopes, and other installs connect again.
+          if (!sameScopes(existing.scopes, next)) {
+            tx.update(oauthTokens)
+              .set({ revokedAt: t })
+              .where(and(eq(oauthTokens.grantId, existing.id), isNull(oauthTokens.revokedAt)))
+              .run();
+            tx.update(oauthCodes)
+              .set({ usedAt: t })
+              .where(and(eq(oauthCodes.grantId, existing.id), isNull(oauthCodes.usedAt)))
+              .run();
+          }
           return tx
             .update(oauthGrants)
-            .set({ scopes: scopes.join(" ") })
+            .set({ scopes: next })
             .where(eq(oauthGrants.id, existing.id))
             .returning()
             .get();
@@ -456,10 +477,6 @@ export function createOAuth(opts: OAuthOptions) {
       });
     },
 
-    revokeUser(userId: string): number {
-      return revokeUserOAuth(db, userId, now());
-    },
-
     // --- codes -------------------------------------------------------------------------------
 
     issueCode(input: {
@@ -495,6 +512,13 @@ export function createOAuth(opts: OAuthOptions) {
       resource?: string;
     }): { tokens: TokenSet; grant: OAuthGrant; user: User } {
       const reuse: { grantId: string | null } = { grantId: null };
+      // Junk codes are refused without taking the database's write lock.
+      const exists = db
+        .select({ h: oauthCodes.codeHash })
+        .from(oauthCodes)
+        .where(eq(oauthCodes.codeHash, hashToken(input.code)))
+        .get();
+      if (!exists) throw new OAuthError("invalid_grant", "unknown or expired authorization code");
       const result = immediate(db, (tx) => {
         const t = now();
         const row = tx
@@ -564,6 +588,14 @@ export function createOAuth(opts: OAuthOptions) {
       user: User;
     } {
       let reuseOf: string | null = null;
+      const exists = db
+        .select({ h: oauthTokens.tokenHash })
+        .from(oauthTokens)
+        .where(
+          and(eq(oauthTokens.tokenHash, hashToken(input.token)), eq(oauthTokens.kind, "refresh")),
+        )
+        .get();
+      if (!exists) throw new OAuthError("invalid_grant", "unknown refresh token");
       const result = immediate(db, (tx) => {
         const t = now();
         const row = tx
@@ -616,6 +648,12 @@ export function createOAuth(opts: OAuthOptions) {
 
     /** RFC 7009: revoking either kind of token ends its whole family. Never throws on unknown tokens. */
     revokeToken(token: string, clientId?: string): { grantId: string } | null {
+      const exists = db
+        .select({ h: oauthTokens.tokenHash })
+        .from(oauthTokens)
+        .where(eq(oauthTokens.tokenHash, hashToken(token)))
+        .get();
+      if (!exists) return null;
       return immediate(db, (tx) => {
         const row = tx
           .select()

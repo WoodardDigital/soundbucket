@@ -19,6 +19,7 @@ import {
   validCodeChallenge,
   validRedirectUri,
 } from "../../auth/oauth.js";
+import { hasUsablePasskey, verifyPasskeyProof } from "../../auth/step-up.js";
 import type { OAuthClient } from "../../db/schema.js";
 import type { LidarrService } from "../../lidarr/service.js";
 import { authenticateMcp, mcpResourceUrl, PRM_PATH, sendUnauthorized } from "../../mcp/auth.js";
@@ -27,7 +28,7 @@ import { createPendingRequests } from "../../mcp/pending.js";
 import { createMcpRuntime, handleMcpPost } from "../../mcp/server.js";
 import type { McpEnv, MediaDeps } from "../../mcp/tools/common.js";
 import type { HttpContext } from "../context.js";
-import { readCookie, SESSION_COOKIE } from "../cookies.js";
+import { readSessionCookie } from "../cookies.js";
 import { HttpError, notFound, parse } from "../errors.js";
 import { type HttpApp, totpRequired } from "../session.js";
 
@@ -137,7 +138,7 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
   // --- dynamic client registration (RFC 7591) --------------------------------------------------
 
   app.post("/oauth/register", pub, async (req, reply) => {
-    const r = svc.rateLimiters.oauthRegister.hit(h.clientIp(req));
+    const r = svc.rateLimiters.oauthRegister.hit(h.rateKey(req));
     if (!r.allowed) h.refuse(req, "oauth_register", r.retryAfterSec);
     const b = (req.body ?? {}) as Params;
     const uris = b.redirect_uris;
@@ -209,11 +210,20 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
       // Unauthenticated and it makes the server fetch an attacker-named URL: limit it per IP.
       // A client already on file does not count (its document is cached; a refresh is rare).
       if (!svc.oauth.getClient(clientId)) {
-        const r = svc.rateLimiters.oauthMetadata.hit(h.clientIp(req));
+        const r = svc.rateLimiters.oauthMetadata.hit(h.rateKey(req));
         if (!r.allowed) h.refuse(req, "oauth_metadata", r.retryAfterSec);
       }
       const doc = await opts.metadata.resolve(clientId);
       const known = svc.oauth.getClient(clientId);
+      // Unauthenticated: write the row only when it is new or its document changed.
+      if (
+        known &&
+        known.name === (sanitizeClientName(doc.name) || new URL(clientId).hostname) &&
+        known.redirectUrisJson === JSON.stringify(doc.redirectUris) &&
+        known.metadataUrl === clientId
+      ) {
+        return known;
+      }
       const client = svc.oauth.upsertMetadataClient({
         url: clientId,
         name: doc.name,
@@ -267,7 +277,7 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
     }
 
     // Signed in? Only a normal cookie session counts: not a device token, not a restricted session.
-    const cookie = readCookie(req.headers.cookie, SESSION_COOKIE);
+    const cookie = readSessionCookie(req.headers.cookie)?.token;
     const resolved = cookie ? svc.sessions.resolve(cookie, { ip: h.clientIp(req) }) : null;
     const restricted =
       resolved !== null &&
@@ -331,6 +341,7 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
         scopes,
         requiredScopes: ["library:read"],
         totpRequiredForAdminScopes: scopes.some(isAdminScope),
+        passkeyAllowedForAdminScopes: hasUsablePasskey(h, user.id),
         reconnect: svc.oauth.activeGrant(user.id, p.clientId) !== undefined,
       };
     },
@@ -367,20 +378,26 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
       opts.adminEnabled(),
     );
 
-    let stepUp: "totp" | "recovery" | undefined;
-    if (chosen.some(isAdminScope)) {
+    let stepUp: "totp" | "recovery" | "passkey" | undefined;
+    if (chosen.some(isAdminScope) && body.passkey) {
+      // A fresh passkey assertion of this cookie session stands in for the code.
+      await verifyPasskeyProof(h, req, user, body.passkey, "oauth_consent");
+      stepUp = "passkey";
+    } else if (chosen.some(isAdminScope)) {
       if (user.totpEnabledAt === null) {
         throw new HttpError(
           403,
           "totp_required",
-          "set up two-factor authentication before granting administrator access",
+          hasUsablePasskey(h, user.id)
+            ? "confirm with your passkey to grant administrator access"
+            : "set up two-factor authentication or a passkey before granting administrator access",
         );
       }
       if ((body.totpCode === undefined) === (body.recoveryCode === undefined)) {
         throw new HttpError(
           403,
           "totp_required",
-          "a fresh two-factor code (or a recovery code) is required for administrator scopes",
+          "a fresh two-factor code (or a recovery code or a passkey) is required for administrator scopes",
         );
       }
       const viaRecovery = body.recoveryCode !== undefined;
@@ -449,7 +466,14 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
   const noStore = (reply: FastifyReply) =>
     reply.header("cache-control", "no-store").header("pragma", "no-cache");
 
+  /** `/oauth/token` and `/oauth/revoke` need no session: limit them per client address. */
+  const tokenLimit = (req: FastifyRequest) => {
+    const r = svc.rateLimiters.oauthToken.hit(h.rateKey(req));
+    if (!r.allowed) h.refuse(req, "oauth_token", r.retryAfterSec);
+  };
+
   app.post("/oauth/token", pub, async (req, reply) => {
+    tokenLimit(req);
     const b = (req.body ?? {}) as Params;
     const grantType = str(b.grant_type);
     const clientId = str(b.client_id);
@@ -518,6 +542,7 @@ export function oauthRoutes(app: HttpApp, h: HttpContext, opts: OAuthRouteOption
   });
 
   app.post("/oauth/revoke", pub, async (req, reply) => {
+    tokenLimit(req);
     const b = (req.body ?? {}) as Params;
     const token = str(b.token);
     if (!token) throw new OAuthError("invalid_request", "token is required");

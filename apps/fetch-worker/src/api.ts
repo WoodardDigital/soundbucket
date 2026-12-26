@@ -138,7 +138,8 @@ export function createClient(o: { serverUrl: string; token: string; fetchImpl?: 
       signal?: AbortSignal,
     ) =>
       req("PUT", `/api/worker/v1/jobs/${jobId}/upload?offset=${offset}`, {
-        body: new Uint8Array(chunk),
+        // A view of the same memory: the chunk (up to 95 MB) is not copied again.
+        body: new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
         headers: { "x-lease-id": leaseId, "content-type": "application/octet-stream" },
         signal,
         timeoutMs: 10 * 60_000,

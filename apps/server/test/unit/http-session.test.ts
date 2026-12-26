@@ -118,8 +118,27 @@ describe("session resolution", () => {
         ),
       ),
     );
-    expect(guesses.filter((r) => r.statusCode === 403)).toHaveLength(10);
-    expect(guesses.filter((r) => r.statusCode === 429)).toHaveLength(10);
+    // At most the budget is checked; the rest are refused, as over the limit or (one source may
+    // hold only a few argon2 slots and waiters) as busy.
+    const checked = guesses.filter((r) => r.statusCode === 403).length;
+    expect(checked).toBeGreaterThan(0);
+    expect(checked).toBeLessThanOrEqual(10);
+    expect(guesses.filter((r) => r.statusCode === 429)).toHaveLength(20 - checked);
+    // Busy refusals gave their reservations back: the rest of the budget is still there.
+    for (let i = checked; i < 10; i++) {
+      const r = await e.api.post(
+        "/api/me/password",
+        { currentPassword: "not my password", newPassword: "another long password" },
+        { bearer: token },
+      );
+      expect(r.statusCode).toBe(403);
+    }
+    const over = await e.api.post(
+      "/api/me/password",
+      { currentPassword: "not my password", newPassword: "another long password" },
+      { bearer: token },
+    );
+    expect(over.statusCode).toBe(429);
   });
 
   it("lists own sessions and refuses to see or revoke anyone else's", async () => {
@@ -376,15 +395,39 @@ describe("mfa_pending and the TOTP policy", () => {
     expect((await e.api.post("/api/me/totp/begin", pw, { cookie })).statusCode).toBe(409);
 
     const first = good.json().recoveryCodes as string[];
-    const regen = await e.api.post("/api/me/recovery-codes", { password: a.password }, { cookie });
+    // The password alone is no longer enough: a current TOTP code is required too.
+    const pwOnly = await e.api.post("/api/me/recovery-codes", { password: a.password }, { cookie });
+    expect(pwOnly.statusCode).toBe(403);
+    expect(pwOnly.json().error).toMatchObject({
+      code: "step_up_required",
+      factors: ["password", "totp"],
+    });
+    e.clock.t += 30_000;
+    const wrongCode = await e.api.post(
+      "/api/me/recovery-codes",
+      { password: a.password, code: e.totpNow(b2.secret, 5) },
+      { cookie },
+    );
+    expect(wrongCode.statusCode).toBe(403);
+    expect(wrongCode.json().error.code).toBe("invalid_code");
+    const regen = await e.api.post(
+      "/api/me/recovery-codes",
+      { password: a.password, code: e.totpNow(b2.secret) },
+      { cookie },
+    );
     const second = regen.json().recoveryCodes as string[];
     expect(second).toHaveLength(10);
     expect(second).not.toEqual(first);
-    expect(
-      (await e.api.post("/api/me/recovery-codes", { password: "nope nope nope" }, { cookie }))
-        .statusCode,
-    ).toBe(403);
+    e.clock.t += 30_000;
+    const wrongPw = await e.api.post(
+      "/api/me/recovery-codes",
+      { password: "nope nope nope", code: e.totpNow(b2.secret) },
+      { cookie },
+    );
+    expect(wrongPw.statusCode).toBe(403);
+    expect(wrongPw.json().error.code).toBe("invalid_credentials");
     expect(e.auditActions()).toContain("recovery.regenerate");
+    expect(e.auditActions()).toContain("stepup.fail");
   });
 });
 

@@ -11,6 +11,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createWriteStream } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -24,6 +25,7 @@ import {
 } from "node:fs/promises";
 import { arch } from "node:os";
 import { dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { YoutubeSettings } from "../config.js";
 import type { SafeFetch } from "../podcasts/safe-fetch.js";
 import {
@@ -632,14 +634,20 @@ export function createYtdlpTool(deps: YtdlpToolDeps) {
           bin.destroy();
           return await fail();
         }
+        // Hash while streaming to disk: the binary (up to 200 MB) is never held in memory. A bad
+        // hash leaves only the temp file, which `finally` removes.
         const h = createHash("sha256");
-        const parts: Buffer[] = [];
-        for await (const c of bin.body) {
-          h.update(c as Buffer);
-          parts.push(c as Buffer);
-        }
+        await pipeline(
+          bin.body,
+          async function* (src: AsyncIterable<Buffer>) {
+            for await (const c of src) {
+              h.update(c);
+              yield c;
+            }
+          },
+          createWriteStream(tmp, { mode: 0o755 }),
+        );
         if (h.digest("hex") !== want) return await fail();
-        await writeFile(tmp, Buffer.concat(parts), { mode: 0o755 });
         await chmod(tmp, 0o755);
         const newVersion = await runVersion(tmp);
         if (!newVersion) return await fail();

@@ -30,6 +30,51 @@ export function appliedMigrationCount(sqlite: Sqlite): number {
   return row.n;
 }
 
+export interface SchemaAhead {
+  /** Migrations recorded in the database. */
+  applied: number;
+  /** Migrations this build knows (journal entries). */
+  known: number;
+}
+
+/**
+ * Non-null when the database was migrated by a newer build than this one: more migrations are
+ * recorded than the journal has, or the newest recorded one is later than the newest journal
+ * entry (drizzle orders by that timestamp, so it would silently skip everything). Old code on a
+ * newer schema can misread or rewrite rows, so startup refuses it.
+ */
+export function schemaAhead(
+  sqlite: Sqlite,
+  folder: string = MIGRATIONS_FOLDER,
+): SchemaAhead | null {
+  const entries = readJournal(folder).entries;
+  if (appliedMigrationCount(sqlite) === 0) return null;
+  const row = sqlite
+    .prepare("SELECT count(*) AS n, max(created_at) AS last FROM __drizzle_migrations")
+    .get() as { n: number; last: number | string | null };
+  const lastKnown = entries.reduce((m, e) => Math.max(m, e.when), 0);
+  const last = row.last === null ? 0 : Number(row.last);
+  if (row.n > entries.length || last > lastKnown) {
+    return { applied: row.n, known: entries.length };
+  }
+  return null;
+}
+
+/** Throws a clear error when `schemaAhead` finds a newer schema, unless explicitly allowed. */
+export function assertSchemaNotNewer(
+  sqlite: Sqlite,
+  opts: { allowDowngrade: boolean; warn: (msg: string) => void; folder?: string },
+): void {
+  const ahead = schemaAhead(sqlite, opts.folder);
+  if (!ahead) return;
+  const msg =
+    `database schema is newer than this build (${ahead.applied} migrations applied, this build knows ${ahead.known}). ` +
+    "Run the newer image, or restore the backup taken before the upgrade. " +
+    "SB_ALLOW_SCHEMA_DOWNGRADE=true starts anyway (unsupported; old code may misread or rewrite rows).";
+  if (!opts.allowDowngrade) throw new Error(`Refusing to start: ${msg}`);
+  opts.warn(`SB_ALLOW_SCHEMA_DOWNGRADE=true: starting anyway: ${msg}`);
+}
+
 /** Tags of journal entries not yet applied, in order. */
 export function pendingMigrations(sqlite: Sqlite, folder: string = MIGRATIONS_FOLDER): string[] {
   const entries = readJournal(folder).entries;

@@ -5,6 +5,12 @@ import { type Library, libraries, type ScanTrigger, scanRuns } from "../db/schem
 import type { Logger } from "../lib/logger.js";
 import type { Metrics } from "../metrics.js";
 import {
+  cancelPurgeHolds,
+  listPurgeHolds,
+  type PurgeHold,
+  releasePurgeHolds,
+} from "./purge-hold.js";
+import {
   emptyCounts,
   type LibraryScanner,
   MAX_SCOPES,
@@ -488,6 +494,21 @@ export class ScanService {
       .limit(limit)
       .all()
       .map(toRunView);
+  }
+
+  /** Large purges waiting for an admin (see purge-hold.ts). */
+  purgeHolds(libraryId: string): PurgeHold[] {
+    return listPurgeHolds(this.d.db, libraryId);
+  }
+
+  /** Let the held files be purged by the next scan. Returns the files released. */
+  releasePurgeHold(libraryId: string): number {
+    return releasePurgeHolds(this.d.db, libraryId);
+  }
+
+  /** Keep the held files (clears their missing flag). Returns the files restored. */
+  cancelPurgeHold(libraryId: string): number {
+    return cancelPurgeHolds(this.d.db, libraryId);
   }
 
   lastRun(libraryId: string): ScanRunView | undefined {

@@ -231,6 +231,57 @@ export function registerUserCommands(program: Command, io: UserCliIo): void {
       );
   }
 
+  // --- passkeys (list and remove only: the CLI never registers one) ----------------------------
+
+  user
+    .command("passkeys <username>")
+    .description("list a user's passkeys (no keys or credential ids are shown)")
+    .action((username: string) =>
+      withCtx(io, (c) => {
+        const target = mustUser(c, username);
+        const rows = c.svc.passkeys.listForUser(target.id);
+        io.out(`${rows.length} passkey(s) for ${target.username}`);
+        const rp = c.config.passkeys;
+        for (const p of rows) {
+          const iso = (t: number | null) => (t === null ? "never" : new Date(t).toISOString());
+          const host = rp.available && rp.rpId === p.rpId ? p.rpId : `${p.rpId} (other host)`;
+          io.out(
+            [
+              p.id,
+              p.name,
+              `created ${iso(p.createdAt)}`,
+              `last used ${iso(p.lastUsedAt)}`,
+              p.backedUp ? "synced" : "not synced",
+              host,
+            ].join("\t"),
+          );
+        }
+      }),
+    );
+
+  user
+    .command("remove-passkey <username> [id]")
+    .description("remove one passkey of a user by its id, or all of them with --all")
+    .option("--all", "remove every passkey of the user")
+    .action((username: string, id: string | undefined, opts: { all?: boolean }) =>
+      withCtx(io, (c) => {
+        const target = mustUser(c, username);
+        if (opts.all) {
+          if (id !== undefined) throw new CliFailure("give either a passkey id or --all, not both");
+          const removed = c.svc.passkeys.removeAll(target.id);
+          cliAudit(c, "passkey.remove", target, { all: true, removed });
+          io.out(`removed ${removed} passkey(s) of ${target.username}`);
+          return;
+        }
+        if (id === undefined)
+          throw new CliFailure("give a passkey id (see `user passkeys`) or --all");
+        const row = c.svc.passkeys.remove(target.id, id);
+        if (!row) throw new CliFailure(`${target.username} has no passkey ${id}`);
+        cliAudit(c, "passkey.remove", target, { passkeyId: row.id, name: row.name });
+        io.out(`removed passkey "${row.name}" of ${target.username}`);
+      }),
+    );
+
   // --- phase 5: allowances and the upload ledger --------------------------------------------------
 
   user

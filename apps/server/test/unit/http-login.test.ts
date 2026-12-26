@@ -75,7 +75,9 @@ describe("login", () => {
     const a = await e.addUser("alice");
     const { res, cookie } = await e.login(a);
     const setCookie = String(res.headers["set-cookie"]);
-    expect(setCookie).toMatch(/^sb_session=[A-Za-z0-9_-]{43};/);
+    // Over https the prefixed name; the legacy name is cleared in the same answer.
+    expect(setCookie).toMatch(/^__Host-sb_session=[A-Za-z0-9_-]{43};/);
+    expect(setCookie).toMatch(/(^|,)sb_session=; Max-Age=0/);
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).toContain("SameSite=Lax");
     expect(setCookie).toContain("Path=/");
@@ -93,6 +95,8 @@ describe("login", () => {
     const a = await e.addUser("alice");
     const { res } = await e.login(a);
     expect(String(res.headers["set-cookie"])).not.toContain("Secure");
+    // `__Host-` needs Secure, so plain http keeps the old name.
+    expect(String(res.headers["set-cookie"])).toMatch(/^sb_session=[A-Za-z0-9_-]{43};/);
   });
 
   it("device login returns the bearer token in the body and no cookie", async () => {
@@ -434,20 +438,28 @@ describe("rate limits", () => {
         e.api.post("/api/auth/login", { username: "alice", password: "wrong wrong wrong" }),
       ),
     );
+    // One source holds at most 2 slots and 2 waiters (S9): the rest are busy or over the limit.
     const checked = burst.filter((r) => r.statusCode === 401).length;
-    expect(checked).toBe(10);
-    expect(burst.filter((r) => r.statusCode === 429)).toHaveLength(20);
+    expect(checked).toBeGreaterThan(0);
+    expect(checked).toBeLessThanOrEqual(10);
+    expect(burst.filter((r) => r.statusCode === 429)).toHaveLength(30 - checked);
 
-    // per-IP bucket: 60 parallel guesses at distinct usernames, at most 50 get a verification
-    const wide = await Promise.all(
-      Array.from({ length: 60 }, (_, i) =>
-        e.api.post(
-          "/api/auth/login",
-          { username: `user${i}`, password: "wrong wrong wrong" },
-          { ip: "198.51.100.20" },
-        ),
-      ),
-    );
+    // per-IP bucket: 60 guesses at distinct usernames in parallel batches that fit the per-source
+    // queue; at most 50 get a verification
+    const wide: Awaited<ReturnType<typeof e.api.post>>[] = [];
+    for (let b = 0; b < 15; b++) {
+      wide.push(
+        ...(await Promise.all(
+          Array.from({ length: 4 }, (_, i) =>
+            e.api.post(
+              "/api/auth/login",
+              { username: `user${b * 4 + i}`, password: "wrong wrong wrong" },
+              { ip: "198.51.100.20" },
+            ),
+          ),
+        )),
+      );
+    }
     expect(wide.filter((r) => r.statusCode === 401)).toHaveLength(50);
 
     // successful logins do not use up the per-IP failure budget

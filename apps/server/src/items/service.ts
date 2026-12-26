@@ -300,9 +300,22 @@ export function createItemsService(deps: { db: Db }) {
       return summaries(userId, rows);
     },
 
-    /** Visible item ids among `libraryIds` (used to scope progress listings). */
-    visibleIds(libraryIds: string[]): Set<string> {
+    /**
+     * Visible item ids among `libraryIds` (used to scope progress listings). With `among`, only
+     * those ids are checked (in chunks), so a sync pull does not read every item.
+     */
+    visibleIds(libraryIds: string[], among?: string[]): Set<string> {
       if (libraryIds.length === 0) return new Set();
+      if (among) {
+        const out = new Set<string>();
+        for (let i = 0; i < among.length; i += 400) {
+          for (const r of db.all<{ id: string }>(
+            sql`SELECT items.id FROM items WHERE items.id IN (${list(among.slice(i, i + 400))}) AND items.library_id IN (${list(libraryIds)}) AND ${VISIBLE}`,
+          ))
+            out.add(r.id);
+        }
+        return out;
+      }
       return new Set(
         db
           .all<{ id: string }>(

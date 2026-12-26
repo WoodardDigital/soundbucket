@@ -1,8 +1,9 @@
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, rename, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { checkDatabaseFile, type DatabaseCheck } from "../db/check.js";
+import type { DatabaseCheck } from "../db/check.js";
 import { decompressFile, fileTimestamp, removeQuietly, sha256File } from "../lib/files.js";
 import type { Logger } from "../lib/logger.js";
+import { checkDatabaseFileAsync } from "./check-async.js";
 import type { BackupStore } from "./store.js";
 
 export class BackupVerificationError extends Error {
@@ -66,11 +67,14 @@ export async function materializeBackup(
         `cannot decompress: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const check = checkDatabaseFile(dest);
+    const check = await checkDatabaseFileAsync(dest);
     if (!check.ok) throw new BackupVerificationError(name, check.problems.join("; "));
+    // The check opens the file, which can leave empty -wal/-shm files beside it. They belong to
+    // the temp name, so drop them: a restored database must not inherit a stray journal.
+    await removeQuietly(`${dest}-wal`, `${dest}-shm`);
     return { sha256, size, check };
   } catch (err) {
-    await removeQuietly(dest);
+    await removeQuietly(dest, `${dest}-wal`, `${dest}-shm`);
     throw err;
   } finally {
     await removeQuietly(compressed);
@@ -157,7 +161,7 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreResult
         logger.error({ from: dest, to: src, err: String(e) }, "could not move database back"),
       );
     }
-    await rm(restoreTmp, { force: true });
+    await removeQuietly(restoreTmp, `${restoreTmp}-wal`, `${restoreTmp}-shm`);
     throw err;
   }
   const movedAside = moves.map((m) => m.dest);

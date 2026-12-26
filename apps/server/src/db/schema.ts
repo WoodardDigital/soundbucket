@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  blob,
   index,
   integer,
   primaryKey,
@@ -138,6 +139,43 @@ export const loginChallenges = sqliteTable(
     expiresAt: integer("expires_at").notNull(),
   },
   (t) => [index("login_challenges_user_id_idx").on(t.userId)],
+);
+
+/** `backed_up`-eligible credentials are `multi_device` (synced passkeys). */
+export const PASSKEY_DEVICE_TYPES = ["single_device", "multi_device"] as const;
+export type PasskeyDeviceType = (typeof PASSKEY_DEVICE_TYPES)[number];
+
+/**
+ * WebAuthn credentials (passkeys). Every one was registered and is used with user verification, so
+ * no per-row flag is stored for it. `user_handle` is random and shared by all of a user's rows.
+ * `rp_id` is the host the passkey was made for: rows of another host never sign anyone in.
+ */
+export const passkeys = sqliteTable(
+  "passkeys",
+  {
+    /** The only id used in URLs, logs and audit details. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** base64url credential id: one credential, one account, across all users. */
+    credentialId: text("credential_id").notNull().unique(),
+    /** COSE public key bytes. */
+    publicKey: blob("public_key", { mode: "buffer" }).notNull(),
+    signCount: integer("sign_count").notNull().default(0),
+    /** JSON array of transport hints, or null. */
+    transports: text("transports"),
+    aaguid: text("aaguid").notNull(),
+    deviceType: text("device_type", { enum: PASSKEY_DEVICE_TYPES }).notNull(),
+    backedUp: integer("backed_up", { mode: "boolean" }).notNull(),
+    /** base64url of 32 random bytes; never the username or the user id. */
+    userHandle: text("user_handle").notNull(),
+    rpId: text("rp_id").notNull(),
+    name: text("name").notNull(),
+    createdAt: integer("created_at").notNull(),
+    lastUsedAt: integer("last_used_at"),
+  },
+  (t) => [index("passkeys_user_id_idx").on(t.userId)],
 );
 
 export const invites = sqliteTable(
@@ -291,6 +329,7 @@ export const driveOauthPending = sqliteTable(
   (t) => [
     index("drive_oauth_pending_expires_at_idx").on(t.expiresAt),
     index("drive_oauth_pending_credential_id_idx").on(t.credentialId),
+    index("drive_oauth_pending_user_id_idx").on(t.userId),
   ],
 );
 
@@ -418,6 +457,7 @@ export const auditEvents = sqliteTable(
 
 export type User = typeof users.$inferSelect;
 export type LoginChallenge = typeof loginChallenges.$inferSelect;
+export type Passkey = typeof passkeys.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Library = typeof libraries.$inferSelect;
@@ -825,11 +865,22 @@ export const tracks = sqliteTable(
      * that is still some track's origin.
      */
     originItemId: text("origin_item_id"),
+    /**
+     * `artists.sort_name` of the track's first credited artist (`track_artists.idx` lowest), so
+     * Songs sorted by artist need no per-row subquery. Kept by triggers on `track_artists` (migration
+     * 0035; drizzle-kit cannot express triggers): a rebuild of `track_artists` must recreate them.
+     * Artist sort names are written once, when the artist row is created.
+     */
+    firstArtistSort: text("first_artist_sort"),
   },
   (t) => [
     unique("tracks_file_id_uq").on(t.fileId),
     index("tracks_origin_item_idx").on(t.originItemId).where(sql`origin_item_id IS NOT NULL`),
     index("tracks_library_sort_title_idx").on(t.libraryId, t.sortTitle),
+    // `id` last: with (library_id, added_at) alone the planner (no ANALYZE statistics) preferred a
+    // library scan over primary-key lookups for small `t.id IN (...)` lists.
+    index("tracks_library_added_idx").on(t.libraryId, t.addedAt, t.id),
+    index("tracks_library_first_artist_idx").on(t.libraryId, t.firstArtistSort),
     index("tracks_album_order_idx").on(t.albumItemId, t.disc, t.number),
   ],
 );
@@ -1507,7 +1558,11 @@ export const segmentFlags = sqliteTable(
     reason: text("reason", { enum: SEGMENT_REPORT_REASONS }),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.segmentId, t.kind] })],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.segmentId, t.kind] }),
+    // Deleting a segment cascades here; without it each delete scans the table.
+    index("segment_flags_segment_idx").on(t.segmentId),
+  ],
 );
 
 export const sponsorblockCache = sqliteTable("sponsorblock_cache", {
@@ -1629,7 +1684,12 @@ export const youtubeJobs = sqliteTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
-  (t) => [index("youtube_jobs_due_idx").on(t.state, t.nextAt)],
+  (t) => [
+    index("youtube_jobs_due_idx").on(t.state, t.nextAt),
+    // Cascading deletes from episodes and items, and the per-show and per-episode lookups.
+    index("youtube_jobs_episode_idx").on(t.episodeId),
+    index("youtube_jobs_item_kind_idx").on(t.itemId, t.kind),
+  ],
 );
 
 /** Remote fetch workers (YOUTUBE-ADSKIP-SPEC 10): only the sha256 of the token is stored. */
@@ -1692,6 +1752,7 @@ export const shares = sqliteTable(
   (t) => [
     index("shares_user_created_idx").on(t.userId, t.createdAt),
     index("shares_expires_idx").on(t.expiresAt),
+    index("shares_library_idx").on(t.libraryId),
   ],
 );
 

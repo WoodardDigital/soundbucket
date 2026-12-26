@@ -20,6 +20,9 @@ export class PlayInputError extends Error {
   }
 }
 
+/** Home shortcuts look at this many of the member's newest plays. */
+export const SHORTCUT_PLAYS = 2000;
+
 /** Pure: listening time (ms) that counts as one play of a track: `min(minSeconds, 50 % of it)`. */
 export const playThresholdMs = (durationMs: number, minSeconds: number): number =>
   Math.min(minSeconds * 1000, durationMs * 0.5);
@@ -104,7 +107,9 @@ export function createPlaysService(deps: {
       if (allLibraryIds.length === 0) return [];
       const tiles: (ShortcutTile & { at: number })[] = [];
       const ctx = db.all<{ context_type: string; context_id: string; at: number }>(
-        sql`SELECT context_type, context_id, max(started_at) AS at FROM play_history WHERE user_id = ${userId} AND context_id IS NOT NULL AND context_type IS NOT NULL AND context_type <> 'radio' GROUP BY context_type, context_id ORDER BY at DESC LIMIT 30`,
+        // Group only the member's newest plays (index order, no full-history GROUP BY): history is
+        // kept for years and the most recent contexts are all among them. Nothing is deleted.
+        sql`SELECT context_type, context_id, max(started_at) AS at FROM (SELECT context_type, context_id, started_at FROM play_history WHERE user_id = ${userId} ORDER BY started_at DESC LIMIT ${SHORTCUT_PLAYS}) WHERE context_id IS NOT NULL AND context_type IS NOT NULL AND context_type <> 'radio' GROUP BY context_type, context_id ORDER BY at DESC LIMIT 30`,
       );
       const albumAt = new Map(
         ctx.filter((c) => c.context_type === "album").map((c) => [c.context_id, c.at]),

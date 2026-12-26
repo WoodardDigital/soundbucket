@@ -170,6 +170,28 @@ function describeProblem(
 const listErrorCode = (e: unknown): string =>
   e instanceof YoutubeBackendError ? e.code : "list_failed";
 
+/**
+ * Whether repeated "extractor broken" failures should fetch the latest yt-dlp. Only with
+ * SB_YT_AUTO_UPDATE on (like the daily update), on the local backend, with the image's own binary
+ * (not an operator's SB_YT_DLP_PATH), and at most every 6 hours.
+ */
+export function shouldReactiveUpdate(a: {
+  autoUpdate: boolean;
+  operatorBinary: boolean;
+  backend: string;
+  brokenStreak: number;
+  breakThreshold: number;
+  sinceLastMs: number;
+}): boolean {
+  return (
+    a.autoUpdate &&
+    !a.operatorBinary &&
+    a.backend === "ytdlp_local" &&
+    a.brokenStreak >= a.breakThreshold &&
+    a.sinceLastMs >= 6 * HOUR
+  );
+}
+
 export function createYoutube(deps: YoutubeDeps) {
   const { db, config, secrets, preserve, now } = deps;
   const cfg = config.youtube;
@@ -371,14 +393,25 @@ export function createYoutube(deps: YoutubeDeps) {
         blockedUntil: null,
         consecutive: prev?.consecutive ?? 0,
       });
+      // With SB_YT_AUTO_UPDATE off the yt-dlp pinned in the image keeps running: the backend only
+      // shows as degraded until an admin presses "Update now".
       if (
-        brokenStreak >= cfg.breakThreshold &&
-        id === "ytdlp_local" &&
-        t - lastReactiveUpdate >= 6 * HOUR &&
-        !cfg.ytdlpPath
+        shouldReactiveUpdate({
+          autoUpdate: cfg.autoUpdate,
+          operatorBinary: Boolean(cfg.ytdlpPath),
+          backend: id,
+          brokenStreak,
+          breakThreshold: cfg.breakThreshold,
+          sinceLastMs: t - lastReactiveUpdate,
+        })
       ) {
         lastReactiveUpdate = t;
-        void updateYtdlp("reactive");
+        void updateYtdlp("reactive").catch((err) => {
+          deps.logger.warn(
+            { err: err instanceof Error ? err.message : String(err) },
+            "yt-dlp update failed",
+          );
+        });
       }
     } else if (code === "network" || code === "timeout") {
       saveState(id, {
@@ -394,7 +427,7 @@ export function createYoutube(deps: YoutubeDeps) {
   function noteSuccess(id: YoutubeBackendId): void {
     brokenStreak = 0;
     const prev = stateRow(id);
-    if (!prev || prev.status !== "ok" || prev.consecutive !== 0) {
+    if (prev?.status !== "ok" || prev.consecutive !== 0) {
       saveState(id, { status: "ok", reason: null, blockedUntil: null, consecutive: 0 });
     }
   }

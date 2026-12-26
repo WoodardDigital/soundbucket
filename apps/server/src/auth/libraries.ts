@@ -11,6 +11,7 @@ import {
   type LibraryRole,
   libraries,
   libraryGrants,
+  type User,
   users,
 } from "../db/schema.js";
 import type { Clock } from "./clock.js";
@@ -432,13 +433,14 @@ export function createLibraries({
       });
     },
 
-    /** Deletes the library row and (by cascade) its grants. Never touches bucket objects. */
     /**
      * Remove a library from SoundBucket. Bucket objects are never read or written here. Foreign-key
      * cascades remove files, items (with their books, chapters, podcasts, episodes and follows),
      * tracks, scan runs and grants. Libraries an admin created (no owner) also lose the rows that
-     * have no foreign key (progress, bookmarks, play history, playlist entries) and their search
-     * index rows. Owned libraries keep their existing behaviour.
+     * have no foreign key (progress, bookmarks, track likes, playlist entries) and their search
+     * index rows. Play history is never removed: it keeps its own snapshot of the media. Owned
+     * libraries keep their existing behaviour. At run time `startApp` wraps this to take a local
+     * snapshot before an admin library goes (`guardLibraryDelete`).
      */
     delete(id: string): boolean {
       return immediate(db, (tx) => {
@@ -558,6 +560,19 @@ export function createLibraries({
       if (!u || u.disabledAt !== null) return null;
       if (u.isAdmin) return svc.get(libraryId) ? "library_admin" : null;
       return svc.getGrant(libraryId, userId)?.role ?? null;
+    },
+
+    /**
+     * `roleFor` for a user row already in hand (the request's session user, loaded this request):
+     * one query instead of reading the user again.
+     */
+    roleForUser(
+      user: Pick<User, "id" | "isAdmin" | "disabledAt">,
+      libraryId: string,
+    ): LibraryRole | null {
+      if (user.disabledAt !== null) return null;
+      if (user.isAdmin) return svc.get(libraryId) ? "library_admin" : null;
+      return svc.getGrant(libraryId, user.id)?.role ?? null;
     },
 
     hasRole(userId: string, libraryId: string, min: LibraryRole): boolean {

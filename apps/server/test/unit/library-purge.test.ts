@@ -559,6 +559,41 @@ describe("Drive libraries: purge is never offered, and DELETE goes through Drive
     expect(e.count("SELECT count(*) n FROM files")).toBe(1);
   });
 
+  it("checks an optional confirmName against the library's current name", async () => {
+    const e = setup();
+    e.file(e.lib.id, "shelf/a.m4b", 10);
+    e.store.put("shelf/a.m4b", 10);
+    const { app } = await routes(e, e.admin);
+    try {
+      const url = `/api/libraries/${e.lib.id}/purge`;
+      for (const wrong of ["shelf", "Shelf ", "SHELF", ""]) {
+        const r = await app.inject({ method: "POST", url, payload: { confirmName: wrong } });
+        expect([r.statusCode, r.json().error.code]).toEqual([400, "confirm_name_mismatch"]);
+      }
+      expect(e.store.calls).toEqual([]);
+      expect(e.count("SELECT count(*) n FROM library_purges")).toBe(0);
+      const ok = await app.inject({ method: "POST", url, payload: { confirmName: "Shelf" } });
+      expect(ok.statusCode).toBe(202);
+    } finally {
+      await app.close();
+    }
+    await settle(e);
+  });
+
+  it("still purges with no body at all (the released Android app)", async () => {
+    const e = setup();
+    e.file(e.lib.id, "shelf/a.m4b", 10);
+    e.store.put("shelf/a.m4b", 10);
+    const { app } = await routes(e, e.admin);
+    try {
+      const r = await app.inject({ method: "POST", url: `/api/libraries/${e.lib.id}/purge` });
+      expect(r.statusCode).toBe(202);
+    } finally {
+      await app.close();
+    }
+    await settle(e);
+  });
+
   it("DELETE of a Drive library calls the Drive service, returns 204 and is audited", async () => {
     const e = setup();
     const g = driveLib("gd2", e.ben);

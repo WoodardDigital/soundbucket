@@ -19,6 +19,11 @@ export interface CompiledSmart {
   /** `SELECT count(*) ...` over the same match (no sort, no limit). */
   countSql: string;
   countParams: unknown[];
+  /**
+   * `SELECT count(*) AS n, sum(duration) AS d` over exactly the rows `sql` returns (same order and
+   * limit), for list summaries that need no track details. Takes `params`.
+   */
+  summarySql: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -27,7 +32,6 @@ const BASE = `FROM tracks t JOIN files tf ON tf.id = t.file_id JOIN items i ON i
 const PLAYS_JOIN = `LEFT JOIN (SELECT target_id AS pid, count(*) AS plays, max(started_at) AS last_played FROM play_history WHERE user_id = ? AND target_type = 'track' GROUP BY target_id) pc ON pc.pid = t.id`;
 const VISIBLE = `(tf.missing_since IS NULL AND tf.probe_status = 'ok')`;
 const ALBUM_TYPE = `coalesce(al.type, CASE WHEN al.compilation THEN 'compilation' ELSE 'album' END)`;
-const FIRST_ARTIST = `(SELECT a2.sort_name FROM track_artists ta JOIN artists a2 ON a2.id = ta.artist_id WHERE ta.track_id = t.id ORDER BY ta.idx LIMIT 1)`;
 
 interface Frag {
   text: string;
@@ -208,7 +212,8 @@ function orderFrag(sort: SmartRules["sort"], userId: string, seed: number): Frag
     case "title":
       return frag(`t.sort_title ${d}, t.id`);
     case "artist":
-      return frag(`${FIRST_ARTIST} ${d}, i.sort_title, t.disc, t.number, t.id`);
+      // Stored first credited artist's sort name (kept by triggers on track_artists).
+      return frag(`t.first_artist_sort ${d}, i.sort_title, t.disc, t.number, t.id`);
     case "album":
       return frag(`i.sort_title ${d}, t.disc, (t.number IS NULL), t.number, t.id`);
     case "year":
@@ -268,6 +273,7 @@ export function compile(
     params: [...joinParams, ...whereParams, ...order.params, limit],
     countSql: `SELECT count(*) AS n ${BASE} ${join} WHERE ${where}`,
     countParams: [...joinParams, ...whereParams],
+    summarySql: `SELECT count(*) AS n, coalesce(sum(d), 0) AS d FROM (SELECT t.duration_ms AS d ${BASE} ${join} WHERE ${where} ORDER BY ${order.text} LIMIT ?)`,
   };
 }
 

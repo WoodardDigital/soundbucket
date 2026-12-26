@@ -1323,7 +1323,7 @@ describe("can_use_drive: invites, user creation and the admin user page", () => 
     expect(plain.json()).toMatchObject({ canUseDrive: false, maxDriveLibraries: null });
     const adminInv = await e.http.api.post(
       "/api/admin/invites",
-      { makeAdmin: true, canUseDrive: true, maxDriveLibraries: 9 },
+      { makeAdmin: true, canUseDrive: true, maxDriveLibraries: 9, ...e.http.stepUp() },
       e.as(root),
     );
     const listed = (await e.http.api.get("/api/admin/invites", e.as(root))).json().invites;

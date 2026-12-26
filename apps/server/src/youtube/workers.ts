@@ -448,7 +448,7 @@ export function createWorkers(deps: WorkerDeps) {
           .set(requeued())
           .where(and(eq(youtubeJobs.id, j.id), eq(youtubeJobs.leaseId, leaseId)))
           .run();
-        void dropPart(j.id);
+        void dropPart(j.id).catch(() => undefined);
       }
       return { ok: false, error: err(409, "lease_lost", "The lease is gone.") };
     }
@@ -774,7 +774,7 @@ export function createWorkers(deps: WorkerDeps) {
       .set({ state: "failed", errorCode: code, leaseExpiresAt: null, updatedAt: now() })
       .where(eq(youtubeJobs.id, j.id))
       .run();
-    void dropPart(j.id);
+    void dropPart(j.id).catch(() => undefined);
     deps.metrics.youtubeJobs.inc({ backend: "ytdlp_remote", outcome: outcomeOf(code) });
     if (j.episodeId) hooks.nudge(j.episodeId);
   }
@@ -947,7 +947,7 @@ export function createWorkers(deps: WorkerDeps) {
     }
     const code = body.code as YoutubeErrorCode;
     const t = now();
-    void dropPart(j.id);
+    void dropPart(j.id).catch(() => undefined);
     const reset = {
       leaseId: null,
       leaseExpiresAt: null,

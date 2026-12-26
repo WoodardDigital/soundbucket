@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { hashPassword, validatePassword } from "../../auth/password.js";
+import { passkeysRemaining } from "../../auth/step-up.js";
 import { normalizeUsername } from "../../auth/users.js";
 import type { HttpContext } from "../context.js";
 import { HttpError, parse } from "../errors.js";
@@ -101,6 +102,7 @@ export function publicRoutes(app: HttpApp, h: HttpContext): void {
       actorUserId: null,
       targetUserId: res.userId,
     });
-    return { ok: true };
+    // The reset does not remove passkeys: the page tells the member how many can still sign in.
+    return { ok: true, passkeysRemaining: passkeysRemaining(h, res.userId) };
   });
 }

@@ -47,8 +47,10 @@ import { type FileRelinkPlan, planFileRelinks } from "./music-relink.js";
 import { normalizeTags, TAGS_VERSION, type TrackTags } from "./music-tags.js";
 import type { ProbeOutcome, ProbeResult } from "./probe.js";
 import { probeUrl } from "./probe.js";
+import { heldStamps, holdIfLarge, notHeld } from "./purge-hold.js";
 import { type LostItem, planRelinks } from "./relink.js";
 import {
+  assertOpen,
   chunks,
   emptyCounts,
   type Listed,
@@ -66,6 +68,7 @@ import {
   type ScanStore,
   scopeSql,
   sha256,
+  yieldTurn,
 } from "./scanner.js";
 
 type FileRow = typeof files.$inferSelect;
@@ -523,7 +526,11 @@ export class MusicScanner {
           );
         }
       });
+      // Each album is its own transaction; give the event loop a turn between them so playback,
+      // /healthz and other requests are served during a long rewrite.
       for (const commit of commits) {
+        await yieldTurn();
+        assertOpen(this.d.db);
         try {
           commit();
         } catch (err) {
@@ -543,6 +550,7 @@ export class MusicScanner {
         listing,
         fullScope,
         scopeArtists,
+        (n) => warn(`purge of ${n} missing files held: an admin must release or cancel the hold`),
       );
       counts.items =
         this.d.db.get<{ n: number }>(
@@ -1087,12 +1095,26 @@ export class MusicScanner {
       const trackId = stored.id;
       if (stored.albumItemId !== itemId) foldedInto = stored.albumItemId;
       trackIds.push(trackId);
-      tx.delete(trackArtists).where(eq(trackArtists.trackId, trackId)).run();
-      tr.artists.forEach((a, idx) => {
+      const credits = tr.artists.map((a, idx) => {
         const id = artistId(a);
         involved.set(id, a.name);
-        tx.insert(trackArtists).values({ trackId, artistId: id, idx }).run();
+        return { trackId, artistId: id, idx };
       });
+      // Rewrite the credits only when they differ: each row change fires the triggers that keep
+      // `tracks.first_artist_sort`, and a rescan nearly always finds the same artists.
+      const current = tx
+        .select({ artistId: trackArtists.artistId, idx: trackArtists.idx })
+        .from(trackArtists)
+        .where(eq(trackArtists.trackId, trackId))
+        .orderBy(trackArtists.idx)
+        .all();
+      const same =
+        current.length === credits.length &&
+        current.every((c, i) => c.idx === credits[i]?.idx && c.artistId === credits[i]?.artistId);
+      if (!same) {
+        tx.delete(trackArtists).where(eq(trackArtists.trackId, trackId)).run();
+        for (const c of credits) tx.insert(trackArtists).values(c).run();
+      }
       applyTrackGenres(tx, libraryId, trackId, tr.genres, mbGenres, genreIds);
       rewritten.push({
         id: trackId,
@@ -1107,18 +1129,19 @@ export class MusicScanner {
       ? (tx.select({ t: items.title }).from(items).where(eq(items.id, foldedInto)).get()?.t ??
         rec.title)
       : rec.title;
-    tx.run(sql`DELETE FROM music_search WHERE entity_type = 'album' AND entity_id = ${itemId}`);
-    if (!foldedInto) {
+    // One DELETE for the album row, its tracks and its artists: the FTS table cannot use its
+    // UNINDEXED columns, so each DELETE reads every row. Ids are UUIDs, unique across entity types.
+    for (const part of chunks([itemId, ...trackIds, ...involved.keys()])) {
       tx.run(
-        sql`INSERT INTO music_search (entity_type, entity_id, library_id, title, artist, album) VALUES ('album', ${itemId}, ${libraryId}, ${rec.title}, ${rec.albumArtist.name}, ${rec.title})`,
-      );
-    }
-    for (const part of chunks(trackIds)) {
-      tx.run(
-        sql`DELETE FROM music_search WHERE entity_type = 'track' AND entity_id IN (${sql.join(
+        sql`DELETE FROM music_search WHERE entity_type IN ('album', 'track', 'artist') AND entity_id IN (${sql.join(
           part.map((i) => sql`${i}`),
           sql`, `,
         )})`,
+      );
+    }
+    if (!foldedInto) {
+      tx.run(
+        sql`INSERT INTO music_search (entity_type, entity_id, library_id, title, artist, album) VALUES ('album', ${itemId}, ${libraryId}, ${rec.title}, ${rec.albumArtist.name}, ${rec.title})`,
       );
     }
     for (const r of rewritten) {
@@ -1127,7 +1150,6 @@ export class MusicScanner {
       );
     }
     for (const [id, name] of involved) {
-      tx.run(sql`DELETE FROM music_search WHERE entity_type = 'artist' AND entity_id = ${id}`);
       tx.run(
         sql`INSERT INTO music_search (entity_type, entity_id, library_id, title, artist, album) VALUES ('artist', ${id}, ${libraryId}, ${name}, '', '')`,
       );
@@ -1239,16 +1261,30 @@ export class MusicScanner {
     listing: Map<string, Listed>,
     fullScope: string[] | null,
     scopeArtists: Set<string> | null,
+    onHeld?: (held: number) => void,
   ): number {
     const { db, now } = this.d;
     const t = now();
     return immediate(db, (tx) => {
+      let newlyMarked = 0;
       for (const part of chunks(missing.map((r) => r.id))) {
-        tx.update(files)
+        newlyMarked += tx
+          .update(files)
           .set({ missingSince: t })
           .where(and(inArray(files.id, part), isNull(files.missingSince)))
-          .run();
+          .run().changes;
       }
+      // A run that marks a big share of the library missing keeps those files until an admin decides.
+      const held = holdIfLarge(tx, libraryId, newlyMarked, t, this.d.settings.purgeHold);
+      if (held > 0) {
+        this.d.logger.error(
+          { libraryId, held },
+          "scan marked a large share of the library missing; purge held until an admin releases or cancels it",
+        );
+        this.d.metrics.scanPurgeHeld?.inc();
+        onHeld?.(held);
+      }
+      const heldBatches = heldStamps(tx, libraryId);
       const back = tx
         .select({ id: files.id, key: files.key })
         .from(files)
@@ -1277,6 +1313,7 @@ export class MusicScanner {
             isNotNull(files.missingSince),
             scopeSql(files.key, fullScope),
             sql`${files.missingSince} < ${cutoff}`,
+            notHeld(heldBatches),
           ),
         )
         .all()

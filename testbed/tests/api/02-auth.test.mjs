@@ -17,7 +17,11 @@ test("wrong password is 401 invalid_credentials", async () => {
 
 test("web session: cookie, /api/me, CSRF on writes, logout", async () => {
   const api = await web("member");
-  assert.ok(api.cookies.has("sb_session"), "sb_session cookie set");
+  // `__Host-sb_session` over https (the bed), `sb_session` over plain http.
+  assert.ok(
+    api.cookies.has("__Host-sb_session") || api.cookies.has("sb_session"),
+    "session cookie set",
+  );
   const me = await api.get("/api/me");
   assert.equal(me.username, CREDS.users.member.username);
   assert.equal(me.isAdmin, false);
@@ -158,7 +162,18 @@ test("password reset link, then disable/enable", destructive(), async () => {
   const admin = await as("admin");
   const username = tmpName("reset");
   const { user } = await admin.post("/api/admin/users", { username, password: PASS });
-  const link = await admin.post(`/api/admin/users/${user.id}/password-reset`, {});
+  // Admin resets need a step-up: the admin's own password, plus a code when the admin has 2FA.
+  const { password: adminPassword, totpSecret } = CREDS.users.admin;
+  const sendReset = async (totpCode) => {
+    const r = await admin.json("POST", `/api/admin/users/${user.id}/password-reset`, {
+      body: { currentPassword: adminPassword, ...(totpCode ? { totpCode } : {}) },
+      expect: [200, 403],
+    });
+    return { ok: r.status === 200, code: r.data?.error?.code, data: r.data };
+  };
+  const sent = totpSecret ? await withTotp(totpSecret, sendReset) : await sendReset();
+  assert.ok(sent.ok, JSON.stringify(sent.data));
+  const link = sent.data;
   const token = link.url ? link.url.split("/").pop() : link.code;
   const anon = new Api(BASE);
   await anon.post(`/api/password-resets/${token}`, { newPassword: "testbed-new-pass-5678" });

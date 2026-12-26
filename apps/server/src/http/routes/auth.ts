@@ -9,12 +9,12 @@ import {
   verifyDummy,
   verifyPassword,
 } from "../../auth/password.js";
-import { loginPairKey } from "../../auth/rate-limit.js";
-import { normalizeUsername } from "../../auth/users.js";
+import { loginAccountKey, loginPairKey } from "../../auth/rate-limit.js";
+import { normalizeUsername, USERNAME_PATTERN } from "../../auth/users.js";
 import type { User } from "../../db/schema.js";
-import { clientIp } from "../client-ip.js";
-import { GENERIC_LOGIN_ERROR, type HttpContext } from "../context.js";
-import { HttpError, parse } from "../errors.js";
+import { rateLimitKeyOf } from "../client-ip.js";
+import { GENERIC_LOGIN_ERROR, type HttpContext, LOGIN_VERIFY_SLOTS } from "../context.js";
+import { HttpError, parse, tooManyRequests } from "../errors.js";
 import type { HttpApp } from "../session.js";
 
 const clientField = z.enum(["web", "device"]).default("web");
@@ -50,9 +50,22 @@ const setupBody = z.object({
 const invalidCredentials = () =>
   new HttpError(401, GENERIC_LOGIN_ERROR.code, GENERIC_LOGIN_ERROR.message);
 
+/** The argon2 slots of login and step-up (defined with the context, which owns them). */
+export { LOGIN_VERIFY_SLOTS };
+
+/**
+ * What the audit row of a failed login keeps of the typed name. People type passwords into the
+ * username box: a name of an account that does not exist is kept only if it looks like a username.
+ */
+export function auditedUsername(typed: string, known: boolean): string {
+  const name = normalizeUsername(typed).slice(0, 64);
+  return known || USERNAME_PATTERN.test(name) ? name : "(not a username)";
+}
+
 export function authRoutes(app: HttpApp, h: HttpContext): void {
   const { svc, deps } = h;
   const pub = { config: { public: true } };
+  const verifySlots = h.verifySlots;
 
   /** Log a TOTP decryption failure clearly and carry on as a failed check. */
   const decryptFailed = (userId: string, err: DecryptError) => {
@@ -95,9 +108,10 @@ export function authRoutes(app: HttpApp, h: HttpContext): void {
 
   app.post("/api/auth/login", pub, async (req, reply) => {
     const body = parse(loginBody, req.body);
-    const ip = clientIp(req);
+    const ip = h.rateKey(req);
     const pairKey = loginPairKey(ip, body.username);
-    const { loginPair, loginIp } = svc.rateLimiters;
+    const accountKey = loginAccountKey(body.username);
+    const { loginPair, loginIp, loginAccount } = svc.rateLimiters;
 
     // check() before touching credentials. Then reserve the attempt as a failure BEFORE the async
     // argon2 verification (check + hit run without an await in between), so a burst of parallel
@@ -109,23 +123,55 @@ export function authRoutes(app: HttpApp, h: HttpContext): void {
       const scope = !pair.allowed ? "login_pair" : "login_ip";
       h.refuse(req, scope, Math.max(pair.retryAfterSec, perIp.retryAfterSec));
     }
+    // Per username from every address: a short pause, the same answer for names that do not exist.
+    // An address that already has a live session of this user is neither counted nor paused (the
+    // per-pair and per-address limits above still apply), so strangers cannot lock the owner out
+    // at home. Everyone else gets the same answer whether the name exists or has sessions.
+    const trusted = svc.sessions
+      .liveIpsForUsername(body.username)
+      .some((sessionIp) => rateLimitKeyOf(sessionIp) === ip);
+    if (!trusted) {
+      const account = loginAccount.check(accountKey);
+      if (!account.allowed) {
+        deps.metrics.authLogins.inc({ outcome: "rate_limited" });
+        h.refuse(req, "login_account", account.retryAfterSec);
+      }
+    }
     loginPair.hit(pairKey);
     loginIp.hit(ip);
+    if (!trusted) loginAccount.hit(accountKey);
 
-    const user = svc.users.findByUsername(body.username);
-    const usable = user !== undefined && user.disabledAt === null;
-    // Unknown and disabled users cost the same argon2 verification as a real one.
-    const ok = usable
-      ? await verifyPassword(body.password, user.passwordHash)
-      : await verifyDummy(body.password);
-    if (!usable || !ok) {
+    const release = await verifySlots.acquire(ip);
+    if (!release) {
+      // Busy, not wrong: give the reservations back.
+      loginPair.release(pairKey);
+      loginIp.release(ip);
+      if (!trusted) loginAccount.release(accountKey);
+      deps.metrics.authLogins.inc({ outcome: "rate_limited" });
+      deps.metrics.authRateLimited.inc({ scope: "login_busy" });
+      throw tooManyRequests(1);
+    }
+    let user: User | undefined;
+    let ok = false;
+    try {
+      user = svc.users.findByUsername(body.username);
+      // Unknown and disabled users cost the same argon2 verification as a real one.
+      ok =
+        user !== undefined && user.disabledAt === null
+          ? await verifyPassword(body.password, user.passwordHash)
+          : await verifyDummy(body.password);
+    } finally {
+      release();
+    }
+    if (!user || user.disabledAt !== null || !ok) {
       deps.metrics.authLogins.inc({ outcome: "invalid_credentials" });
-      h.audit(req, {
+      // Throttled per address key: a flood from rotating addresses cannot fill the audit table.
+      h.auditFailure(req, `login.fail\u0000${ip}`, {
         action: "login.fail",
         actorUserId: null,
         targetUserId: user?.id ?? null,
         details: {
-          username: body.username.slice(0, 64),
+          username: auditedUsername(body.username, user !== undefined),
           reason: !user ? "unknown_user" : user.disabledAt !== null ? "disabled" : "bad_password",
         },
       });
@@ -133,6 +179,8 @@ export function authRoutes(app: HttpApp, h: HttpContext): void {
     }
     loginPair.reset(pairKey);
     loginIp.release(ip);
+    // A correct password is not a failure, but it does not wipe the failures of others either.
+    if (!trusted) loginAccount.release(accountKey);
     if (needsRehash(user.passwordHash)) {
       svc.users.rehashPassword(user.id, await hashPassword(body.password));
     }
@@ -169,7 +217,7 @@ export function authRoutes(app: HttpApp, h: HttpContext): void {
 
   app.post("/api/auth/login/mfa", pub, async (req, reply) => {
     const body = parse(mfaBody, req.body);
-    const ip = clientIp(req);
+    const ip = h.rateKey(req);
     const { loginIp } = svc.rateLimiters;
     const perIp = loginIp.check(ip);
     if (!perIp.allowed) {

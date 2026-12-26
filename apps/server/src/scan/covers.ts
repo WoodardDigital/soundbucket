@@ -7,6 +7,13 @@ import { guardedInputCandidates, probeErrorText, runProcess } from "./probe.js";
 export const FULL_WIDTH = 720;
 export const THUMB_WIDTH = 240;
 export const SIDECAR_MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * Largest picture ffmpeg may decode (about 6300 x 6300). A small PNG or JPEG can declare huge
+ * dimensions and make the decoder allocate gigabytes; ffmpeg's own default is effectively no limit.
+ * It is a decoder option, so it goes before `-i` on every input.
+ */
+export const IMAGE_MAX_PIXELS = 40_000_000;
+const PIXEL_CAP = ["-max_pixels", String(IMAGE_MAX_PIXELS)];
 
 export type ArtSize = "full" | "thumb";
 
@@ -118,12 +125,23 @@ export async function buildCover(
     if (input.kind === "bytes" && src) {
       if (!isImageBytes(input.bytes)) return null;
       await writeFile(src, input.bytes);
-      variants.push(["-protocol_whitelist", "file", "-f", "image2", "-i", src, "-map", "0:v:0"]);
+      variants.push([
+        ...PIXEL_CAP,
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        "image2",
+        "-i",
+        src,
+        "-map",
+        "0:v:0",
+      ]);
     } else if (input.kind === "url") {
       for (const guard of guardedInputCandidates(input.url)) {
         variants.push([
           "-user_agent",
           s.userAgent,
+          ...PIXEL_CAP,
           ...guard,
           "-i",
           input.url,
@@ -158,6 +176,7 @@ export async function buildCover(
     if (!size) return fail("ffmpeg produced no JPEG");
     const thumbFailure = await ffmpegJpeg(s, [
       ...base,
+      ...PIXEL_CAP,
       "-protocol_whitelist",
       "file",
       "-f",

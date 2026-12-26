@@ -92,11 +92,12 @@ export function workerRoutes(
           "This address may not use the worker API.",
         );
       }
-      const gate = fails.check(ip);
+      const failKey = h.rateKey(req);
+      const gate = fails.check(failKey);
       if (!gate.allowed) h.refuse(req, "worker_auth", gate.retryAfterSec);
       const r = ws.authenticate(req.headers.authorization);
       if (!r.ok) {
-        fails.hit(ip);
+        fails.hit(failKey);
         throw r.reason === "revoked"
           ? new HttpError(401, "worker_revoked", "This worker token has been revoked.")
           : unauthorized("a valid worker token is required");

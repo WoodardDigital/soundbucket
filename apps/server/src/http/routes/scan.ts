@@ -49,8 +49,25 @@ export function scanRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): void
     const id = parse(idParam, req.params.id);
     app.authorizer.requireLibraryRole(req, id, "library_admin");
     const q = parse(listQuery, req.query);
-    return { runs: m.scans.list(id, q.limit) };
+    // `purgeHolds`: large missing batches held for an admin (additive field).
+    return { runs: m.scans.list(id, q.limit), purgeHolds: m.scans.purgeHolds(id) };
   });
+
+  // Hold decisions: release = the next scan purges the held files; cancel = keep them.
+  for (const action of ["release", "cancel"] as const) {
+    app.post<{ Params: { id: string } }>(`/api/libraries/:id/scan-hold/${action}`, async (req) => {
+      const id = parse(idParam, req.params.id);
+      app.authorizer.requireLibraryRole(req, id, "library_admin");
+      if (!svc.libraries.get(id)) throw notFound("library", "library_not_found");
+      const files =
+        action === "release" ? m.scans.releasePurgeHold(id) : m.scans.cancelPurgeHold(id);
+      h.audit(req, {
+        action: "library.scan",
+        details: { libraryId: id, purgeHold: action, files },
+      });
+      return { files, purgeHolds: m.scans.purgeHolds(id) };
+    });
+  }
 
   app.get<{ Params: { id: string; runId: string } }>(
     "/api/libraries/:id/scans/:runId",

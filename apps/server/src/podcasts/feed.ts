@@ -55,45 +55,55 @@ export interface ParsedFeed {
   warnings: string[];
   /** Items seen in the feed, playable or not. */
   itemCount: number;
+  /** XML elements in the document (counted before parsing). */
+  elementCount?: number;
+  /** Wall time of the parse, milliseconds (it blocks the event loop). */
+  parseMs?: number;
 }
 
 export interface ParseOptions {
   maxBytes: number;
   maxEpisodes: number;
+  /** Fails the parse when the document has more elements. Default `MAX_ELEMENTS`. */
+  maxElements?: number;
   now: number;
 }
 
 export const MAX_DEPTH = 100;
+/** Default element cap; `SB_PODCAST_MAX_FEED_ELEMENTS` overrides it. */
 export const MAX_ELEMENTS = 400_000;
 const DAY = 86_400_000;
 const TEXT_CAP = 4000;
 const TITLE_CAP = 500;
 const MAX_WARNINGS = 20;
 
-/** Linear scan of the element structure. Throws `not_a_feed` for runaway depth or element count. */
-export function scanStructure(text: string): void {
+/**
+ * Linear scan of the element structure. Throws `not_a_feed` for runaway depth or element count.
+ * Returns the element count.
+ */
+export function scanStructure(text: string, maxElements = MAX_ELEMENTS): number {
   let depth = 0;
   let elements = 0;
   let i = 0;
   const n = text.length;
   while (i < n) {
     const lt = text.indexOf("<", i);
-    if (lt === -1) return;
+    if (lt === -1) return elements;
     if (text.startsWith("<!--", lt)) {
       const end = text.indexOf("-->", lt + 4);
-      if (end === -1) return;
+      if (end === -1) return elements;
       i = end + 3;
       continue;
     }
     if (text.startsWith("<![CDATA[", lt)) {
       const end = text.indexOf("]]>", lt + 9);
-      if (end === -1) return;
+      if (end === -1) return elements;
       i = end + 3;
       continue;
     }
     if (text[lt + 1] === "?" || text[lt + 1] === "!") {
       const end = text.indexOf(">", lt + 2);
-      if (end === -1) return;
+      if (end === -1) return elements;
       i = end + 1;
       continue;
     }
@@ -108,13 +118,13 @@ export function scanStructure(text: string): void {
       else if (c === ">") break;
       j++;
     }
-    if (j >= n) return;
+    if (j >= n) return elements;
     const closing = text[lt + 1] === "/";
     const selfClosing = text[j - 1] === "/" && !quote;
     if (closing) depth = Math.max(0, depth - 1);
     else {
       elements++;
-      if (elements > MAX_ELEMENTS) throw new FeedParseError("not_a_feed", "too many elements");
+      if (elements > maxElements) throw new FeedParseError("not_a_feed", "too many elements");
       if (!selfClosing) {
         depth++;
         if (depth > MAX_DEPTH) throw new FeedParseError("not_a_feed", "nesting too deep");
@@ -122,6 +132,7 @@ export function scanStructure(text: string): void {
     }
     i = j + 1;
   }
+  return elements;
 }
 
 const parser = new XMLParser({
@@ -351,7 +362,8 @@ export function parseFeed(text: string, opts: ParseOptions): ParsedFeed {
   if (/<!\s*(DOCTYPE|ENTITY)/i.test(src)) {
     throw new FeedParseError("not_a_feed", "DTDs and entities are not accepted");
   }
-  scanStructure(src);
+  const t0 = performance.now();
+  const elementCount = scanStructure(src, opts.maxElements ?? MAX_ELEMENTS);
   let root: unknown;
   try {
     root = parser.parse(src);
@@ -453,5 +465,7 @@ export function parseFeed(text: string, opts: ParseOptions): ParsedFeed {
     unsupported,
     warnings,
     itemCount: items.length,
+    elementCount,
+    parseMs: performance.now() - t0,
   };
 }

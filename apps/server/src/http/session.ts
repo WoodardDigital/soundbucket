@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Authorizer } from "../auth/authorize.js";
+import { legacyCookieAllowed } from "../auth/legacy-cookie.js";
 import type { AuthServices } from "../auth/services.js";
 import type { Config } from "../config.js";
 import type { LibraryKind, Session, User } from "../db/schema.js";
@@ -11,7 +12,13 @@ import type { SafeFetch } from "../podcasts/safe-fetch.js";
 import type { UploadsService } from "../uploads/index.js";
 import type { UsageService } from "../usage/service.js";
 import { clientIp } from "./client-ip.js";
-import { readCookie, SESSION_COOKIE, sessionCookie } from "./cookies.js";
+import {
+  clearSessionCookies,
+  LEGACY_SESSION_COOKIE,
+  readSessionCookie,
+  sessionCookieName,
+  sessionCookies,
+} from "./cookies.js";
 import { forbidden, HttpError, unauthorized } from "./errors.js";
 
 /** Read-only probe of the media bucket (never writes). */
@@ -25,7 +32,7 @@ export type HttpApp = FastifyInstance<Server, IncomingMessage, ServerResponse, L
 export interface AuthHttpDeps {
   services: AuthServices;
   config: Pick<Config, "publicUrl" | "auth" | "plays"> &
-    Partial<Pick<Config, "mcp" | "androidCertSha256">>;
+    Partial<Pick<Config, "mcp" | "androidCertSha256" | "passkeys">>;
   media: PrefixProbe;
   metrics: Pick<Metrics, "authLogins" | "authRateLimited" | "clientErrors"> &
     Partial<Pick<Metrics, "oauth" | "mcp">>;
@@ -53,6 +60,8 @@ export interface AuthContext {
 declare module "fastify" {
   interface FastifyRequest {
     auth: AuthContext | null;
+    /** Set when a legacy-name cookie was refused over https: the reply clears it. */
+    staleLegacyCookie?: boolean;
   }
   interface FastifyContextConfig {
     /** Reachable without a session (login, setup, invites, ...). */
@@ -116,6 +125,7 @@ export function checkCsrf(req: FastifyRequest, publicUrl: string | undefined): v
 export function registerSession(app: HttpApp, deps: AuthHttpDeps, authorizer: Authorizer) {
   const { services: svc, config } = deps;
   app.decorateRequest("auth", null);
+  app.decorateRequest("staleLegacyCookie", false);
   app.decorate("authorizer", authorizer);
 
   app.addHook("onRequest", async (req) => {
@@ -136,13 +146,22 @@ export function registerSession(app: HttpApp, deps: AuthHttpDeps, authorizer: Au
     const isPublic = req.routeOptions.config?.public === true;
 
     const bearer = BEARER.exec(req.headers.authorization ?? "")?.[1];
-    const cookie = readCookie(req.headers.cookie, SESSION_COOKIE);
+    const seen = readSessionCookie(req.headers.cookie);
     // The bearer token wins when both are present, and a bad bearer is not rescued by the cookie.
     const via = bearer ? "bearer" : "cookie";
-    const token = bearer ?? cookie;
+    const token = bearer ?? seen?.token;
+    // Over https the legacy name is only for sessions issued under it, for a bounded time
+    // (`legacyCookieAllowed`); plain http has no other name.
+    const legacyOnly = !bearer && config.auth.cookieSecure && seen?.name === LEGACY_SESSION_COOKIE;
     if (token) {
-      const r = svc.sessions.resolve(token, { ip: clientIp(req) });
+      const cutover = svc.legacyCookieCutoverAt;
+      const idleDays = config.auth.sessionIdleDays;
+      const accept = legacyOnly
+        ? (s: Session) => legacyCookieAllowed(s, cutover, idleDays, svc.now())
+        : undefined;
+      const r = svc.sessions.resolve(token, { ip: clientIp(req), accept });
       if (r) req.auth = { user: r.user, session: r.session, via, touched: r.touched };
+      else if (legacyOnly) req.staleLegacyCookie = true;
     }
 
     const auth = req.auth;
@@ -168,13 +187,21 @@ export function registerSession(app: HttpApp, deps: AuthHttpDeps, authorizer: Au
     }
   });
 
-  // Keep the browser's cookie in step with the sliding server-side expiry.
+  // Keep the browser's cookie in step with the sliding server-side expiry. A session that still
+  // came in under the legacy name is moved to the current one on any request.
   app.addHook("onSend", async (req, reply) => {
-    const auth = req.auth;
-    if (auth?.via === "cookie" && auth.touched && !reply.hasHeader("set-cookie")) {
-      const maxAge = (auth.session.idleExpiresAt - auth.session.lastSeenAt) / 1000;
-      const token = readCookie(req.headers.cookie, SESSION_COOKIE);
-      if (token) reply.header("set-cookie", sessionCookie(token, maxAge, config.auth.cookieSecure));
+    if (req.staleLegacyCookie && !reply.hasHeader("set-cookie")) {
+      // Clears both names; there was no `__Host-` cookie in this request anyway.
+      reply.header("set-cookie", clearSessionCookies(config.auth.cookieSecure));
+      return;
     }
+    const auth = req.auth;
+    if (auth?.via !== "cookie" || reply.hasHeader("set-cookie")) return;
+    const seen = readSessionCookie(req.headers.cookie);
+    if (!seen) return;
+    const secure = config.auth.cookieSecure;
+    if (!auth.touched && seen.name === sessionCookieName(secure)) return;
+    const maxAge = (auth.session.idleExpiresAt - auth.session.lastSeenAt) / 1000;
+    reply.header("set-cookie", sessionCookies(seen.token, maxAge, secure));
   });
 }

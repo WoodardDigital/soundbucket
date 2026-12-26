@@ -52,6 +52,8 @@ describe("authorization of every route", () => {
         "GET /api/web-config",
         "POST /api/auth/login",
         "POST /api/auth/login/mfa",
+        "POST /api/auth/passkey/options",
+        "POST /api/auth/passkey/verify",
         "POST /api/client-errors",
         "POST /api/hooks/lidarr",
         "POST /api/invites/:code/accept",
@@ -129,7 +131,7 @@ describe("admin: users", () => {
 
     const patched = await e.api.patch(
       `/api/admin/users/${id}`,
-      { displayName: "CC", isAdmin: true },
+      { displayName: "CC", isAdmin: true, ...e.stepUp() },
       auth,
     );
     expect(patched.json().user).toMatchObject({ displayName: "CC", isAdmin: true });
@@ -201,7 +203,8 @@ describe("admin: users", () => {
       (await e.api.patch(`/api/admin/users/${second.id}`, { isAdmin: false }, auth)).statusCode,
     ).toBe(200);
     expect(
-      (await e.api.patch(`/api/admin/users/${second.id}`, { isAdmin: true }, auth)).statusCode,
+      (await e.api.patch(`/api/admin/users/${second.id}`, { isAdmin: true, ...e.stepUp() }, auth))
+        .statusCode,
     ).toBe(200);
     expect(
       (await e.api.patch(`/api/admin/users/${admin.id}`, { disabled: true }, auth)).statusCode,
@@ -235,7 +238,7 @@ describe("admin: users", () => {
     const { auth } = await adminSession();
     const bob = await e.addUser("bobby");
     const s = await e.login(bob);
-    const r = await e.api.post(`/api/admin/users/${bob.id}/password-reset`, {}, auth);
+    const r = await e.api.post(`/api/admin/users/${bob.id}/password-reset`, e.stepUp(), auth);
     expect(r.statusCode).toBe(200);
     const url = r.json().url as string;
     expect(url).toMatch(/^https:\/\/sb\.example\.test\/reset\/[A-Za-z0-9_-]{43}$/);
@@ -261,7 +264,7 @@ describe("admin: users", () => {
       expect.arrayContaining(["password.reset.create", "password.reset"]),
     );
 
-    const r2 = await e.api.post(`/api/admin/users/${bob.id}/password-reset`, {}, auth);
+    const r2 = await e.api.post(`/api/admin/users/${bob.id}/password-reset`, e.stepUp(), auth);
     const t2 = (r2.json().url as string).split("/reset/")[1];
     e.clock.t += 24 * 3_600_000 + 1000;
     expect(
@@ -283,7 +286,7 @@ describe("admin: users", () => {
     const { cookie } = await e.login(admin);
     const auth = { cookie, headers: { "x-soundbucket-client": "web" } };
     const bob = await e.addUser("bobby");
-    const r = await e.api.post(`/api/admin/users/${bob.id}/password-reset`, {}, auth);
+    const r = await e.api.post(`/api/admin/users/${bob.id}/password-reset`, e.stepUp(), auth);
     expect(r.json().code).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(r.json().url).toBeUndefined();
     expect(e.logs.some((l) => l.level === 40 && String(l.msg).includes("SB_PUBLIC_URL"))).toBe(
@@ -300,7 +303,7 @@ describe("admin: users", () => {
     const bob = await e.addUser("bobby");
     const s = await e.login(bob);
     await e.enrolTotp({ cookie: s.cookie });
-    const r = await e.api.post(`/api/admin/users/${bob.id}/totp-reset`, {}, auth);
+    const r = await e.api.post(`/api/admin/users/${bob.id}/totp-reset`, e.stepUp(), auth);
     expect(r.statusCode).toBe(200);
     expect((await e.api.get("/api/me", { cookie: s.cookie })).statusCode).toBe(401);
     const login = await e.api.post("/api/auth/login", { username: "bobby", password: PASSWORD });
@@ -321,7 +324,7 @@ describe("admin: users", () => {
     const s1 = await e.login(bob);
     const s2 = await e.loginDevice(bob);
     const r = await e.api.delete(`/api/admin/users/${bob.id}/sessions`, auth);
-    expect(r.json()).toEqual({ revoked: 2 });
+    expect(r.json()).toEqual({ revoked: 2, passkeysRemaining: 0 });
     expect((await e.api.get("/api/me", { cookie: s1.cookie })).statusCode).toBe(401);
     expect((await e.api.get("/api/me", { bearer: s2.token })).statusCode).toBe(401);
     expect(e.auditActions()).toContain("session.revoke");
@@ -417,7 +420,11 @@ describe("invites over HTTP", () => {
 
   it("make_admin, expiry, revocation and unknown codes", async () => {
     const { auth } = await setup();
-    const adminInv = await e.api.post("/api/admin/invites", { makeAdmin: true }, auth);
+    const adminInv = await e.api.post(
+      "/api/admin/invites",
+      { makeAdmin: true, ...e.stepUp() },
+      auth,
+    );
     const r = await e.api.post(`/api/invites/${codeOf(adminInv.json().url)}/accept`, {
       username: "second-admin",
       password: PASSWORD,
@@ -846,7 +853,8 @@ describe("audit", () => {
     const cookie = e.cookieOf(setup);
     const auth: CallOptions = { cookie };
     const totp = await e.enrolTotp(auth); // totp.enrol
-    await e.api.post("/api/me/recovery-codes", { password: PASSWORD }, auth); // recovery.regenerate
+    const code = () => e.stepUp(totp.secret).totpCode;
+    await e.api.post("/api/me/recovery-codes", { password: PASSWORD, code: code() }, auth); // recovery.regenerate
 
     // login.fail, login.ok, mfa.fail, mfa.ok, recovery.use
     await e.api.post("/api/auth/login", { username: "root-admin", password: "wrong wrong wrong" });
@@ -856,7 +864,11 @@ describe("audit", () => {
     ).json().challenge;
     await e.api.post("/api/auth/login/mfa", { challenge: ch, code: "000000" });
     await e.api.post("/api/auth/login/mfa", { challenge: ch, code: e.totpNow(totp.secret) });
-    const regen = await e.api.post("/api/me/recovery-codes", { password: PASSWORD }, auth);
+    const regen = await e.api.post(
+      "/api/me/recovery-codes",
+      { password: PASSWORD, code: code() },
+      auth,
+    );
     const ch2 = (
       await e.api.post("/api/auth/login", { username: "root-admin", password: PASSWORD })
     ).json().challenge;
@@ -903,7 +915,17 @@ describe("audit", () => {
     await e.api.delete(`/api/admin/libraries/${lib.id}`, auth);
 
     // password reset + change, totp reset, session revoke, logout, totp.disable
-    const reset = await e.api.post(`/api/admin/users/${daveId}/password-reset`, {}, auth);
+    // stepup.fail, then stepup.ok with the reset
+    await e.api.post(
+      `/api/admin/users/${daveId}/password-reset`,
+      { currentPassword: "wrong wrong wrong", totpCode: code() },
+      auth,
+    );
+    const reset = await e.api.post(
+      `/api/admin/users/${daveId}/password-reset`,
+      e.stepUp(totp.secret),
+      auth,
+    );
     await e.api.post(`/api/password-resets/${reset.json().url.split("/reset/")[1]}`, {
       newPassword: "a brand new password",
     });
@@ -914,7 +936,7 @@ describe("audit", () => {
       { cookie: dave2 },
     );
     await e.api.delete(`/api/admin/users/${daveId}/sessions`, auth);
-    await e.api.post(`/api/admin/users/${daveId}/totp-reset`, {}, auth);
+    await e.api.post(`/api/admin/users/${daveId}/totp-reset`, e.stepUp(totp.secret), auth);
     expect(daveCookie).toBeTruthy();
     // totp.disable needs a non-admin with 2FA
     const dave3 = (await e.login({ username: "dave", password: "yet another password" })).cookie;
@@ -1013,6 +1035,11 @@ describe("audit", () => {
       // Phase 9b MCP tool audit rows are written by mcp-tools.test.ts and mcp-admin.test.ts.
       "mcp.write",
       "mcp.admin_read",
+      // Passkey audit rows are written by http-passkeys.test.ts (and cli-users.test.ts).
+      "passkey.add",
+      "passkey.rename",
+      "passkey.remove",
+      "passkey.counter_regression",
     ]);
     const missing = AUDIT_ACTIONS.filter((a) => !seen.has(a) && !elsewhere.has(a));
     expect(missing).toEqual([]);

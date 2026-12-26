@@ -121,7 +121,6 @@ export function registerWeb(app: HttpApp, opts: WebOptions): Web | null {
     ) {
       return;
     }
-    reply.header("x-content-type-options", "nosniff");
     const type = String(reply.getHeader("content-type") ?? "");
     if (type.startsWith("text/html")) {
       let policy = csp;

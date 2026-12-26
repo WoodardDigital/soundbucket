@@ -53,7 +53,7 @@ export function sharePublicRoutes(
   });
 
   const limit = (req: FastifyRequest) => {
-    const r = h.svc.rateLimiters.sharePublic.hit(h.clientIp(req));
+    const r = h.svc.rateLimiters.sharePublic.hit(h.rateKey(req));
     if (!r.allowed) h.refuse(req, "share_public", r.retryAfterSec);
   };
   /** The share when its link works, else the response status to answer with. */
@@ -192,16 +192,25 @@ export function sharePublicRoutes(
     pub,
     async (req, reply) => {
       limit(req);
-      const c = check(req.params.token);
-      if ("ended" in c) throw gone(c.ended);
-      if (c.status !== "playlist" || !/^\d{1,4}$/.test(req.params.idx)) throw notFound();
+      if (!/^\d{1,4}$/.test(req.params.idx)) throw notFound();
       const idx = Number(req.params.idx);
-      const track = c.tracks[idx];
-      if (!track) throw notFound();
       const unavailable = () =>
         new HttpError(404, "track_unavailable", "this song is no longer available");
-      if (!track.available) throw unavailable();
-      const share = c.share;
+      // One song is looked up, not the whole list: every Range request comes through here.
+      const resolve = () => {
+        const c = sh.resolvePublicTrack(req.params.token, idx);
+        if (c.status === "track") return c;
+        if (c.status === "playlist") {
+          const track = c.tracks[idx];
+          if (!track) throw notFound();
+          if (!track.available) throw unavailable();
+          return { share: c.share, track };
+        }
+        if (c.status === "ended") throw gone(410);
+        if (c.status === "unknown") throw gone(404);
+        throw notFound();
+      };
+      const { share, track } = resolve();
       return serveClip(req, reply, {
         share,
         file: sh.trackClipFile(share, idx),
@@ -209,11 +218,7 @@ export function sharePublicRoutes(
         etagSeed: `${share.id}:${idx}`,
         name: `${track.title.slice(0, 80)}.m4a`,
         ensure: () => sh.ensureTrack(share, track),
-        recheck: () => {
-          const again = check(req.params.token);
-          if ("ended" in again) throw gone(again.ended);
-          if (again.status !== "playlist" || !again.tracks[idx]?.available) throw unavailable();
-        },
+        recheck: () => void resolve(),
       });
     },
   );

@@ -173,12 +173,15 @@ export function makeHttpEnv(opts: HttpEnvOptions = {}) {
 
   const cookieOf = (res: LightMyRequestResponse): string => {
     const raw = res.headers["set-cookie"];
-    const line = (Array.isArray(raw) ? raw : [raw]).find((c) => c?.startsWith("sb_session="));
-    if (!line) throw new Error("no sb_session cookie in response");
+    // `__Host-sb_session` over https (the default here), `sb_session` over plain http.
+    const line = (Array.isArray(raw) ? raw : [raw]).find((c) =>
+      /^(__Host-)?sb_session=[^;]/.test(c ?? ""),
+    );
+    if (!line) throw new Error("no session cookie in response");
     return line.split(";")[0] as string;
   };
 
-  /** Password login as a web client; returns the cookie ("sb_session=...") and the response. */
+  /** Password login as a web client; returns the cookie ("__Host-sb_session=...") and the response. */
   async function login(a: Pick<Account, "username" | "password">, o: CallOptions = {}) {
     const res = await api.post(
       "/api/auth/login",
@@ -202,6 +205,16 @@ export function makeHttpEnv(opts: HttpEnvOptions = {}) {
 
   const totpNow = (secret: string, stepOffset = 0) =>
     totpAt(secret, (timeStep(env.clock.t) + stepOffset) * 30_000);
+
+  /**
+   * Step-up fields for an admin action: the password and, given the caller's TOTP secret, a code
+   * of the next 30 s step (the clock moves on, since a code is accepted only once).
+   */
+  const stepUp = (secret?: string, password: string = PASSWORD) => {
+    if (secret === undefined) return { currentPassword: password };
+    env.clock.t += 30_000;
+    return { currentPassword: password, totpCode: totpNow(secret) };
+  };
 
   /** Enrol TOTP for a signed-in session; returns secret and recovery codes. */
   async function enrolTotp(auth: CallOptions, password: string = PASSWORD) {
@@ -233,6 +246,7 @@ export function makeHttpEnv(opts: HttpEnvOptions = {}) {
     loginDevice,
     cookieOf,
     totpNow,
+    stepUp,
     enrolTotp,
     auditActions,
     async cleanup() {

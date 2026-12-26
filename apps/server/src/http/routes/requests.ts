@@ -206,7 +206,7 @@ export function requestRoutes(app: HttpApp, h: HttpContext, dep: LidarrHttpDeps)
       onRequest: async (req) => {
         if (!service) throw disabled();
         if (!service.webhookEnabled) throw notFound("resource");
-        const ip = h.clientIp(req);
+        const ip = h.rateKey(req);
         const r = hookLimit.hit(ip);
         if (!r.allowed) h.refuse(req, "lidarr_webhook", r.retryAfterSec);
         if (!basicOk(req.headers.authorization)) {

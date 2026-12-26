@@ -1338,6 +1338,23 @@ describe("home", () => {
       { kind: "book", id: s.emma.itemId, title: "Emma", coverHash: null },
     ]);
 
+    // One shortcuts query feeds both: a longer row shows the same order, the legacy field keeps four.
+    expect(
+      (
+        await e().api.put(
+          "/api/home/layout",
+          { layout: { version: 1, rows: [{ id: "s", kind: "shortcuts", limit: 6 }] } },
+          { cookie: s.cookie },
+        )
+      ).statusCode,
+    ).toBe(200);
+    const home = HomeResponse.parse((await get("/api/home", s.cookie)).json());
+    expect(home.shortcuts).toEqual(first);
+    expect(home.rows?.[0]?.items.map((x) => x.id)).toEqual([
+      ...first.map((x) => (x.kind === "liked" ? null : x.id)),
+      s.mix.albumId,
+    ]);
+
     // A playlist with a chosen cover album shows that album's art.
     expect(
       (

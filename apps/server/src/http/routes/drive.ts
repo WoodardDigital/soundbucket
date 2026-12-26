@@ -133,7 +133,7 @@ export function driveRoutes(
     const body = parse(z.object({ code: z.string().min(1).max(200) }), req.body);
     const { user } = requireUser(req);
     const id = parse(idParam, req.params.id);
-    const r = h.svc.rateLimiters.driveCallback.hit(h.clientIp(req));
+    const r = h.svc.rateLimiters.driveCallback.hit(h.rateKey(req));
     if (!r.allowed) h.refuse(req, "drive_callback", r.retryAfterSec);
     if (!drive.config.enabled) {
       throw new HttpError(409, "drive_disabled", "Google Drive is turned off on this server.");
@@ -370,7 +370,7 @@ export function driveRoutes(
   // flow in a browser tab that has no session, so its grant waits for `/confirm`; a web flow still
   // needs the owner's cookie session, and a session of another user is refused.
   app.get("/api/drive/oauth/callback", { config: { public: true } }, async (req, reply) => {
-    const r = h.svc.rateLimiters.driveCallback.hit(h.clientIp(req));
+    const r = h.svc.rateLimiters.driveCallback.hit(h.rateKey(req));
     if (!r.allowed) h.refuse(req, "drive_callback", r.retryAfterSec);
     const q = parse(
       z.object({

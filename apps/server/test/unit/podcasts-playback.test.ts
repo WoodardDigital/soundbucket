@@ -425,6 +425,26 @@ describe("the enclosure proxy", () => {
     expect(String(done[0].headers["content-disposition"])).toMatch(/^attachment;/);
   });
 
+  it("limits audio builds per user, not per session", async () => {
+    const e = mk();
+    const w = await e.world();
+    const s = await show(e, w, [item(e, 1, pub.url("/v.mp4"), { type: "video/mp4" })]);
+    const keys: string[] = [];
+    const limiter = e.svc.rateLimiters.audioBuild;
+    const hit = limiter.hit.bind(limiter);
+    limiter.hit = (key: string) => {
+      keys.push(key);
+      return hit(key);
+    };
+    const r = await e.api.post(
+      `/api/episodes/${s.byTitle("Ep 1").id}/audio`,
+      {},
+      { cookie: w.cookies.listener },
+    );
+    expect(r.statusCode, r.body).toBe(202);
+    expect(keys).toEqual([w.listener.id]);
+  });
+
   it("answers audio_not_ready for a video's audio=1 before the audio cache is built", async () => {
     const e = mk();
     const w = await e.world();

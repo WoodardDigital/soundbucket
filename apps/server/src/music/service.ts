@@ -12,7 +12,7 @@ import {
   type TrackSummary,
 } from "@soundbucket/api";
 import { type SQL, sql } from "drizzle-orm";
-import type { Db } from "../db/client.js";
+import { changeMark, type Db } from "../db/client.js";
 import { ftsQuery } from "../items/search.js";
 import { ALBUM_VISIBLE, TRACK_VISIBLE } from "./visibility.js";
 
@@ -92,9 +92,33 @@ interface TrackRow {
 
 const TRACK_COLS = sql`t.id, t.album_item_id, t.library_id, t.disc, t.number, t.title, t.duration_ms, tf.size, tf.mime, i.title AS album_title, a.hash AS cover_hash, ar.id AS aa_id, ar.name AS aa_name`;
 const TRACK_FROM = sql`FROM tracks t JOIN files tf ON tf.id = t.file_id JOIN items i ON i.id = t.album_item_id JOIN albums al ON al.item_id = i.id JOIN artists ar ON ar.id = al.album_artist_id LEFT JOIN art a ON a.id = i.cover_art_id`;
+const TRACK_FROM_BY_ARTIST = sql`FROM tracks t INDEXED BY tracks_library_first_artist_idx JOIN files tf ON tf.id = t.file_id JOIN items i ON i.id = t.album_item_id JOIN albums al ON al.item_id = i.id JOIN artists ar ON ar.id = al.album_artist_id LEFT JOIN art a ON a.id = i.cover_art_id`;
 
-export function createMusicService(deps: { db: Db }) {
+/** How long a list count may be reused while the database is unchanged. */
+export const COUNT_CACHE_MS = 60_000;
+const COUNT_CACHE_MAX = 500;
+
+export function createMusicService(deps: { db: Db; now?: () => number }) {
   const { db } = deps;
+  const now = deps.now ?? Date.now;
+
+  /**
+   * Songs' `total` is a count over the whole library (tens of ms at 50k tracks) that infinite scroll
+   * asks for on every page. Reuse it per scope and search for up to a minute, but only while the
+   * database is unchanged: `total_changes()` moves on any write by this connection (scans included)
+   * and `data_version` on a commit by another connection, so a count is never stale.
+   */
+  const counts = new Map<string, { n: number; mark: string; at: number }>();
+  function cachedCount(key: string, run: () => number): number {
+    const mark = changeMark(db);
+    const t = now();
+    const hit = counts.get(key);
+    if (hit && hit.mark === mark && t - hit.at < COUNT_CACHE_MS) return hit.n;
+    const n = run();
+    if (counts.size >= COUNT_CACHE_MAX) counts.clear();
+    counts.set(key, { n, mark, at: t });
+    return n;
+  }
 
   function albumsOf(rows: AlbumRow[]): AlbumSummary[] {
     return rows.map(toAlbum);
@@ -168,6 +192,12 @@ export function createMusicService(deps: { db: Db }) {
 
   const trackScope = (scope: MusicScope) =>
     sql`t.library_id IN (${list(scope.libraryIds)}) AND ${TRACK_VISIBLE}`;
+  /**
+   * For `t.id IN (...)` lookups: the unary `+` keeps the planner (no ANALYZE statistics) from
+   * scanning the whole library through a `(library_id, ...)` index once the list has ~50 ids.
+   */
+  const trackScopeById = (scope: MusicScope) =>
+    sql`+t.library_id IN (${list(scope.libraryIds)}) AND ${TRACK_VISIBLE}`;
 
   /** Visible tracks of an album in play order. */
   function albumTracks(scope: MusicScope, albumId: string): TrackSummary[] {
@@ -214,8 +244,9 @@ export function createMusicService(deps: { db: Db }) {
         sql`SELECT ${ALBUM_COLS} ${from} ${ALBUM_JOINS} WHERE ${whereSql} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${q.offset}`,
       );
       const total =
-        db.get<{ n: number }>(sql`SELECT count(*) AS n ${from} ${ALBUM_JOINS} WHERE ${whereSql}`)
-          ?.n ?? 0;
+        db.get<{ n: number }>(
+          sql`SELECT count(*) AS n ${from} JOIN albums al ON al.item_id = items.id WHERE ${whereSql}`,
+        )?.n ?? 0;
       return { albums: albumsOf(rows), total };
     },
 
@@ -417,27 +448,39 @@ export function createMusicService(deps: { db: Db }) {
     ): { tracks: TrackSummary[]; total: number } {
       if (scope.libraryIds.length === 0) return { tracks: [], total: 0 };
       const match = q.q !== undefined ? ftsQuery(q.q) : null;
+      const sort = q.sort ?? (match ? undefined : "title");
       const from = match
         ? sql`FROM music_search JOIN tracks t ON t.id = music_search.entity_id JOIN files tf ON tf.id = t.file_id JOIN items i ON i.id = t.album_item_id JOIN albums al ON al.item_id = i.id JOIN artists ar ON ar.id = al.album_artist_id LEFT JOIN art a ON a.id = i.cover_art_id`
-        : TRACK_FROM;
+        : sort === "artist"
+          ? // Without statistics the planner picks another (library_id, ...) index and sorts the
+            // whole library; this one gives the order directly (0.4 ms against 200 ms at 50k tracks).
+            TRACK_FROM_BY_ARTIST
+          : TRACK_FROM;
       const where = [trackScope(scope)];
       if (match)
         where.push(sql`music_search MATCH ${match}`, sql`music_search.entity_type = 'track'`);
       const whereSql = sql.join(where, sql` AND `);
-      const sort = q.sort ?? (match ? undefined : "title");
       let order: SQL;
       if (!sort) order = sql`bm25(music_search), t.sort_title, t.id`;
       else if (sort === "title") order = sql`t.sort_title ${dir(q.order, "asc")}, t.id`;
       else if (sort === "artist")
-        order = sql`(SELECT a2.sort_name FROM track_artists ta JOIN artists a2 ON a2.id = ta.artist_id WHERE ta.track_id = t.id ORDER BY ta.idx LIMIT 1) ${dir(q.order, "asc")}, i.sort_title, t.disc, t.number, t.id`;
+        order = sql`t.first_artist_sort ${dir(q.order, "asc")}, i.sort_title, t.disc, t.number, t.id`;
       else if (sort === "album")
         order = sql`i.sort_title ${dir(q.order, "asc")}, t.disc, (t.number IS NULL), t.number, t.id`;
       else order = sql`t.added_at ${dir(q.order, "desc")}, t.id`;
       const rows = db.all<TrackRow>(
         sql`SELECT ${TRACK_COLS} ${from} WHERE ${whereSql} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${q.offset}`,
       );
-      const total =
-        db.get<{ n: number }>(sql`SELECT count(*) AS n ${from} WHERE ${whereSql}`)?.n ?? 0;
+      // The count needs only tracks and files (and the search table): every track has its album
+      // item, album row and album artist (NOT NULL foreign keys written in one scan transaction).
+      const countFrom = match
+        ? sql`FROM music_search JOIN tracks t ON t.id = music_search.entity_id JOIN files tf ON tf.id = t.file_id`
+        : sql`FROM tracks t JOIN files tf ON tf.id = t.file_id`;
+      const total = cachedCount(
+        `tracks|${[...scope.libraryIds].sort().join(",")}|${match ?? ""}`,
+        () =>
+          db.get<{ n: number }>(sql`SELECT count(*) AS n ${countFrom} WHERE ${whereSql}`)?.n ?? 0,
+      );
       return { tracks: tracksOf(scope, rows), total };
     },
 
@@ -448,7 +491,7 @@ export function createMusicService(deps: { db: Db }) {
       for (let i = 0; i < ids.length; i += 400) {
         const part = ids.slice(i, i + 400);
         const rows = db.all<TrackRow>(
-          sql`SELECT ${TRACK_COLS} ${TRACK_FROM} WHERE t.id IN (${list(part)}) AND ${trackScope(scope)}`,
+          sql`SELECT ${TRACK_COLS} ${TRACK_FROM} WHERE t.id IN (${list(part)}) AND ${trackScopeById(scope)}`,
         );
         out.push(...tracksOf(scope, rows));
       }

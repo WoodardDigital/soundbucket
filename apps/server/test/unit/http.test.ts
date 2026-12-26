@@ -1,11 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { LightMyRequestResponse } from "fastify";
+import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type OpenedDb, openDatabase } from "../../src/db/client.js";
 import { migrate } from "../../src/db/migrate.js";
 import { createReadiness, type ReadinessDeps } from "../../src/http/checks.js";
-import { ANDROID_PACKAGE, buildServer } from "../../src/http/server.js";
+import { ANDROID_PACKAGE, buildServer, maskSecretPath } from "../../src/http/server.js";
 import { createSilentLogger } from "../../src/lib/logger.js";
 import { createMetrics } from "../../src/metrics.js";
 
@@ -25,7 +27,7 @@ afterEach(() => {
 
 const BEARER = { authorization: "Bearer tok" };
 /** `/readyz` with the metrics token: the full report. */
-const full = (app: { inject: (o: object) => Promise<any> }) =>
+const full = (app: { inject: (o: object) => Promise<LightMyRequestResponse> }) =>
   app.inject({ url: "/readyz", headers: BEARER });
 
 function make(over: Partial<ReadinessDeps> = {}, token: string | null = "tok", hsts?: boolean) {
@@ -168,9 +170,12 @@ describe("http", () => {
     expect(good.statusCode).toBe(200);
   });
 
-  it("/api/version reports the version only (no Node version)", async () => {
+  it("/api/version reports the version and passkey availability only (no Node version)", async () => {
     const { app } = make();
-    expect((await app.inject("/api/version")).json()).toEqual({ version: "1.2.3" });
+    expect((await app.inject("/api/version")).json()).toEqual({
+      version: "1.2.3",
+      passkeys: { available: false, rpId: null },
+    });
   });
 
   it("/readyz gives anonymous callers only the status and failing check names", async () => {
@@ -207,6 +212,54 @@ describe("http", () => {
     for (const url of ["/healthz", "/api/version", "/api/nope"]) {
       expect((await off.app.inject(url)).headers["strict-transport-security"], url).toBeUndefined();
     }
+  });
+
+  it("sends X-Content-Type-Options: nosniff on every response, /api included", async () => {
+    const { app } = make();
+    for (const url of ["/healthz", "/readyz", "/api/version", "/api/nope", "/metrics", "/x"]) {
+      const res = await app.inject(url);
+      expect(res.headers["x-content-type-options"], url).toBe("nosniff");
+    }
+  });
+
+  it("masks reset tokens and invite codes in the request log", async () => {
+    expect(maskSecretPath("/reset/abc123")).toBe("/reset/[redacted]");
+    expect(maskSecretPath("/invite/CODE-1/")).toBe("/invite/[redacted]");
+    expect(maskSecretPath("/s/tok")).toBe("/s/[redacted]");
+    expect(maskSecretPath("/%72eset/abc123")).toBe("/reset/[redacted]");
+    expect(maskSecretPath("/library/abc")).toBe("/library/abc");
+    expect(maskSecretPath("/reset")).toBe("/reset");
+    expect(maskSecretPath("/%E0%A4%A")).toBe("/%E0%A4%A");
+    expect(maskSecretPath(`/${"a".repeat(300)}`)).toHaveLength(200);
+
+    const lines: Record<string, unknown>[] = [];
+    const logger = pino(
+      { level: "info" },
+      { write: (l: string) => void lines.push(JSON.parse(l)) },
+    );
+    const app = buildServer({
+      logger,
+      metrics: createMetrics({ version: "1", dbPath: join(dir, "t.db") }),
+      readiness: createReadiness({
+        sqlite: opened.sqlite,
+        media: { headBucket: async () => undefined },
+        ffprobe: { ok: true, detail: "x" },
+        listBackups: async () => [],
+        maxAgeHours: 24,
+      }),
+      version: "1",
+    });
+    await app.inject("/reset/secret-token-value?x=1");
+    await app.inject("/invite/secret-invite-code");
+    await app.inject("/nope/kept");
+    const text = JSON.stringify(lines);
+    expect(text).not.toContain("secret-token-value");
+    expect(text).not.toContain("secret-invite-code");
+    expect(lines.map((l) => l.path).filter(Boolean)).toEqual([
+      "/reset/[redacted]",
+      "/invite/[redacted]",
+      "/nope/kept",
+    ]);
   });
 
   it("records the route template, not the raw URL", async () => {
@@ -269,7 +322,10 @@ describe("/.well-known/assetlinks.json", () => {
       const body = r.json();
       expect(body).toHaveLength(1);
       expect(body[0]).toEqual({
-        relation: ["delegate_permission/common.handle_all_urls"],
+        relation: [
+          "delegate_permission/common.handle_all_urls",
+          "delegate_permission/common.get_login_creds",
+        ],
         target: {
           namespace: "android_app",
           package_name: ANDROID_PACKAGE,

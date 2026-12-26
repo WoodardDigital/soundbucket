@@ -198,47 +198,57 @@ export function createJanitor(rt: UploadsRuntime) {
       opts,
     );
 
+  // The pass in flight: the startup call and cron ticks share it instead of overlapping
+  // (two expire() passes would discard the same session twice and double-count the metrics).
+  let running: Promise<void> | null = null;
+  const pass = async (opts: { startup?: boolean }): Promise<void> => {
+    const drive = rt.driveUploads;
+    if (rt.readOnly && !drive) return;
+    try {
+      await expire();
+      // Drive staging: skipped inside when SB_DRIVE_READ_ONLY or a credential is not connected.
+      // It runs before the S3 sweeps so a bucket problem never starves it.
+      if (drive) {
+        const r = await drive.sweepOrphans(rt.config.uploads.sessionTtlHours * 3_600_000);
+        for (let i = 0; i < r.trashed; i++)
+          metrics.uploads.janitor.inc({ result: "orphan_deleted" });
+      }
+      if (!rt.readOnly) {
+        await sweepStagingObjects();
+        if (opts.startup || now() - lastOrphanSweep > DAY) {
+          await sweepMultiparts();
+          lastOrphanSweep = now();
+        }
+      }
+      history();
+      if (rt.readOnly) return;
+      const last = Number(
+        db.get<{ value: string }>(
+          sql`SELECT value FROM app_settings WHERE key = 'uploads_last_reconcile'`,
+        )?.value ?? 0,
+      );
+      if (now() - last > 7 * DAY) {
+        await reconcile();
+        db.run(
+          sql`INSERT INTO app_settings (key, value) VALUES ('uploads_last_reconcile', ${String(now())})
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        );
+      }
+    } catch (e) {
+      metrics.uploads.janitor.inc({ result: "error" });
+      logger.error({ err: e instanceof Error ? e.message : String(e) }, "upload janitor failed");
+    }
+  };
+
   return {
     reconcile,
     expire,
-    /** One pass. Skipped entirely when storage is read-only. */
-    async run(opts: { startup?: boolean } = {}): Promise<void> {
-      const drive = rt.driveUploads;
-      if (rt.readOnly && !drive) return;
-      try {
-        await expire();
-        // Drive staging: skipped inside when SB_DRIVE_READ_ONLY or a credential is not connected.
-        // It runs before the S3 sweeps so a bucket problem never starves it.
-        if (drive) {
-          const r = await drive.sweepOrphans(rt.config.uploads.sessionTtlHours * 3_600_000);
-          for (let i = 0; i < r.trashed; i++)
-            metrics.uploads.janitor.inc({ result: "orphan_deleted" });
-        }
-        if (!rt.readOnly) {
-          await sweepStagingObjects();
-          if (opts.startup || now() - lastOrphanSweep > DAY) {
-            await sweepMultiparts();
-            lastOrphanSweep = now();
-          }
-        }
-        history();
-        if (rt.readOnly) return;
-        const last = Number(
-          db.get<{ value: string }>(
-            sql`SELECT value FROM app_settings WHERE key = 'uploads_last_reconcile'`,
-          )?.value ?? 0,
-        );
-        if (now() - last > 7 * DAY) {
-          await reconcile();
-          db.run(
-            sql`INSERT INTO app_settings (key, value) VALUES ('uploads_last_reconcile', ${String(now())})
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-          );
-        }
-      } catch (e) {
-        metrics.uploads.janitor.inc({ result: "error" });
-        logger.error({ err: e instanceof Error ? e.message : String(e) }, "upload janitor failed");
-      }
+    /** One pass. Skipped entirely when storage is read-only. A call during a pass joins it. */
+    run(opts: { startup?: boolean } = {}): Promise<void> {
+      running ??= pass(opts).finally(() => {
+        running = null;
+      });
+      return running;
     },
     activeSessions(): number {
       return (

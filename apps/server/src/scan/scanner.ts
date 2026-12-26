@@ -38,6 +38,7 @@ import {
 } from "./keys.js";
 import { type ItemMetadata, mergeMetadata, numericTag, sortName } from "./metadata.js";
 import { type ProbeOutcome, type ProbeResult, probeUrl } from "./probe.js";
+import { heldStamps, holdIfLarge, notHeld, type PurgeHoldSettings } from "./purge-hold.js";
 import { type LostItem, planRelinks } from "./relink.js";
 import { decideSplit, namesLookLikeParts, type SplitDecision, splitGroup } from "./split.js";
 
@@ -74,6 +75,8 @@ export interface ScannerSettings {
   probeConcurrency: number;
   probeTimeoutMs: number;
   missingGraceMs: number;
+  /** Large-purge hold thresholds (default 20% and 50 files). */
+  purgeHold?: PurgeHoldSettings;
   ffprobePath: string;
   ffmpegPath: string;
   artDir: string;
@@ -102,7 +105,8 @@ export interface ScannerDeps {
   settings: ScannerSettings;
   audnexus?: Audnexus | null;
   logger: Logger;
-  metrics: Pick<Metrics, "probeDuration" | "scanFiles" | "scanRelinked">;
+  metrics: Pick<Metrics, "probeDuration" | "scanFiles" | "scanRelinked"> &
+    Partial<Pick<Metrics, "scanPurgeHeld">>;
   now: () => number;
   /** Replaceable in tests (spy). Default: presign the key, then ffprobe over the URL. */
   probeFile?: (key: string) => Promise<ProbeOutcome>;
@@ -538,7 +542,10 @@ export class LibraryScanner {
           warnings,
         };
       }
+      // One transaction per book; yield between them so requests are served during a long rewrite.
       for (const commit of commits) {
+        await yieldTurn();
+        assertOpen(this.d.db);
         try {
           commit();
         } catch (err) {
@@ -554,6 +561,7 @@ export class LibraryScanner {
         diff.missing.filter((r) => !relinkedFileIds.has(r.id)),
         listing,
         fullScope,
+        (n) => warn(`purge of ${n} missing files held: an admin must release or cancel the hold`),
       );
       counts.items = this.visibleCount(lib.id);
 
@@ -1194,16 +1202,30 @@ export class LibraryScanner {
     missing: FileRow[],
     listing: Map<string, Listed>,
     fullScope: string[] | null,
+    onHeld?: (held: number) => void,
   ): number {
     const { db, now } = this.d;
     const t = now();
     return immediate(db, (tx) => {
+      let newlyMarked = 0;
       for (const part of chunks(missing.map((r) => r.id))) {
-        tx.update(files)
+        newlyMarked += tx
+          .update(files)
           .set({ missingSince: t })
           .where(and(inArray(files.id, part), isNull(files.missingSince)))
-          .run();
+          .run().changes;
       }
+      // A run that marks a big share of the library missing keeps those files until an admin decides.
+      const held = holdIfLarge(tx, libraryId, newlyMarked, t, this.d.settings.purgeHold);
+      if (held > 0) {
+        this.d.logger.error(
+          { libraryId, held },
+          "scan marked a large share of the library missing; purge held until an admin releases or cancels it",
+        );
+        this.d.metrics.scanPurgeHeld?.inc();
+        onHeld?.(held);
+      }
+      const heldBatches = heldStamps(tx, libraryId);
       // Files back in the listing clear their flag.
       const back = tx
         .select({ id: files.id, key: files.key })
@@ -1240,6 +1262,7 @@ export class LibraryScanner {
             isNotNull(files.missingSince),
             scopeSql(files.key, fullScope),
             sql`${files.missingSince} < ${cutoff}`,
+            notHeld(heldBatches),
           ),
         )
         .all()
@@ -1287,4 +1310,17 @@ export async function runPool<T>(list: T[], n: number, fn: (x: T) => Promise<voi
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(n, list.length)) }, worker));
+}
+
+/** Let queued I/O and requests run before the next write transaction of a scan. */
+export const yieldTurn = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+/**
+ * Stop a scan's write phase once shutdown has closed the database (it can now close between two
+ * folder transactions). Folders not yet written keep their old fingerprint, so the next scan
+ * picks them up; the interrupted run is marked by `recoverInterrupted` at the next start.
+ */
+export function assertOpen(db: Db): void {
+  if ((db as { $client?: { open?: boolean } }).$client?.open === false)
+    throw new Error("database closed during the scan write phase");
 }

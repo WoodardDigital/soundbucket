@@ -4,6 +4,7 @@
  * does the work. Feed URLs are secrets: nothing here logs one, puts one in an error message, or
  * writes one to the audit trail (hosts only).
  */
+
 import { randomUUID } from "node:crypto";
 import type { PodcastCreate, PodcastPatch, RetentionInput } from "@soundbucket/api";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
@@ -23,6 +24,7 @@ import { HttpError } from "../http/errors.js";
 import { ReadOnlyViolationError } from "../storage/s3.js";
 import { storageState } from "../uploads/quota.js";
 import type { Youtube } from "../youtube/index.js";
+import { listChurnHolds, releaseChurnHold } from "./churn-hold.js";
 import {
   errText,
   FeedError,
@@ -613,6 +615,23 @@ export function createPodcastService(
           .run();
       }
       return out;
+    },
+
+    /** Queue the episodes held back by a GUID-churn refresh for preserve (newest first). */
+    releaseHeld(itemId: string, limit?: number): number {
+      requireEnabled();
+      const lib = db
+        .select({ libraryId: items.libraryId })
+        .from(items)
+        .where(eq(items.id, itemId))
+        .get();
+      if (lib) requireWritable(lib.libraryId);
+      else if (env.store.readOnly) throw bucketReadOnly();
+      return releaseChurnHold(db, itemId, env.now(), limit);
+    },
+
+    heldEpisodes(itemId: string): number {
+      return listChurnHolds(db, itemId).reduce((n, h) => n + h.count, 0);
     },
 
     /** Mark every preserved copy of the feed expired now (grace applies). */

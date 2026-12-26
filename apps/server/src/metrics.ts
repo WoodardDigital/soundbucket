@@ -28,6 +28,10 @@ export interface Metrics {
   backupFailures: Counter<"kind">;
   backupLastVerifyOk: Gauge;
   backupLastVerifyTimestamp: Gauge;
+  backupDurationSeconds: Histogram;
+  backupShrinkTotal: Counter<"table">;
+  /** Unhandled promise rejections and uncaught exceptions caught by the process handlers. */
+  processErrors: Counter<"kind">;
   dbSizeBytes: Gauge;
   authLogins: Counter<"outcome">;
   authRateLimited: Counter<"scope">;
@@ -40,6 +44,7 @@ export interface Metrics {
   scanObjectsListed: Gauge<"library">;
   scanFiles: Counter<"outcome">;
   scanRelinked: Counter;
+  scanPurgeHeld: Counter;
   probeDuration: Histogram<"tool">;
   streamUrlsIssued: Counter;
   downloadsActive: Gauge;
@@ -97,6 +102,9 @@ export interface Metrics {
   setUploadStats(fn: () => { open: number; bytes: number }): void;
   podcastPolls: Counter<"outcome">;
   podcastPollDuration: Histogram;
+  podcastFeedElements: Histogram;
+  podcastFeedParseSeconds: Histogram;
+  podcastGuidChurn: Counter;
   podcastNewEpisodes: Counter;
   podcastFetch: Counter<"purpose" | "outcome">;
   podcastFetchBytes: Counter<"purpose">;
@@ -159,6 +167,25 @@ function sizeOf(path: string): number {
   }
 }
 
+/**
+ * Several gauges read the same stats provider (full-table counts). prom-client runs every
+ * `collect()` of a scrape in one synchronous pass, so keep the result until the next event-loop
+ * turn: one scrape runs each provider once, and the next scrape sees fresh numbers. A throw is
+ * not cached.
+ */
+export function perScrape<T>(fn: () => T): () => T {
+  let cached: { v: T } | undefined;
+  return () => {
+    if (!cached) {
+      cached = { v: fn() };
+      setImmediate(() => {
+        cached = undefined;
+      });
+    }
+    return cached.v;
+  };
+}
+
 export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
   const registry = new Registry();
   collectDefaultMetrics({ register: registry });
@@ -212,6 +239,24 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
   const backupLastVerifyTimestamp = new Gauge({
     name: "sb_backup_last_verify_timestamp_seconds",
     help: "Unix time of the last backup verification",
+    registers: [registry],
+  });
+  const backupDurationSeconds = new Histogram({
+    name: "sb_backup_duration_seconds",
+    help: "Wall time of one backup (copy, check, compress, upload)",
+    buckets: [1, 5, 15, 30, 60, 120, 300, 900],
+    registers: [registry],
+  });
+  const backupShrinkTotal = new Counter({
+    name: "sb_backup_shrink_total",
+    help: "Backups where a watched table shrank sharply since the previous backup (pruning was skipped)",
+    labelNames: ["table"],
+    registers: [registry],
+  });
+  const processErrors = new Counter({
+    name: "sb_process_errors_total",
+    help: "Unhandled promise rejections and uncaught exceptions (kind: rejection | exception)",
+    labelNames: ["kind"],
     registers: [registry],
   });
   const dbSizeBytes = new Gauge({
@@ -294,6 +339,11 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
   const scanRelinked = new Counter({
     name: "sb_scan_relinked_total",
     help: "Books re-linked to their old item after a rename or move",
+    registers: [registry],
+  });
+  const scanPurgeHeld = new Counter({
+    name: "sb_scan_purge_held_total",
+    help: "Scan runs whose missing files were held back from purging because they were a large share of the library",
     registers: [registry],
   });
   const probeDuration = new Histogram({
@@ -637,6 +687,23 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     buckets: [0.05, 0.25, 1, 2.5, 5, 15, 30],
     registers: [registry],
   });
+  const podcastFeedElements = new Histogram({
+    name: "sb_podcast_feed_elements",
+    help: "XML elements in a parsed podcast feed",
+    buckets: [1_000, 5_000, 20_000, 50_000, 100_000, 200_000, 500_000],
+    registers: [registry],
+  });
+  const podcastFeedParseSeconds = new Histogram({
+    name: "sb_podcast_feed_parse_seconds",
+    help: "Time spent parsing one podcast feed (blocks the event loop)",
+    buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+    registers: [registry],
+  });
+  const podcastGuidChurn = new Counter({
+    name: "sb_podcast_guid_churn_total",
+    help: "Feed refreshes whose new episodes were held back because most of the feed changed at once",
+    registers: [registry],
+  });
   const podcastNewEpisodes = new Counter({
     name: "sb_podcast_new_episodes_total",
     help: "New podcast episodes found by polls",
@@ -868,10 +935,14 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
 
   return {
     registry,
+    processErrors,
     drive: createDriveMetrics(registry),
     lidarr: createLidarrMetrics(registry),
     podcastPolls,
     podcastPollDuration,
+    podcastFeedElements,
+    podcastFeedParseSeconds,
+    podcastGuidChurn,
     podcastNewEpisodes,
     podcastFetch,
     podcastFetchBytes,
@@ -888,13 +959,13 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     youtubeYtdlpUpdates,
     youtubeSourcePolls,
     setYoutubeStats(fn) {
-      youtubeStats = fn;
+      youtubeStats = perScrape(fn);
     },
     setSkipStats(fn) {
       skipStats = fn;
     },
     setPodcastStats(fn) {
-      podcastStats = fn;
+      podcastStats = perScrape(fn);
     },
     musicbrainzRequests,
     musicbrainzAlbums,
@@ -913,10 +984,10 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     mcp,
     uploads,
     setUploadStats(fn) {
-      uploadStats = fn;
+      uploadStats = perScrape(fn);
     },
     setMusicStats(fn) {
-      musicStats = fn;
+      musicStats = perScrape(fn);
     },
     scanRuns,
     scanDuration,
@@ -925,6 +996,7 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     scanObjectsListed,
     scanFiles,
     scanRelinked,
+    scanPurgeHeld,
     probeDuration,
     streamUrlsIssued,
     downloadsActive,
@@ -932,7 +1004,7 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     servedBytes,
     progressWrites,
     setLibraryStats(fn) {
-      libraryStats = fn;
+      libraryStats = perScrape(fn);
     },
     httpRequestDuration,
     s3Requests,
@@ -942,6 +1014,8 @@ export function createMetrics({ version, dbPath }: MetricsOptions): Metrics {
     backupFailures,
     backupLastVerifyOk,
     backupLastVerifyTimestamp,
+    backupDurationSeconds,
+    backupShrinkTotal,
     dbSizeBytes,
     authLogins,
     authRateLimited,

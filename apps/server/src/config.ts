@@ -1,8 +1,9 @@
 import { statfsSync } from "node:fs";
 import { isIP } from "node:net";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { Cron } from "croner";
 import { z } from "zod";
+import { type PasskeyRp, resolvePasskeyRp } from "./auth/passkey-rp.js";
 import {
   type GoogleEndpoints,
   type GoogleOverrides,
@@ -87,6 +88,9 @@ export interface Config {
     probeConcurrency: number;
     probeTimeoutSeconds: number;
     missingGraceHours: number;
+    /** A scan run that marks more than this percent (and `purgeHoldMinFiles`) of a library missing holds the purge. */
+    purgeHoldPercent: number;
+    purgeHoldMinFiles: number;
     ffprobePath: string;
     ffmpegPath: string;
   };
@@ -131,6 +135,8 @@ export interface Config {
     pollConcurrency: number;
     maxFeedMb: number;
     maxEpisodesPerFeed: number;
+    /** `SB_PODCAST_MAX_FEED_ELEMENTS`: a feed with more XML elements than this fails to refresh. */
+    maxFeedElements: number;
     maxEpisodeMb: number;
     preserveConcurrency: number;
     retentionGraceHours: number;
@@ -161,11 +167,20 @@ export interface Config {
   webDir?: string;
   /** Dev only: no-store web files, per-request file lookup, and clients drop their caches. */
   devNoCache: boolean;
+  /** `SB_ALLOW_SCHEMA_DOWNGRADE`: start even when the database was migrated by a newer build. */
+  allowSchemaDowngrade: boolean;
+  /** `SB_SHUTDOWN_DEADLINE_MS`: total time shutdown may take; keep it below the stop grace period. */
+  shutdownDeadlineMs: number;
   /**
    * `SB_ANDROID_CERT_SHA256`: signing-certificate fingerprints of the Android app (upper-case,
    * colon-separated) for `/.well-known/assetlinks.json`. Empty: the file is not served.
    */
   androidCertSha256: string[];
+  /**
+   * `SB_PASSKEYS` (`auto` | `off`) resolved against `SB_PUBLIC_URL` and the Android fingerprints:
+   * where passkeys work, or why they are off.
+   */
+  passkeys: PasskeyRp;
   warnings: string[];
 }
 
@@ -565,6 +580,8 @@ const envSchema = z.object({
   SB_SCAN_PROBE_CONCURRENCY: int(3, 1, 8),
   SB_PROBE_TIMEOUT_SECONDS: int(60, 1, 3600),
   SB_SCAN_MISSING_GRACE_HOURS: int(72, 0, 24 * 365),
+  SB_SCAN_PURGE_HOLD_PERCENT: int(20, 1, 100),
+  SB_SCAN_PURGE_HOLD_MIN_FILES: int(50, 0, 10_000_000),
   SB_STREAM_URL_TTL_SECONDS: int(1800, 60, 604800),
   SB_DOWNLOAD_MAX_PER_USER: int(2, 1, 8),
   SB_DOWNLOAD_MAX_BG_PER_USER: int(6, 1, 16),
@@ -602,6 +619,7 @@ const envSchema = z.object({
   SB_PODCAST_POLL_CONCURRENCY: int(2, 1, 4),
   SB_PODCAST_MAX_FEED_MB: int(5, 1, 20),
   SB_PODCAST_MAX_EPISODES_PER_FEED: int(5000, 50, 20_000),
+  SB_PODCAST_MAX_FEED_ELEMENTS: int(400_000, 1000, 2_000_000),
   SB_PODCAST_MAX_EPISODE_MB: int(1024, 16, 8192),
   SB_PODCAST_PRESERVE_CONCURRENCY: int(1, 1, 3),
   SB_PODCAST_RETENTION_GRACE_HOURS: int(24, 0, 720),
@@ -752,6 +770,12 @@ const envSchema = z.object({
     }),
   SB_WEB_DIR: optionalStr,
   SB_DEV_NO_CACHE: bool(false),
+  SB_ALLOW_SCHEMA_DOWNGRADE: bool(false),
+  SB_SHUTDOWN_DEADLINE_MS: int(25_000, 1_000, 600_000),
+  SB_PASSKEYS: z
+    .enum(["auto", "off"])
+    .optional()
+    .transform((v) => v ?? "auto"),
   SB_ANDROID_CERT_SHA256: optionalStr.transform((v, ctx) => {
     const out: string[] = [];
     for (const raw of (v ?? "").split(",")) {
@@ -1057,6 +1081,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ]);
   }
   const drive = buildDriveSettings(e, dataDir, warnings);
+  {
+    // Caches on the data volume share it with the database, backup temp files and local snapshots.
+    const sharesDir = e.SB_SHARES_DIR ?? join(dataDir, "shares");
+    const budgets: Record<string, number> = {};
+    if (e.SB_SHARES_ENABLED && !relative(dataDir, sharesDir).startsWith("..")) {
+      budgets.SB_SHARE_CACHE_MAX_MB = e.SB_SHARE_CACHE_MAX_MB * MIB;
+    }
+    if (e.SB_PODCASTS_ENABLED) budgets.SB_PODCAST_CACHE_MB = e.SB_PODCAST_CACHE_MB * MIB;
+    if (e.SB_DRIVE_ENABLED) budgets.SB_DRIVE_CACHE_BYTES = e.SB_DRIVE_CACHE_BYTES;
+    try {
+      const fs = statfsSync(dataDir);
+      const w = cacheBudgetWarning(budgets, fs.blocks * fs.bsize);
+      if (w) warnings.push(w);
+    } catch {
+      // The data dir may not exist yet (first start); nothing to compare.
+    }
+  }
   const lidarr = buildLidarrSettings(e, warnings);
 
   return {
@@ -1099,6 +1140,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       probeConcurrency: e.SB_SCAN_PROBE_CONCURRENCY,
       probeTimeoutSeconds: e.SB_PROBE_TIMEOUT_SECONDS,
       missingGraceHours: e.SB_SCAN_MISSING_GRACE_HOURS,
+      purgeHoldPercent: e.SB_SCAN_PURGE_HOLD_PERCENT,
+      purgeHoldMinFiles: e.SB_SCAN_PURGE_HOLD_MIN_FILES,
       ffprobePath: e.SB_FFPROBE_PATH,
       ffmpegPath: e.SB_FFMPEG_PATH,
     },
@@ -1142,6 +1185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       pollConcurrency: e.SB_PODCAST_POLL_CONCURRENCY,
       maxFeedMb: e.SB_PODCAST_MAX_FEED_MB,
       maxEpisodesPerFeed: e.SB_PODCAST_MAX_EPISODES_PER_FEED,
+      maxFeedElements: e.SB_PODCAST_MAX_FEED_ELEMENTS,
       maxEpisodeMb: e.SB_PODCAST_MAX_EPISODE_MB,
       preserveConcurrency: e.SB_PODCAST_PRESERVE_CONCURRENCY,
       retentionGraceHours: e.SB_PODCAST_RETENTION_GRACE_HOURS,
@@ -1216,7 +1260,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mcp: { enabled: e.SB_MCP, admin: e.SB_MCP_ADMIN },
     webDir: e.SB_WEB_DIR,
     devNoCache: e.SB_DEV_NO_CACHE,
+    allowSchemaDowngrade: e.SB_ALLOW_SCHEMA_DOWNGRADE,
+    shutdownDeadlineMs: e.SB_SHUTDOWN_DEADLINE_MS,
     androidCertSha256: e.SB_ANDROID_CERT_SHA256,
+    passkeys: resolvePasskeyRp(
+      e.SB_PUBLIC_URL.replace(/\/+$/, ""),
+      e.SB_ANDROID_CERT_SHA256,
+      e.SB_PASSKEYS,
+    ),
     warnings,
   };
 }
@@ -1337,6 +1388,29 @@ function buildLidarrSettings(e: DriveEnv, warnings: string[]): LidarrSettings {
 }
 
 /** Validate and shape the Phase 6 settings (PHASE6-SPEC 6a.1). Throws ConfigError. */
+/** Room kept for the database, backup temp files and local snapshots when checking cache budgets. */
+export const DATA_VOLUME_MARGIN_BYTES = 1024 * MIB;
+
+/**
+ * A warning when the cache budgets plus `DATA_VOLUME_MARGIN_BYTES` do not fit the data volume:
+ * full caches would leave the database no room, and SQLite stops writing on a full disk.
+ */
+export function cacheBudgetWarning(
+  budgets: Record<string, number>,
+  volumeBytes: number,
+): string | undefined {
+  const total = Object.values(budgets).reduce((a, b) => a + b, 0);
+  if (volumeBytes <= 0 || total + DATA_VOLUME_MARGIN_BYTES <= volumeBytes) return undefined;
+  const gib = (n: number) => `${(n / (1024 * MIB)).toFixed(1)} GiB`;
+  const parts = Object.entries(budgets)
+    .map(([k, v]) => `${k} ${gib(v)}`)
+    .join(", ");
+  return (
+    `Cache budgets (${parts}) plus ${gib(DATA_VOLUME_MARGIN_BYTES)} for the database do not fit the ` +
+    `data volume (${gib(volumeBytes)}). Lower the budgets or grow the volume: a full disk stops all database writes.`
+  );
+}
+
 function buildDriveSettings(e: DriveEnv, dataDir: string, warnings: string[]): DriveSettings {
   const issues: string[] = [];
   const modes: DriveMode[] = [];

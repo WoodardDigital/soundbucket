@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { WebConfig } from "@soundbucket/api";
 import Fastify, { LogController } from "fastify";
 import { createAuthorizer } from "../auth/authorize.js";
+import { resolvePasskeyRp } from "../auth/passkey-rp.js";
 import type { Db } from "../db/client.js";
 import type { Logger } from "../lib/logger.js";
 import { createClientMetadataResolver, defaultMetadataFetch } from "../mcp/client-metadata.js";
@@ -26,6 +27,7 @@ import { meRoutes } from "./routes/me.js";
 import { musicRoutes } from "./routes/music.js";
 import { personalMusicRoutes } from "./routes/music-personal.js";
 import { oauthRoutes } from "./routes/oauth.js";
+import { passkeyRoutes } from "./routes/passkeys.js";
 import { playbackRoutes } from "./routes/playback.js";
 import { playlistRoutes } from "./routes/playlists.js";
 import { podcastRoutes } from "./routes/podcasts.js";
@@ -72,11 +74,17 @@ export interface ServerDeps {
 /** The Android app's package name (its `applicationId`). */
 export const ANDROID_PACKAGE = "com.woodarddigital.soundbucket";
 
-/** Digital Asset Links statement: lets the app open this server's links (App Links). */
+/**
+ * Digital Asset Links statement: lets the app open this server's links (App Links) and use this
+ * server's passkeys and saved sign-ins (Credential Manager), for the configured fingerprints only.
+ */
 export function assetLinks(fingerprints: string[]) {
   return [
     {
-      relation: ["delegate_permission/common.handle_all_urls"],
+      relation: [
+        "delegate_permission/common.handle_all_urls",
+        "delegate_permission/common.get_login_creds",
+      ],
       target: {
         namespace: "android_app",
         package_name: ANDROID_PACKAGE,
@@ -109,6 +117,24 @@ export function tokenMatches(header: string | undefined, token: string): boolean
   return timingSafeEqual(digest(m[1]), digest(token));
 }
 
+/** SPA paths whose last segment is a secret: password-reset tokens, invite codes, share links. */
+const SECRET_PATH = /^(\/+(?:reset|invite|s)\/+)[^/]+\/*$/i;
+
+/**
+ * The path for the request log, at most 200 characters. The PWA's own routes are unmatched on the
+ * server, so `/reset/<token>` and `/invite/<code>` would otherwise be logged with a live secret.
+ */
+export function maskSecretPath(path: string): string {
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path); // `/%72eset/<token>` reaches the same PWA route
+  } catch {
+    // Malformed escapes: check the raw path only.
+  }
+  if (SECRET_PATH.test(decoded)) return decoded.replace(SECRET_PATH, "$1[redacted]").slice(0, 200);
+  return path.slice(0, 200);
+}
+
 /** Build (but do not listen) the Fastify app. */
 export function buildServer(deps: ServerDeps) {
   const app = Fastify({
@@ -133,6 +159,12 @@ export function buildServer(deps: ServerDeps) {
       reply.header("strict-transport-security", "max-age=31536000");
     });
   }
+
+  // Every response, /api byte routes included: member- and publisher-supplied bytes are served
+  // from this origin, so a browser must never sniff them into another type.
+  app.addHook("onSend", async (_req, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+  });
 
   app.addHook("onSend", async (req, reply) => {
     const path = req.url.split("?", 1)[0] ?? "";
@@ -167,7 +199,7 @@ export function buildServer(deps: ServerDeps) {
         user: req.auth?.user.id,
         device: deviceLabel(req.headers["user-agent"]),
         // Unmatched URLs (scanners, typos) have no route pattern, so say what was asked for.
-        ...(route === "unmatched" ? { path: req.url.split("?", 1)[0]?.slice(0, 200) } : {}),
+        ...(route === "unmatched" ? { path: maskSecretPath(req.url.split("?", 1)[0] ?? "") } : {}),
       },
       "request",
     );
@@ -196,6 +228,7 @@ export function buildServer(deps: ServerDeps) {
     const h = createHttpContext(deps.auth, deps.logger);
     authRoutes(app, h);
     meRoutes(app, h);
+    passkeyRoutes(app, h);
     clientErrorRoutes(app, h);
     publicRoutes(app, h);
     libraryRoutes(app, h, deps.media);
@@ -307,9 +340,20 @@ export function buildServer(deps: ServerDeps) {
       .send(await deps.metrics.registry.metrics());
   });
 
-  app.get("/api/version", { config: { public: true } }, async () => ({
+  // Public: the Android app reads it before sign-in. `passkeys` tells clients whether to offer them.
+  const rp = deps.auth
+    ? (deps.auth.config.passkeys ??
+      resolvePasskeyRp(
+        deps.auth.config.publicUrl,
+        deps.auth.config.androidCertSha256 ?? [],
+        "auto",
+      ))
+    : null;
+  const versionBody = {
     version: deps.version,
-  }));
+    passkeys: rp?.available ? { available: true, rpId: rp.rpId } : { available: false, rpId: null },
+  };
+  app.get("/api/version", { config: { public: true } }, async () => versionBody);
 
   // The service worker asks this before deciding whether to cache the app shell (SB_DEV_NO_CACHE).
   app.get(

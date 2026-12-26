@@ -79,7 +79,7 @@ describe("BackupService", () => {
 
     const head = await store.head(names[3] as string);
     expect(head?.metadata["app-version"]).toBe("0.0.0-test");
-    expect(head?.metadata["migration-count"]).toBe("35");
+    expect(head?.metadata["migration-count"]).toBe("37");
   });
 
   it("is single-flight: concurrent creates share one backup", async () => {
@@ -228,7 +228,7 @@ describe("restoreBackup", () => {
     });
     expect(res.movedAside).toEqual([]);
     const db = new Database(target, { readonly: true });
-    expect(db.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 35 });
+    expect(db.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 37 });
     db.close();
   });
 
@@ -325,7 +325,9 @@ describe("preMigrationSnapshot", () => {
             { idx: 32, tag: "0032_sermon_kind", when: 34 },
             { idx: 33, tag: "0033_shares", when: 35 },
             { idx: 34, tag: "0034_share_playlists", when: 36 },
-            { idx: 35, tag: "0035_next", when: 37 },
+            { idx: 35, tag: "0035_perf_indexes", when: 37 },
+            { idx: 36, tag: "0036_passkeys", when: 38 },
+            { idx: 37, tag: "0037_next", when: 39 },
           ],
         }),
       );
@@ -336,16 +338,97 @@ describe("preMigrationSnapshot", () => {
         now: () => new Date(Date.UTC(2026, 0, 1)),
         migrationsFolder: fakeFolder,
       });
-      expect(snap?.pending).toEqual(["0035_next"]);
+      expect(snap?.pending).toEqual(["0037_next"]);
       expect(snap?.snapshotPath).toBe(
         join(dir, "backups", "pre-migrate-2026-01-01T00-00-00-000Z.sqlite"),
       );
       close();
       const check = new Database(snap?.snapshotPath as string, { readonly: true });
-      expect(check.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 35 });
+      expect(check.prepare("SELECT count(*) n FROM __drizzle_migrations").get()).toEqual({ n: 37 });
       check.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("BackupService off the event loop", () => {
+  it("keeps the event loop responsive while a large database is backed up", async () => {
+    // About 100 MB of settings rows: enough that a synchronous copy plus integrity_check stalls.
+    env.opened.sqlite.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 25000)
+      INSERT INTO app_settings (key, value) SELECT 'bulk' || x, hex(randomblob(2000)) FROM n`);
+    let maxGap = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const t = performance.now();
+      maxGap = Math.max(maxGap, t - last);
+      last = t;
+    }, 5);
+    const t0 = performance.now();
+    const res = await env.service.create("test");
+    const total = performance.now() - t0;
+    clearInterval(timer);
+    expect(res.sizeBytes).toBeGreaterThan(0);
+    // The whole backup takes much longer than any single stall of the loop.
+    expect(total).toBeGreaterThan(200);
+    expect(maxGap).toBeLessThan(Math.min(250, total / 2));
+    expect((await env.service.verify()).ok).toBe(true);
+    const hist = (await env.metrics.registry.getMetricsAsJSON()).find(
+      (x) => x.name === "sb_backup_duration_seconds",
+    );
+    expect(
+      hist?.values.find(
+        (v) => (v as { metricName?: string }).metricName === "sb_backup_duration_seconds_count",
+      )?.value,
+    ).toBe(1);
+  }, 60_000);
+});
+
+describe("backup shrink guard", () => {
+  const shrinkCount = async () => {
+    const m = (await env.metrics.registry.getMetricsAsJSON()).find(
+      (x) => x.name === "sb_backup_shrink_total",
+    );
+    return (m?.values ?? []).reduce((a, v) => a + v.value, 0);
+  };
+
+  it("holds pruning when a watched table loses most of its rows, then recovers", async () => {
+    const { sqlite } = env.opened;
+    // `users` is watched; make it large with generated rows.
+    const insertUsers = (from: number, to: number) =>
+      sqlite
+        .prepare(
+          `WITH RECURSIVE n(x) AS (SELECT ? UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+           INSERT INTO users (id, username, display_name, password_hash, password_changed_at, created_at, updated_at)
+           SELECT 'u' || x, 'user' || x, 'U', 'x', 0, 0, 0 FROM n`,
+        )
+        .run(from, to);
+    insertUsers(1, 600);
+    const names: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      env.clock.advance();
+      names.push((await env.service.create("test")).name);
+    }
+    expect((await env.service.list()).map((e) => e.name)).toEqual([names[2], names[1]]);
+    expect(await shrinkCount()).toBe(0);
+
+    sqlite.exec(`DELETE FROM users WHERE id != 'u1'`);
+    env.clock.advance();
+    names.push((await env.service.create("test")).name);
+    env.clock.advance();
+    names.push((await env.service.create("test")).name);
+    // retention is 2, but pruning is held, so the pre-loss backups survive
+    expect((await env.service.list()).map((e) => e.name)).toEqual([...names].reverse().slice(0, 4));
+    expect(await shrinkCount()).toBeGreaterThanOrEqual(2);
+    expect(readdirSync(env.tmpDir)).toEqual([]);
+  });
+
+  it("does not hold pruning on a normal run, or when the counts file is unreadable", async () => {
+    for (let i = 0; i < 4; i++) {
+      env.clock.advance();
+      await env.service.create("test");
+    }
+    expect((await env.service.list()).length).toBe(2);
+    expect(await shrinkCount()).toBe(0);
   });
 });

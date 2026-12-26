@@ -233,6 +233,21 @@ describe("finding 2: the janitor only touches staging-shaped keys and never medi
     expect(e.store.deletes).toEqual([orphan]);
   });
 
+  it("overlapping janitor calls share one pass", async () => {
+    const e = setup();
+    const orphan = stagingKey();
+    e.store.put(orphan, Buffer.from("x"), 10 * DAY);
+    const a = e.up.janitor.run({ startup: true });
+    const b = e.up.janitor.run();
+    expect(b).toBe(a);
+    await Promise.all([a, b]);
+    expect(e.store.deletes).toEqual([orphan]);
+    // a later call starts a fresh pass
+    const c = e.up.janitor.run();
+    expect(c).not.toBe(a);
+    await c;
+  });
+
   it("an existing library overlapping staging: nothing in that bucket is deleted", async () => {
     const e = setup();
     opened.db

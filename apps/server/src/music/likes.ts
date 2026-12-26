@@ -40,7 +40,8 @@ export function createLikesService(deps: LikesDeps) {
     if (scope.libraryIds.length === 0) return out;
     for (const part of chunks(ids)) {
       for (const r of db.all<{ id: string }>(
-        sql`SELECT t.id FROM tracks t JOIN files tf ON tf.id = t.file_id WHERE t.id IN (${idList(part)}) AND ${scoped(scope)}`,
+        // `+`: look the ids up by primary key, never by scanning the library (see trackScopeById).
+        sql`SELECT t.id FROM tracks t JOIN files tf ON tf.id = t.file_id WHERE t.id IN (${idList(part)}) AND +t.library_id IN (${idList(scope.libraryIds)}) AND ${TRACK_VISIBLE}`,
       ))
         out.add(r.id);
     }

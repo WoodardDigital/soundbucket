@@ -124,8 +124,9 @@ export function createWorker(deps: WorkerDeps) {
     try {
       while (offset < size) {
         const len = Math.min(chunkBytes, size - offset);
-        const buf = Buffer.alloc(len);
-        await fh.read(buf, 0, len, offset);
+        const buf = Buffer.allocUnsafe(len);
+        const { bytesRead } = await fh.read(buf, 0, len, offset);
+        if (bytesRead !== len) throw new Error("upload file changed while reading");
         try {
           offset = (await client.putChunk(job.jobId, job.leaseId, offset, buf, signal))
             .receivedBytes;

@@ -87,7 +87,35 @@ declare module "fastify" {
   }
 }
 
-/** The client's IP for this request (use for login rate limiting and logs). */
+/** The client's IP for this request (logs, audit rows, allow-lists). Limiters use `rateLimitKey`. */
 export function clientIp(request: FastifyRequest): string {
   return request.server.resolveClientIp(request);
+}
+
+/**
+ * The rate-limit bucket for an address: IPv4 as is, IPv6 cut to its /64 prefix. Anyone with a
+ * routed /64 (every VPS, most home lines) can rotate through 2^64 source addresses, so a per-address
+ * bucket would never fill. IPv4-mapped IPv6 counts as the IPv4 address. Not a valid IP: unchanged.
+ */
+export function rateLimitKeyOf(ip: string): string {
+  const addr = normalise(ip);
+  if (isIP(addr) !== 6) return addr;
+  // Expand "::" to get eight groups, then keep the first four.
+  const zone = addr.indexOf("%");
+  const bare = zone >= 0 ? addr.slice(0, zone) : addr;
+  const [head = "", tail] = bare.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail !== "" ? tail.split(":") : [];
+  // An embedded IPv4 tail (::1.2.3.4) only matters for the last 32 bits, which are dropped anyway.
+  const groups = tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill("0"), ...t];
+  const prefix = groups
+    .slice(0, 4)
+    .map((g) => (Number.parseInt(g, 16) || 0).toString(16))
+    .join(":");
+  return `${prefix}::/64`;
+}
+
+/** `rateLimitKeyOf(clientIp(request))`: use this for every limiter keyed by the caller's address. */
+export function rateLimitKey(request: FastifyRequest): string {
+  return rateLimitKeyOf(clientIp(request));
 }

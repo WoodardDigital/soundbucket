@@ -221,6 +221,14 @@ export function createRadioService(
 
   const scoped = (scope: MusicScope) =>
     sql`t.library_id IN (${idList(scope.libraryIds)}) AND ${TRACK_VISIBLE}`;
+  /**
+   * For `t.id IN (...)` lookups: the unary `+` keeps the planner (no ANALYZE statistics) from
+   * scanning the whole library through a library index once the list has ~50 ids (200k tracks:
+   * 39 ms against 0.2 ms for 60 ids). Callers must also `ORDER BY t.rowid`: an id lookup returns rows
+   * in (random) id order, and scoring draws its jitter per row in this order.
+   */
+  const scopedById = (scope: MusicScope) =>
+    sql`+t.library_id IN (${idList(scope.libraryIds)}) AND ${TRACK_VISIBLE}`;
   const TF = sql`FROM tracks t JOIN files tf ON tf.id = t.file_id`;
 
   /** Metadata of the reachable tracks among `ids` (the first query enforces scope and visibility). */
@@ -231,7 +239,7 @@ export function createRadioService(
       const base = db.all<{ id: string; album_id: string; year: number | null; aa: string }>(
         sql`SELECT t.id, t.album_item_id AS album_id, al.year, ar.norm_name AS aa ${TF}
           JOIN albums al ON al.item_id = t.album_item_id JOIN artists ar ON ar.id = al.album_artist_id
-          WHERE t.id IN (${list}) AND ${scoped(scope)}`,
+          WHERE t.id IN (${list}) AND ${scopedById(scope)} ORDER BY t.rowid`,
       );
       const artists = new Map<string, string[]>();
       for (const r of db.all<{ track_id: string; n: string }>(

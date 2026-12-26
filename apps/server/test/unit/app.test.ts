@@ -135,6 +135,29 @@ describe("startApp shutdown", () => {
     await backup.catch(() => {}); // fails against the closed database; must not crash
   });
 
+  it("ends inside one deadline with a stuck backup and an open connection", async () => {
+    const g = gatedStore();
+    const app = await start({ backupStore: g.store, shutdownTimeoutMs: 1_000 });
+    const backup = app.backup.create("stuck");
+    await g.started;
+    // A request whose headers never finish: not idle, so a plain close would wait on it.
+    const { connect } = await import("node:net");
+    const port = Number(new URL(app.address).port);
+    const sock = connect(port, "127.0.0.1");
+    await new Promise<void>((r) => sock.once("connect", () => r()));
+    sock.write("GET /api/version HTTP/1.1\r\nHost: x\r\n");
+    const closedByServer = new Promise<void>((r) => sock.once("close", () => r()));
+    sock.on("error", () => undefined);
+    const t0 = Date.now();
+    await app.stop();
+    const took = Date.now() - t0;
+    expect(took).toBeLessThan(1_800);
+    await closedByServer;
+    expect(lockHolder(lockPath(app.config.dataDir))).toBeNull();
+    g.release();
+    await backup.catch(() => {});
+  });
+
   it("removes tmp leftovers from an interrupted run at startup", async () => {
     const data = join(dir, "data");
     mkdirSync(join(data, "tmp"), { recursive: true });

@@ -62,6 +62,8 @@ describe("database", () => {
       "0032_sermon_kind",
       "0033_shares",
       "0034_share_playlists",
+      "0035_perf_indexes",
+      "0036_passkeys",
     ]);
     migrate(db);
     expect(pendingMigrations(sqlite)).toEqual([]);
@@ -82,7 +84,7 @@ describe("database", () => {
     const res = checkDatabaseFile(path);
     expect(res.ok).toBe(true);
     expect(res.problems).toEqual([]);
-    expect(res.migrationCount).toBe(35);
+    expect(res.migrationCount).toBe(37);
     expect(res.tableCounts.app_settings).toBe(1);
     expect(res.tableCounts.backup_runs).toBe(0);
   });

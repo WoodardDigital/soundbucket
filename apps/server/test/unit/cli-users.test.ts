@@ -125,6 +125,41 @@ describe("cli user commands", () => {
     expect(rows("SELECT id FROM users")).toHaveLength(1);
   });
 
+  it("user passkeys lists and remove-passkey removes, audited as cli", async () => {
+    initDb();
+    await cli(["user", "create", "alice", "--password-stdin"], { stdin: `${PW}\n` });
+    const o = openDatabase(join(dir, "soundbucket.db"));
+    const uid = (o.sqlite.prepare("SELECT id FROM users").get() as { id: string }).id;
+    const ins = o.sqlite.prepare(
+      "INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, aaguid, device_type, backed_up, user_handle, rp_id, name, created_at) VALUES (?, ?, ?, x'01', 0, 'z', 'multi_device', ?, 'h', ?, ?, 1)",
+    );
+    ins.run("pk-1", uid, "secret-cred-1", 1, "sb.example.test", "Phone");
+    ins.run("pk-2", uid, "secret-cred-2", 0, "old.example.test", "Key");
+    ins.run("pk-3", uid, "secret-cred-3", 0, "sb.example.test", "Laptop");
+    o.close();
+
+    const list = await cli(["user", "passkeys", "alice"]);
+    expect(list.code).toBe(0);
+    expect(list.out).toContain("3 passkey(s) for alice");
+    expect(list.out).toMatch(/pk-1\tPhone\tcreated .*\tlast used never\tsynced\tsb\.example\.test/);
+    expect(list.out).toContain("old.example.test (other host)");
+    expect(list.out).not.toContain("secret-cred");
+
+    const one = await cli(["user", "remove-passkey", "alice", "pk-1"]);
+    expect(one.code).toBe(0);
+    expect(one.out).toContain('removed passkey "Phone"');
+    expect((await cli(["user", "remove-passkey", "alice", "pk-1"])).code).toBe(1);
+    expect((await cli(["user", "remove-passkey", "alice"])).code).toBe(1);
+    const all = await cli(["user", "remove-passkey", "alice", "--all"]);
+    expect(all.out).toContain("removed 2 passkey(s)");
+    expect(rows("SELECT id FROM passkeys")).toEqual([]);
+    const audit = rows<{ action: string; details_json: string }>(
+      "SELECT action, details_json FROM audit_events WHERE action = 'passkey.remove'",
+    ).map((r) => JSON.parse(r.details_json));
+    expect(audit[0]).toMatchObject({ actor: "cli", passkeyId: "pk-1", name: "Phone" });
+    expect(audit[1]).toMatchObject({ actor: "cli", all: true, removed: 2 });
+  });
+
   it("list, disable, enable, with the last-admin guard", async () => {
     initDb();
     await cli(["user", "create", "owner", "--admin", "--password-stdin"], { stdin: `${PW}\n` });

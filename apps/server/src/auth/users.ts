@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, count, eq, isNull } from "drizzle-orm";
 import { type Db, immediate, type Tx } from "../db/client.js";
-import { type MusicRequestMode, oauthGrants, type User, users } from "../db/schema.js";
+import {
+  type MusicRequestMode,
+  oauthGrants,
+  passwordResets,
+  type User,
+  users,
+} from "../db/schema.js";
 import type { Clock } from "./clock.js";
 import { AuthError, isUniqueViolation } from "./errors.js";
 import { revokeUserSessions } from "./sessions.js";
@@ -18,14 +24,6 @@ export function validateUsername(name: string): string | null {
   return USERNAME_PATTERN.test(name)
     ? null
     : "username must be 3 to 32 characters of a-z, 0-9, '.', '_' or '-'";
-}
-
-/** A user without secrets, safe to serialise. */
-export type PublicUser = Omit<User, "passwordHash" | "totpSecretEnc" | "totpPendingEnc">;
-
-export function toPublicUser(u: User): PublicUser {
-  const { passwordHash: _h, totpSecretEnc: _s, totpPendingEnc: _p, ...rest } = u;
-  return rest;
 }
 
 export interface CreateUserInput {
@@ -113,6 +111,17 @@ function stripAdminScopes(tx: Tx, userId: string): void {
       tx.update(oauthGrants).set({ scopes: next }).where(eq(oauthGrants.id, g.id)).run();
     }
   }
+}
+
+/**
+ * Mark every outstanding reset link of a user used: a link made before the password changed (or
+ * the account was disabled) must not still work afterwards.
+ */
+export function expireUserResets(tx: Tx, userId: string, t: number): void {
+  tx.update(passwordResets)
+    .set({ usedAt: t })
+    .where(and(eq(passwordResets.userId, userId), isNull(passwordResets.usedAt)))
+    .run();
 }
 
 function activeAdminCount(tx: Tx | Db): number {
@@ -230,6 +239,7 @@ export function createUsers({ db, now }: UsersOptions) {
         guardLastAdmin(tx, u);
         const t = now();
         revokeUserSessions(tx, id, t);
+        expireUserResets(tx, id, t);
         return tx
           .update(users)
           .set({ disabledAt: t, updatedAt: t })
@@ -259,7 +269,7 @@ export function createUsers({ db, now }: UsersOptions) {
     /**
      * Store a new password hash. `revoke`: "all" sessions (reset), every session other than
      * `except` (self-service change: the current session stays), or "none". Connected apps (OAuth
-     * grants) are revoked in both of the first two cases.
+     * grants) are revoked in both of the first two cases. Outstanding reset links always expire.
      */
     setPassword(
       id: string,
@@ -273,6 +283,7 @@ export function createUsers({ db, now }: UsersOptions) {
           .set({ passwordHash, passwordChangedAt: t, updatedAt: t })
           .where(eq(users.id, id))
           .run();
+        expireUserResets(tx, id, t);
         if (revoke === "all") revokeUserSessions(tx, id, t);
         else if (revoke !== "none") revokeUserSessions(tx, id, t, revoke.except);
       });

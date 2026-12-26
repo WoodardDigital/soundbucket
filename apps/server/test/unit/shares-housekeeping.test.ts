@@ -250,7 +250,7 @@ describe("migration 0033: shares", () => {
     cpSync(MIGRATIONS_FOLDER, old, { recursive: true });
     const jp = join(old, "meta", "_journal.json");
     const journal = JSON.parse(readFileSync(jp, "utf8")) as { entries: { tag: string }[] };
-    expect(journal.entries.at(-1)?.tag).toBe("0034_share_playlists");
+    expect(journal.entries.map((e) => e.tag)).toContain("0034_share_playlists");
     journal.entries = journal.entries.filter((e) => e.tag < "0033");
     writeFileSync(jp, JSON.stringify(journal));
 
@@ -311,7 +311,7 @@ describe("migration 0034: playlist shares", () => {
     cpSync(MIGRATIONS_FOLDER, old, { recursive: true });
     const jp = join(old, "meta", "_journal.json");
     const journal = JSON.parse(readFileSync(jp, "utf8")) as { entries: { tag: string }[] };
-    expect(journal.entries.at(-1)?.tag).toBe("0034_share_playlists");
+    expect(journal.entries.map((e) => e.tag)).toContain("0034_share_playlists");
     journal.entries = journal.entries.filter((e) => e.tag < "0034");
     writeFileSync(jp, JSON.stringify(journal));
 

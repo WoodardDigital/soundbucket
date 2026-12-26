@@ -104,14 +104,27 @@ export class RateLimiter {
 }
 
 export interface AuthRateLimiters {
-  /** Failed logins per (clientIp, username): 10 per 15 min. */
+  /** Failed logins per (client address, username): 10 per 15 min. Addresses are IPv6 /64 keys. */
   loginPair: RateLimiter;
-  /** Failed logins per clientIp: 50 per 15 min. Also used for failed MFA attempts. */
+  /** Failed logins per client address: 50 per 15 min. Also used for failed MFA attempts. */
   loginIp: RateLimiter;
+  /**
+   * Wrong passwords per username from any address: `LOGIN_ACCOUNT_LIMIT` per 10 min, then password
+   * login for that name is refused until the window ends. Counted for unknown names too, so it does
+   * not tell whether an account exists. Only `POST /api/auth/login` uses it: reset links, invites,
+   * signed-in sessions and other sign-in methods are not affected.
+   */
+  loginAccount: RateLimiter;
   /** Setup, invite accept and password reset share a per-IP limit. */
   publicIp: RateLimiter;
   /** Wrong TOTP codes per account (not per IP): 10 per 15 min. Recovery codes are not counted. */
   totpAccount: RateLimiter;
+  /**
+   * Failed step-ups and password re-checks per account, from any address or session:
+   * `STEP_UP_ACCOUNT_LIMIT` per 15 min. A signed-in caller cannot get fresh guesses by changing
+   * address (the per-address bucket is `loginPair` under a `~sensitive:` key).
+   */
+  stepUpAccount: RateLimiter;
   /** Progress, bookmark and sync writes per session: 120 per minute (players write about every 10 s). */
   progressWrite: RateLimiter;
   /** Phase 8: radio batches per member: 30 per minute. */
@@ -154,11 +167,29 @@ export interface AuthRateLimiters {
   oauthRegister: RateLimiter;
   /** OAuth client metadata document fetches (unauthenticated `/oauth/authorize`) per IP: 20 per hour. */
   oauthMetadata: RateLimiter;
+  /** Unauthenticated `/oauth/token` and `/oauth/revoke` requests per client address: 60 per 15 min. */
+  oauthToken: RateLimiter;
+  /** Passkey sign-in and step-up options per client address: 60 per 15 min, every request. */
+  passkeyOptionsIp: RateLimiter;
+  /**
+   * Failed passkey sign-ins per client address: 30 per 15 min. Passkey sign-in never reads or
+   * writes the password limiters (`loginPair`, `loginIp`, `loginAccount`).
+   */
+  passkeyVerifyIp: RateLimiter;
+  /** Passkey registrations started per user: 10 per hour, every request. */
+  passkeyRegister: RateLimiter;
 }
+
+/** Wrong passwords per username (any address) before password login for it pauses. */
+export const LOGIN_ACCOUNT_LIMIT = 20;
+export const LOGIN_ACCOUNT_WINDOW_MS = 10 * 60_000;
 
 /** Wrong TOTP codes allowed per account per window; once reached, TOTP checks are refused. */
 export const TOTP_ACCOUNT_LIMIT = 10;
 export const TOTP_ACCOUNT_WINDOW_MS = 15 * 60_000;
+
+/** Failed step-ups per account (any address) per window, on top of the per-address limit. */
+export const STEP_UP_ACCOUNT_LIMIT = 20;
 
 const FIFTEEN_MIN = 15 * 60_000;
 
@@ -166,12 +197,20 @@ export function createAuthRateLimiters(now?: () => number): AuthRateLimiters {
   return {
     loginPair: new RateLimiter({ limit: 10, windowMs: FIFTEEN_MIN, now }),
     loginIp: new RateLimiter({ limit: 50, windowMs: FIFTEEN_MIN, now }),
+    // More keys than the default: names an attacker invents must not evict a real account's bucket.
+    loginAccount: new RateLimiter({
+      limit: LOGIN_ACCOUNT_LIMIT,
+      windowMs: LOGIN_ACCOUNT_WINDOW_MS,
+      now,
+      maxKeys: 50_000,
+    }),
     publicIp: new RateLimiter({ limit: 20, windowMs: FIFTEEN_MIN, now }),
     totpAccount: new RateLimiter({
       limit: TOTP_ACCOUNT_LIMIT,
       windowMs: TOTP_ACCOUNT_WINDOW_MS,
       now,
     }),
+    stepUpAccount: new RateLimiter({ limit: STEP_UP_ACCOUNT_LIMIT, windowMs: FIFTEEN_MIN, now }),
     progressWrite: new RateLimiter({ limit: 120, windowMs: 60_000, now }),
     radio: new RateLimiter({ limit: 30, windowMs: 60_000, now }),
     feedWrite: new RateLimiter({ limit: 20, windowMs: 60_000, now }),
@@ -193,9 +232,16 @@ export function createAuthRateLimiters(now?: () => number): AuthRateLimiters {
     shareCreate: new RateLimiter({ limit: 20, windowMs: 3_600_000, now }),
     oauthRegister: new RateLimiter({ limit: 10, windowMs: 3_600_000, now }),
     oauthMetadata: new RateLimiter({ limit: 20, windowMs: 3_600_000, now }),
+    oauthToken: new RateLimiter({ limit: 60, windowMs: FIFTEEN_MIN, now }),
+    passkeyOptionsIp: new RateLimiter({ limit: 60, windowMs: FIFTEEN_MIN, now }),
+    passkeyVerifyIp: new RateLimiter({ limit: 30, windowMs: FIFTEEN_MIN, now }),
+    passkeyRegister: new RateLimiter({ limit: 10, windowMs: 3_600_000, now }),
   };
 }
 
-/** Bucket key for the (ip, username) pair; the username is lower-cased and the pair delimited. */
+/** Bucket key for the (address key, username) pair; the username is lower-cased and the pair delimited. */
 export const loginPairKey = (ip: string, username: string) =>
-  `${ip}\u0000${username.trim().toLowerCase().slice(0, 64)}`;
+  `${ip}\u0000${loginAccountKey(username)}`;
+
+/** Bucket key for a typed username (trimmed, lower-cased, capped), whether or not it exists. */
+export const loginAccountKey = (username: string) => username.trim().toLowerCase().slice(0, 64);

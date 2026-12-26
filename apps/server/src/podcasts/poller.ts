@@ -3,11 +3,13 @@
  * (`next_poll_at`, failure counters), so a restart loses nothing. Every request goes through
  * `safeFetch`; with no feed due a pass makes no request at all.
  */
+
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { type Db, immediate, type Tx } from "../db/client.js";
 import { art, episodes, items, podcasts, youtubeSources } from "../db/schema.js";
 import { buildCover, isImageBytes } from "../scan/covers.js";
+import { recordChurnHold } from "./churn-hold.js";
 import {
   DAY_MS,
   errText,
@@ -133,8 +135,18 @@ export async function fetchFeed(
     const feed = parseFeed(text, {
       maxBytes: env.cfg.maxFeedMb * MB,
       maxEpisodes: env.cfg.maxEpisodesPerFeed,
+      maxElements: env.cfg.maxFeedElements,
       now: env.now(),
     });
+    const elements = feed.elementCount ?? 0;
+    const parseMs = feed.parseMs ?? 0;
+    env.metrics.podcastFeedElements.observe(elements);
+    env.metrics.podcastFeedParseSeconds.observe(parseMs / 1000);
+    // Large feeds stall the event loop while they parse: say so, so the cap can be tuned.
+    env.logger[elements >= 20_000 ? "info" : "debug"](
+      { host, elements, parseMs: Math.round(parseMs) },
+      "podcast feed parsed",
+    );
     return {
       kind: "ok",
       feed,
@@ -173,6 +185,10 @@ const ftsInsert = (
     sql`INSERT INTO podcast_search (entity_type, entity_id, library_id, title, show, author) VALUES (${row.type}, ${row.id}, ${row.library}, ${row.title}, ${row.show}, ${row.author})`,
   );
 
+/** When each show's search row was last written or checked (per process). */
+const ftsCheckedAt = new Map<string, number>();
+const FTS_CHECK_EVERY_MS = 24 * 3_600_000;
+
 export interface IngestArgs {
   itemId: string;
   libraryId: string;
@@ -182,6 +198,64 @@ export interface IngestArgs {
   queueNew: boolean;
   /** Initial import: do not queue anything (the caller backfills explicitly). */
   initial?: boolean;
+}
+
+/** A refresh adding more than this many new episodes, and more than half of what the feed had, is churn. */
+const CHURN_MIN_NEW = 25;
+
+/**
+ * GUIDs of the new episodes to queue for preserve. Only episodes the retention setting would keep
+ * are queued (a `last_n=10` feed does not download hundreds of copies it would delete days later).
+ * When most of a feed's episodes are new at once (a host that rewrote its GUIDs), nothing is
+ * queued: the rows are added, the downloads are held, and the event is logged and counted.
+ */
+function chooseQueued(
+  env: PodcastEnv,
+  tx: Tx,
+  a: IngestArgs,
+  existing: Map<string, { id: string; pubDate: number }>,
+  now: number,
+): Set<string> {
+  const out = new Set<string>();
+  if (!a.queueNew || a.initial) return out;
+  const fresh = a.feed.episodes.filter((p) => !existing.has(p.guid));
+  if (fresh.length === 0) return out;
+  if (existing.size > 0 && fresh.length > Math.max(CHURN_MIN_NEW, existing.size / 2)) {
+    env.metrics.podcastGuidChurn.inc();
+    recordChurnHold(tx, { podcastItemId: a.itemId, firstSeenAt: now, count: fresh.length });
+    env.logger.warn(
+      { itemId: a.itemId, existing: existing.size, added: fresh.length },
+      "podcast feed replaced most of its episodes at once; preserve downloads held until an admin queues them",
+    );
+    return out;
+  }
+  const pod = tx
+    .select({ kind: podcasts.retentionKind, value: podcasts.retentionValue })
+    .from(podcasts)
+    .where(eq(podcasts.itemId, a.itemId))
+    .get();
+  if (!pod || pod.value === null || pod.kind === "all") {
+    for (const p of fresh) out.add(p.guid);
+    return out;
+  }
+  if (pod.kind === "days") {
+    const cutoff = now - pod.value * DAY_MS;
+    for (const p of fresh) if ((p.pubDate ?? now) >= cutoff) out.add(p.guid);
+    return out;
+  }
+  // last_n: rank every episode (old and new) the way retention does, newest first.
+  const ranked = [
+    ...[...existing.values()].map((e) => ({
+      key: null as string | null,
+      id: e.id,
+      pub: e.pubDate,
+    })),
+    ...fresh.map((p) => ({ key: p.guid as string | null, id: p.guid, pub: p.pubDate ?? now })),
+  ].sort((x, y) => y.pub - x.pub || (x.id < y.id ? -1 : 1));
+  for (const [i, r] of ranked.entries()) {
+    if (i < pod.value && r.key !== null) out.add(r.key);
+  }
+  return out;
 }
 
 /**
@@ -197,6 +271,29 @@ export function ingestFeed(env: PodcastEnv, tx: Tx, a: IngestArgs): { newIds: st
     .where(eq(items.id, a.itemId))
     .get();
   const titleChanged = existingItem !== undefined && existingItem.title !== feed.title;
+  const oldAuthor = tx
+    .select({ author: podcasts.author })
+    .from(podcasts)
+    .where(eq(podcasts.itemId, a.itemId))
+    .get()?.author;
+  // The show's search row holds title and author: rewrite it only when one of them changed (or
+  // on the first ingest). Every rewrite reads the whole FTS table, and most polls change nothing.
+  let showChanged =
+    a.initial === true ||
+    existingItem === undefined ||
+    titleChanged ||
+    (oldAuthor ?? "") !== (feed.author ?? "");
+  // Self-repair: the FTS table has no indexed path to a row, so checking that the show row exists
+  // reads the whole table. Do it once per show per day (and on the first poll after a start), not on every poll.
+  if (showChanged) {
+    ftsCheckedAt.set(a.itemId, now);
+  } else if (now - (ftsCheckedAt.get(a.itemId) ?? 0) >= FTS_CHECK_EVERY_MS) {
+    ftsCheckedAt.set(a.itemId, now);
+    const row = tx.get(
+      sql`SELECT 1 AS x FROM podcast_search WHERE entity_type = 'podcast' AND entity_id = ${a.itemId} LIMIT 1`,
+    );
+    if (!row) showChanged = true;
+  }
   tx.update(items)
     .set({ title: feed.title, sortTitle: sortTitleOf(feed.title), updatedAt: now })
     .where(eq(items.id, a.itemId))
@@ -223,11 +320,13 @@ export function ingestFeed(env: PodcastEnv, tx: Tx, a: IngestArgs): { newIds: st
   const author = feed.author ?? "";
   const newIds: string[] = [];
   const retitled: string[] = [];
+  const queueSet = chooseQueued(env, tx, a, existing, now);
   for (const p of feed.episodes) {
     const e = existing.get(p.guid);
     if (!e) {
       const id = randomUUID();
       newIds.push(id);
+      const queue = queueSet.has(p.guid);
       tx.insert(episodes)
         .values({
           id,
@@ -245,8 +344,8 @@ export function ingestFeed(env: PodcastEnv, tx: Tx, a: IngestArgs): { newIds: st
           enclosureSize: p.enclosureSize,
           mediaKind: p.mediaKind,
           durationMs: p.durationMs,
-          preserveState: a.queueNew && !a.initial ? "queued" : "none",
-          preserveNextAt: a.queueNew && !a.initial ? now : null,
+          preserveState: queue ? "queued" : "none",
+          preserveNextAt: queue ? now : null,
           firstSeenAt: now,
           updatedAt: now,
         })
@@ -299,17 +398,9 @@ export function ingestFeed(env: PodcastEnv, tx: Tx, a: IngestArgs): { newIds: st
       .run();
   }
 
-  // Search rows: the show row always, changed episode titles, and every episode when the show was
-  // renamed (the `show` column is searchable).
-  tx.run(sql`DELETE FROM podcast_search WHERE entity_type = 'podcast' AND entity_id = ${a.itemId}`);
-  ftsInsert(tx, {
-    type: "podcast",
-    id: a.itemId,
-    library: a.libraryId,
-    title: feed.title,
-    show: feed.title,
-    author,
-  });
+  // Search rows: the show row when its title or author changed, changed episode titles, and every
+  // episode when the show was renamed (the `show` column is searchable). New episodes were
+  // inserted above and have nothing to delete.
   const redo = titleChanged
     ? [...existing.values()].map((e) => ({
         id: e.id,
@@ -320,14 +411,30 @@ export function ingestFeed(env: PodcastEnv, tx: Tx, a: IngestArgs): { newIds: st
         const p = feed.episodes.find((x) => x.guid === row?.guid);
         return { id, title: p?.title ?? row?.title ?? "" };
       });
-  for (let i = 0; i < redo.length; i += 400) {
-    const chunk = redo.slice(i, i + 400);
+  // One DELETE for the show row and the episode rows: the FTS table cannot look up its UNINDEXED
+  // columns, so every DELETE reads the whole table. Ids are UUIDs, unique across entity types.
+  // A rowid delete would be free, but rows have no indexed path to their rowid without a schema change.
+  const staleIds = [...(showChanged ? [a.itemId] : []), ...redo.map((c) => c.id)];
+  for (let i = 0; i < staleIds.length; i += 400) {
     tx.run(
-      sql`DELETE FROM podcast_search WHERE entity_type = 'episode' AND entity_id IN (${sql.join(
-        chunk.map((c) => sql`${c.id}`),
+      sql`DELETE FROM podcast_search WHERE entity_type IN ('podcast', 'episode') AND entity_id IN (${sql.join(
+        staleIds.slice(i, i + 400).map((id) => sql`${id}`),
         sql`, `,
       )})`,
     );
+  }
+  if (showChanged) {
+    ftsInsert(tx, {
+      type: "podcast",
+      id: a.itemId,
+      library: a.libraryId,
+      title: feed.title,
+      show: feed.title,
+      author,
+    });
+  }
+  for (let i = 0; i < redo.length; i += 400) {
+    const chunk = redo.slice(i, i + 400);
     for (const c of chunk) {
       ftsInsert(tx, {
         type: "episode",

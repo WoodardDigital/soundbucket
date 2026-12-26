@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { AdminSharesResponse, ShareOut, SharesResponse } from "@soundbucket/api";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BuildFn, ClipFades, ClipSource } from "../../src/shares/clip.js";
 import { PLAYLIST_SCRIPT } from "../../src/shares/page.js";
 import { type MediaEnv, type MediaEnvOptions, makeMediaEnv } from "../helpers/media-env.js";
@@ -1070,5 +1070,20 @@ describe("the hourly purge drops song files that are no longer wanted", () => {
     w.x.shares.config.maxPlaylistTracks = 0;
     await w.x.shares.purge();
     expect(readdirSync(w.x.shares.config.dir)).toEqual([]);
+  });
+});
+
+describe("song requests look up one song, not the whole playlist", () => {
+  it("serves a song and its Range requests without resolving every track", async () => {
+    const w = await setup();
+    const s = await w.share(w.mixed.id);
+    const spy = vi.spyOn(w.x.shares, "publicTracks");
+    const first = await w.x.api.get(`${s.path}/audio/1`);
+    expect(first.statusCode).toBe(200);
+    const ranged = await w.x.api.get(`${s.path}/audio/1`, { headers: { range: "bytes=0-9" } });
+    expect(ranged.statusCode).toBe(206);
+    expect(spy).toHaveBeenCalled();
+    for (const call of spy.mock.calls) expect(call[1]).toHaveLength(1);
+    spy.mockRestore();
   });
 });

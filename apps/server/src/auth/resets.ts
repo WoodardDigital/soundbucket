@@ -5,6 +5,7 @@ import { passwordResets, users } from "../db/schema.js";
 import type { Clock } from "./clock.js";
 import { hashToken, randomToken } from "./crypto.js";
 import { revokeUserSessions } from "./sessions.js";
+import { expireUserResets } from "./users.js";
 
 export const RESET_TTL_MS = 24 * 3_600_000;
 
@@ -83,6 +84,8 @@ export function createResets({
           .where(and(eq(passwordResets.id, r.id), isNull(passwordResets.usedAt)))
           .run().changes;
         if (claimed !== 1) return { ok: false, reason: "used" };
+        // Any other link still open for this user dies with the password it was made to replace.
+        expireUserResets(tx, r.userId, t);
         tx.update(users)
           .set({ passwordHash: newPasswordHash, passwordChangedAt: t, updatedAt: t })
           .where(eq(users.id, r.userId))

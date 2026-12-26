@@ -33,6 +33,9 @@ export interface PodcastEnv {
     Metrics,
     | "podcastPolls"
     | "podcastPollDuration"
+    | "podcastFeedElements"
+    | "podcastFeedParseSeconds"
+    | "podcastGuidChurn"
     | "podcastNewEpisodes"
     | "podcastPreserve"
     | "podcastRetentionDeleted"

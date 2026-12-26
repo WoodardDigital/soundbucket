@@ -133,13 +133,16 @@ function buildHome(
     ...sermons,
   ].sort((a, b) => (b.progress?.updatedAt ?? 0) - (a.progress?.updatedAt ?? 0));
 
+  // One shortcuts query serves the rows and the legacy field (it groups the member's play history).
+  const shortcutTiles = m.plays.shortcuts(user.id, scope, ids, Math.max(4, need("shortcuts")));
+
   const rows: HomeResolvedRow[] = visible.map((row) => {
     const n = lim(row);
     const title = row.title ?? ROW_DEFAULT_TITLE[row.kind];
     let items: HomeCard[] = [];
     switch (row.kind) {
       case "shortcuts":
-        items = m.plays.shortcuts(user.id, scope, ids, n).map((t) => ({
+        items = shortcutTiles.slice(0, n).map((t) => ({
           type: t.kind,
           kind: t.kind,
           id: t.kind === "liked" ? null : t.id,
@@ -177,7 +180,7 @@ function buildHome(
   return {
     continueListening: continueAll.slice(0, 12),
     recentlyAdded: recentAll.slice(0, 20),
-    shortcuts: m.plays.shortcuts(user.id, scope, ids),
+    shortcuts: shortcutTiles.slice(0, 4),
     newEpisodes: (pod?.newEpisodes ?? []).slice(0, 12),
     rows,
   };

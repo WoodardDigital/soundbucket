@@ -1,8 +1,10 @@
+import { PasskeyProof } from "@soundbucket/api";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "../../auth/audit.js";
 import { requireAdmin } from "../../auth/authorize.js";
 import { parseGrants } from "../../auth/invites.js";
 import { hashPassword, validatePassword } from "../../auth/password.js";
+import { passkeysRemaining, proofFromBody, requireStepUp } from "../../auth/step-up.js";
 import { normalizeUsername } from "../../auth/users.js";
 import {
   BOOK_LAYOUTS,
@@ -36,6 +38,18 @@ const adminLabel = z
 const driveLimit = z.number().int().min(0).max(50).nullable();
 /** Phase 7: per-day album request override; `null` = SB_LIDARR_REQUESTS_PER_DAY. */
 const requestsPerDay = z.number().int().min(0).max(10_000).nullable();
+/**
+ * Step-up fields: the caller's own password and, when their account has 2FA, a current code; or a
+ * passkey proof in place of both. Required (by the handler) for resets, admin promotion and admin
+ * invites; see `requireStepUp`.
+ */
+const stepUpFields = {
+  currentPassword: password.optional(),
+  totpCode: z.string().min(1).max(32).optional(),
+  passkey: PasskeyProof.optional(),
+};
+const stepUpBody = z.object(stepUpFields);
+const STEP_UP_KEYS = new Set(Object.keys(stepUpFields));
 
 const libraryView = (l: Library, owner: { id: string; username: string } | null = null) => ({
   id: l.id,
@@ -65,8 +79,13 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
 
   // --- users -----------------------------------------------------------------------------------
 
-  const userView = (u: Parameters<typeof adminUserView>[0]) =>
-    adminUserView(u, deps.uploads?.userUsage(u.id));
+  /** `passkeyCounts` from one grouped query for lists; a single user is counted on its own. */
+  const userView = (u: Parameters<typeof adminUserView>[0], passkeyCounts?: Map<string, number>) =>
+    adminUserView(
+      u,
+      deps.uploads?.userUsage(u.id),
+      passkeyCounts ? (passkeyCounts.get(u.id) ?? 0) : svc.passkeys.countForUser(u.id),
+    );
 
   // Per-user bandwidth (server admins only, like every /api/admin/* route).
   if (deps.usage) {
@@ -77,7 +96,10 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
     });
   }
 
-  app.get("/api/admin/users", async () => ({ users: svc.users.list().map(userView) }));
+  app.get("/api/admin/users", async () => {
+    const counts = svc.passkeys.countsByUser();
+    return { users: svc.users.list().map((u) => userView(u, counts)) };
+  });
 
   app.post("/api/admin/users", async (req, reply) => {
     const body = parse(
@@ -90,11 +112,21 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
         maxDriveLibraries: driveLimit.optional(),
         musicRequests: z.enum(MUSIC_REQUEST_MODES).optional(),
         musicRequestsPerDay: requestsPerDay.optional(),
+        ...stepUpFields,
       }),
       req.body,
     );
     const bad = validatePassword(body.password, normalizeUsername(body.username));
     if (bad) throw new HttpError(400, "invalid_password", bad);
+    if (body.isAdmin === true) {
+      await requireStepUp(
+        h,
+        req,
+        requireAdmin(req).user,
+        proofFromBody(body),
+        "admin.create_admin",
+      );
+    }
     const user = svc.users.create({
       username: body.username,
       passwordHash: await hashPassword(body.password),
@@ -141,104 +173,142 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
             .min(0)
             .max(2 ** 50)
             .optional(),
+          ...stepUpFields,
         })
-        .refine((b) => Object.keys(b).length > 0, { message: "nothing to change" }),
+        // Step-up fields (a passkey proof included) are not changes on their own.
+        .refine((b) => Object.keys(b).some((k) => !STEP_UP_KEYS.has(k)), {
+          message: "nothing to change",
+        }),
       req.body,
     );
     const before = mustUser(id);
-    let user = before;
-    if ((body.maxLibraries !== undefined || body.maxStorageBytes !== undefined) && deps.uploads) {
-      const res = deps.uploads.setAllowances(id, {
-        maxLibraries: body.maxLibraries,
-        maxStorageBytes: body.maxStorageBytes,
-      });
-      user = res.user;
-      h.audit(req, {
-        action: "user.update",
-        targetUserId: id,
-        details: {
-          ...(body.maxLibraries !== undefined
-            ? { maxLibraries: { from: res.before.maxLibraries, to: user.maxLibraries } }
-            : {}),
-          ...(body.maxStorageBytes !== undefined
-            ? { maxStorageBytes: { from: res.before.maxStorageBytes, to: user.maxStorageBytes } }
-            : {}),
-        },
-      });
+    if (body.isAdmin === true && !before.isAdmin) {
+      await requireStepUp(h, req, requireAdmin(req).user, proofFromBody(body), "admin.promote");
     }
-    // Disable/enable first: both can refuse (last admin) before anything else changes.
-    if (body.disabled === true && before.disabledAt === null) {
-      user = svc.users.disable(id);
-      h.audit(req, { action: "user.disable", targetUserId: id });
-    } else if (body.disabled === false && before.disabledAt !== null) {
-      user = svc.users.enable(id);
-      h.audit(req, { action: "user.enable", targetUserId: id });
-    }
-    if (body.musicRequests !== undefined || body.musicRequestsPerDay !== undefined) {
-      user = svc.users.update(id, {
-        musicRequests: body.musicRequests,
-        musicRequestsPerDay: body.musicRequestsPerDay,
-      });
-      h.audit(req, {
-        action: "user.music_requests",
-        targetUserId: id,
-        details: {
-          ...(body.musicRequests !== undefined
-            ? { musicRequests: { from: before.musicRequests, to: user.musicRequests } }
-            : {}),
-          ...(body.musicRequestsPerDay !== undefined
-            ? {
-                musicRequestsPerDay: {
-                  from: before.musicRequestsPerDay,
-                  to: user.musicRequestsPerDay,
-                },
-              }
-            : {}),
-        },
-      });
-    }
-    if (
-      body.displayName !== undefined ||
-      body.adminLabel !== undefined ||
-      body.isAdmin !== undefined ||
-      body.canUseDrive !== undefined ||
-      body.maxDriveLibraries !== undefined
-    ) {
-      user = svc.users.update(id, {
-        displayName: body.displayName,
-        adminLabel: body.adminLabel,
-        isAdmin: body.isAdmin,
-        canUseDrive: body.canUseDrive,
-        maxDriveLibraries: body.maxDriveLibraries,
-      });
-      h.audit(req, {
-        action: "user.update",
-        targetUserId: id,
-        details: {
-          ...(body.canUseDrive !== undefined
-            ? { canUseDrive: { from: before.canUseDrive, to: user.canUseDrive } }
-            : {}),
-          ...(body.maxDriveLibraries !== undefined
-            ? { maxDriveLibraries: { from: before.maxDriveLibraries, to: user.maxDriveLibraries } }
-            : {}),
-          ...(body.displayName !== undefined ? { displayName: user.displayName } : {}),
-          ...(body.adminLabel !== undefined
-            ? { adminLabel: { from: before.adminLabel, to: user.adminLabel } }
-            : {}),
-          ...(body.isAdmin !== undefined
-            ? { isAdmin: user.isAdmin, wasAdmin: before.isAdmin }
-            : {}),
-        },
-      });
-    }
+    // One transaction: a refused change (last admin) leaves nothing applied. Audit rows are
+    // written after it commits.
+    const audits: Parameters<typeof h.audit>[1][] = [];
+    const user = svc.transaction(() => {
+      let user = before;
+      if ((body.maxLibraries !== undefined || body.maxStorageBytes !== undefined) && deps.uploads) {
+        const res = deps.uploads.setAllowances(id, {
+          maxLibraries: body.maxLibraries,
+          maxStorageBytes: body.maxStorageBytes,
+        });
+        user = res.user;
+        audits.push({
+          action: "user.update",
+          targetUserId: id,
+          details: {
+            ...(body.maxLibraries !== undefined
+              ? { maxLibraries: { from: res.before.maxLibraries, to: user.maxLibraries } }
+              : {}),
+            ...(body.maxStorageBytes !== undefined
+              ? {
+                  maxStorageBytes: { from: res.before.maxStorageBytes, to: user.maxStorageBytes },
+                }
+              : {}),
+          },
+        });
+      }
+      if (body.disabled === true && before.disabledAt === null) {
+        user = svc.users.disable(id);
+        audits.push({ action: "user.disable", targetUserId: id });
+      } else if (body.disabled === false && before.disabledAt !== null) {
+        user = svc.users.enable(id);
+        audits.push({ action: "user.enable", targetUserId: id });
+      }
+      if (body.musicRequests !== undefined || body.musicRequestsPerDay !== undefined) {
+        user = svc.users.update(id, {
+          musicRequests: body.musicRequests,
+          musicRequestsPerDay: body.musicRequestsPerDay,
+        });
+        audits.push({
+          action: "user.music_requests",
+          targetUserId: id,
+          details: {
+            ...(body.musicRequests !== undefined
+              ? { musicRequests: { from: before.musicRequests, to: user.musicRequests } }
+              : {}),
+            ...(body.musicRequestsPerDay !== undefined
+              ? {
+                  musicRequestsPerDay: {
+                    from: before.musicRequestsPerDay,
+                    to: user.musicRequestsPerDay,
+                  },
+                }
+              : {}),
+          },
+        });
+      }
+      if (
+        body.displayName !== undefined ||
+        body.adminLabel !== undefined ||
+        body.isAdmin !== undefined ||
+        body.canUseDrive !== undefined ||
+        body.maxDriveLibraries !== undefined
+      ) {
+        user = svc.users.update(id, {
+          displayName: body.displayName,
+          adminLabel: body.adminLabel,
+          isAdmin: body.isAdmin,
+          canUseDrive: body.canUseDrive,
+          maxDriveLibraries: body.maxDriveLibraries,
+        });
+        audits.push({
+          action: "user.update",
+          targetUserId: id,
+          details: {
+            ...(body.canUseDrive !== undefined
+              ? { canUseDrive: { from: before.canUseDrive, to: user.canUseDrive } }
+              : {}),
+            ...(body.maxDriveLibraries !== undefined
+              ? {
+                  maxDriveLibraries: {
+                    from: before.maxDriveLibraries,
+                    to: user.maxDriveLibraries,
+                  },
+                }
+              : {}),
+            ...(body.displayName !== undefined ? { displayName: user.displayName } : {}),
+            ...(body.adminLabel !== undefined
+              ? { adminLabel: { from: before.adminLabel, to: user.adminLabel } }
+              : {}),
+            ...(body.isAdmin !== undefined
+              ? { isAdmin: user.isAdmin, wasAdmin: before.isAdmin }
+              : {}),
+          },
+        });
+      }
+      return user;
+    });
+    for (const a of audits) h.audit(req, a);
     return { user: userView(user) };
   });
 
+  /**
+   * Resets of the caller's own account go through /api/me (which asks for the password, and the
+   * code to turn 2FA off), never through the admin API.
+   */
+  const refuseSelf = (callerId: string, targetId: string, what: string) => {
+    if (callerId === targetId) {
+      throw new HttpError(
+        403,
+        "self_target_refused",
+        `use your own account settings to change your ${what}`,
+      );
+    }
+  };
+
   app.post<{ Params: { id: string } }>("/api/admin/users/:id/password-reset", async (req) => {
     const target = mustUser(parse(idParam, req.params.id));
+    const body = parse(stepUpBody, req.body);
+    const caller = requireAdmin(req).user;
+    refuseSelf(caller.id, target.id, "password");
+    await requireStepUp(h, req, caller, proofFromBody(body), "admin.password_reset");
     const { token, expiresAt } = svc.resets.create({
       userId: target.id,
-      createdBy: requireAdmin(req).user.id,
+      createdBy: caller.id,
     });
     h.audit(req, { action: "password.reset.create", targetUserId: target.id });
     const url = h.link(`/reset/${token}`);
@@ -247,6 +317,10 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
 
   app.post<{ Params: { id: string } }>("/api/admin/users/:id/totp-reset", async (req) => {
     const target = mustUser(parse(idParam, req.params.id));
+    const body = parse(stepUpBody, req.body);
+    const caller = requireAdmin(req).user;
+    refuseSelf(caller.id, target.id, "two-factor sign-in");
+    await requireStepUp(h, req, caller, proofFromBody(body), "admin.totp_reset");
     svc.mfa.adminReset(target.id);
     h.audit(req, { action: "totp.reset", targetUserId: target.id });
     return { ok: true };
@@ -260,7 +334,8 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
       targetUserId: target.id,
       details: { all: true, revoked },
     });
-    return { revoked };
+    // Passkeys still sign in after this: say how many, so the admin can review them.
+    return { revoked, passkeysRemaining: passkeysRemaining(h, target.id) };
   });
 
   // --- invites ---------------------------------------------------------------------------------
@@ -322,11 +397,16 @@ export function adminRoutes(app: HttpApp, h: HttpContext): void {
         musicRequests: z.enum(MUSIC_REQUEST_MODES).optional(),
         musicRequestsPerDay: requestsPerDay.optional(),
         note: z.string().trim().max(200).nullable().optional(),
+        ...stepUpFields,
       }),
       req.body,
     );
+    const caller = requireAdmin(req).user;
+    if (body.makeAdmin === true) {
+      await requireStepUp(h, req, caller, proofFromBody(body), "admin.invite_admin");
+    }
     const { invite, code } = svc.invites.create({
-      createdBy: requireAdmin(req).user.id,
+      createdBy: caller.id,
       expiresInHours: body.expiresInHours,
       maxUses: body.maxUses,
       makeAdmin: body.makeAdmin,

@@ -481,7 +481,8 @@ export function createBuilder(d: BuilderDeps) {
       };
       try {
         const p = queue.run(key, () => runTrack(share, st));
-        void p.finally(done);
+        // `p.finally(done)` would make a second promise that rejects unhandled when `p` does.
+        p.then(done, done);
         return p;
       } catch (err) {
         done();

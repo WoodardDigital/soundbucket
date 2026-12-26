@@ -294,7 +294,7 @@ export function episodeRoutes(
     );
 
   app.post<{ Params: { id: string } }>("/api/episodes/:id/audio", async (req, reply) => {
-    const { session } = requireUser(req);
+    const { user } = requireUser(req);
     const id = parse(idParam, req.params.id);
     const row = audioContext(req, id);
     if (!p.env.cfg.enabled) {
@@ -312,8 +312,9 @@ export function episodeRoutes(
     }
     const reason = p.cache.failure(ep);
     if (reason) throw failed(reason);
-    // Only a request that would start a new download+build counts against the per-session limit.
-    const r = h.svc.rateLimiters.audioBuild.hit(session.id);
+    // Only a request that would start a new download+build counts against the per-user limit (a new
+    // session does not reset it).
+    const r = h.svc.rateLimiters.audioBuild.hit(user.id);
     if (!r.allowed) h.refuse(req, "audio_build", r.retryAfterSec);
     p.cache.prepare(ep);
     return reply.code(202).send({ state: "preparing", bytesDone: 0 });

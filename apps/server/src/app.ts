@@ -4,13 +4,13 @@ import { existsSync, mkdirSync } from "node:fs";
 import { Cron } from "croner";
 import { sql } from "drizzle-orm";
 import { type AuthServices, createAuthServices } from "./auth/services.js";
-import { preMigrationSnapshot } from "./backup/premigrate.js";
+import { preMigrationSnapshot, writeLocalSnapshot } from "./backup/premigrate.js";
 import { restoreBackup } from "./backup/restore.js";
 import { BackupService, seedBackupMetrics } from "./backup/service.js";
 import type { BackupStore } from "./backup/store.js";
 import { type Config, loadConfig } from "./config.js";
 import { openDatabase } from "./db/client.js";
-import { migrate } from "./db/migrate.js";
+import { assertSchemaNotNewer, migrate } from "./db/migrate.js";
 import { isScannable } from "./db/schema.js";
 import { attachDriveRuntime, createDrive, type DriveOptions } from "./drive/index.js";
 import { parseLibraryConfig } from "./drive/lib-config.js";
@@ -73,7 +73,7 @@ export interface StartOptions {
   /** Override the ffprobe probe (tests). */
   probe?: () => Promise<FfprobeStatus>;
   catchUpDelayMs?: number;
-  /** How long shutdown waits for a running backup/verify before closing the DB. Default 20 s. */
+  /** Overrides `SB_SHUTDOWN_DEADLINE_MS`, the total time shutdown may take (tests). */
   shutdownTimeoutMs?: number;
   /** Override the configured backup store (tests). */
   backupStore?: BackupStore;
@@ -112,6 +112,33 @@ export interface RunningApp {
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * Deleting a library an admin created also drops every member's progress, bookmarks, likes and
+ * playlist entries for it (play history stays), and a re-added library gets new ids. Take a local
+ * snapshot first so a mistaken delete can be undone from it; if the snapshot fails, the delete is
+ * refused. Wraps every caller (admin and owner routes, purge, Drive).
+ */
+export function guardLibraryDelete(
+  auth: Pick<AuthServices, "libraries">,
+  snapshot: (label: string) => string,
+): void {
+  const libs = auth.libraries;
+  const remove = libs.delete.bind(libs);
+  libs.delete = (id: string) => {
+    const lib = libs.get(id);
+    if (lib && lib.ownerUserId === null) {
+      try {
+        snapshot("pre-library-delete");
+      } catch (err) {
+        throw new Error(
+          `refusing to delete library ${id}: pre-delete snapshot failed: ${errMsg(err)}`,
+        );
+      }
+    }
+    return remove(id);
+  };
+}
+
 /** Full startup sequence for `serve`. Throws (after cleaning up) if any step fails. */
 export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
   const config = loadConfig(opts.env ?? process.env);
@@ -129,6 +156,42 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
         logger.error({ err: errMsg(err) }, "cleanup failed");
       }
     }
+  };
+
+  // One deadline for the whole shutdown, set when it starts: it must end inside the stop grace
+  // period (Compose 30 s, Kubernetes 45 s), so no step may wait on its own clock.
+  const deadlineMs = opts.shutdownTimeoutMs ?? config.shutdownDeadlineMs;
+  let deadlineAt = Number.POSITIVE_INFINITY;
+  const remaining = () => Math.max(0, deadlineAt - Date.now());
+  const sleep = (ms: number) =>
+    new Promise<void>((r) => {
+      if (Number.isFinite(ms)) setTimeout(r, ms).unref();
+    });
+  // Background work that shutdown waits for, all at once and bounded by the deadline. A little
+  // time is kept back for cutting connections, the usage flush and the WAL checkpoint.
+  const drains: { name: string; run: (budgetMs: number) => Promise<unknown> }[] = [];
+  let drained: Promise<void> | null = null;
+  const drainAll = () => {
+    drained ??= (async () => {
+      const budget = Math.max(0, remaining() - Math.min(5_000, deadlineMs / 5));
+      const pending = new Set(drains.map((d) => d.name));
+      const all = Promise.allSettled(
+        drains.map(async (d) => {
+          try {
+            await d.run(budget);
+          } catch (err) {
+            logger.error({ err: errMsg(err), step: d.name }, "shutdown step failed");
+          } finally {
+            pending.delete(d.name);
+          }
+        }),
+      );
+      await Promise.race([all, sleep(budget)]);
+      if (pending.size > 0) {
+        logger.warn({ steps: [...pending] }, "shutdown deadline reached; not waiting any longer");
+      }
+    })();
+    return drained;
   };
 
   try {
@@ -224,6 +287,16 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       },
     });
 
+    // An older image on a newer database (rollback, pinned tag) would misread or rewrite rows.
+    assertSchemaNotNewer(opened.sqlite, {
+      allowDowngrade: config.allowSchemaDowngrade,
+      warn: (msg) => logger.warn(msg),
+    });
+    // Runs after every later cleanup (reverse order), before the DB closes. Normally the HTTP
+    // step below has already run it.
+    cleanups.push(() => drainAll());
+    // Refuse new backup work and let a running backup/verify finish within the budget.
+    drains.push({ name: "backup", run: (ms) => service.close(ms) });
     const snapshot = preMigrationSnapshot({
       sqlite: opened.sqlite,
       dataDir: config.dataDir,
@@ -244,6 +317,17 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
     seedBackupMetrics(opened.sqlite, metrics);
 
     const auth = createAuthServices({ db: opened.db, config, metrics, now: opts.authClock });
+    guardLibraryDelete(auth, (label) => {
+      const path = writeLocalSnapshot({
+        sqlite: opened.sqlite,
+        dataDir: config.dataDir,
+        label,
+        now,
+        logger,
+      });
+      logger.info({ snapshotPath: path }, "wrote local snapshot before deleting a library");
+      return path;
+    });
 
     // Phase 6: Google Drive connections. Nothing leaves the process until a user connects one.
     const drive = createDrive({
@@ -314,6 +398,10 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       probeConcurrency: config.scan.probeConcurrency,
       probeTimeoutMs: config.scan.probeTimeoutSeconds * 1000,
       missingGraceMs: config.scan.missingGraceHours * 3_600_000,
+      purgeHold: {
+        percent: config.scan.purgeHoldPercent,
+        minFiles: config.scan.purgeHoldMinFiles,
+      },
       ffprobePath: config.scan.ffprobePath,
       ffmpegPath: config.scan.ffmpegPath,
       artDir: config.artDir,
@@ -481,12 +569,7 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
     const requeued = uploads.recover();
     if (requeued > 0)
       logger.info({ requeued }, "re-queued upload sessions interrupted by shutdown");
-    cleanups.push(async () => {
-      await Promise.race([
-        uploads.close(),
-        new Promise((r) => setTimeout(r, opts.shutdownTimeoutMs ?? 20_000).unref()),
-      ]);
-    });
+    drains.push({ name: "uploads", run: () => uploads.close() });
     // Optional MusicBrainz / Cover Art Archive enrichment. With the setting off nothing is created,
     // so the code path (and any outbound request) is never reached.
     let enricher: MusicBrainzEnricher | null = null;
@@ -544,32 +627,17 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       tools: { ffmpegPath: config.scan.ffmpegPath, ffprobePath: config.scan.ffprobePath },
       version,
     });
-    cleanups.push(async () => {
-      await Promise.race([
-        shares.idle(),
-        new Promise((r) => setTimeout(r, opts.shutdownTimeoutMs ?? 20_000).unref()),
-      ]);
-    });
+    drains.push({ name: "shares", run: () => shares.idle() });
     const recovered = podcasts.recoverInterrupted();
     if (recovered > 0)
       logger.info({ recovered }, "re-queued podcast copies interrupted by shutdown");
-    cleanups.push(async () => {
-      // Let background podcast work (preserve, covers) settle, bounded, before the DB closes.
-      await Promise.race([
-        podcasts.idle(),
-        new Promise((r) => setTimeout(r, opts.shutdownTimeoutMs ?? 20_000).unref()),
-      ]);
-    });
+    // Let background podcast work (preserve, covers) settle, bounded, before the DB closes.
+    drains.push({ name: "podcasts", run: () => podcasts.idle() });
     const interrupted = scans.recoverInterrupted();
     if (interrupted > 0)
       logger.info({ interrupted }, "marked scans interrupted by the last shutdown");
-    cleanups.push(async () => {
-      // Stop starting queued scans and let a running one finish (bounded) before the DB closes.
-      await Promise.race([
-        scans.close(),
-        new Promise((r) => setTimeout(r, opts.shutdownTimeoutMs ?? 20_000).unref()),
-      ]);
-    });
+    // Stop starting queued scans and let a running one finish (bounded) before the DB closes.
+    drains.push({ name: "scans", run: () => scans.close() });
     const startScans = (trigger: "schedule" | "startup") => {
       for (const lib of auth.libraries.list().sort((a, b) => a.createdAt - b.createdAt)) {
         // Drive libraries leave the 6-hourly full scan: the changes poll and the weekly run cover them.
@@ -689,14 +757,17 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
             : undefined,
       }),
     });
-    cleanups.push(() => server.close());
-    const address = await server.listen({ host: config.host, port: config.port });
-
-    // Cleanups unwind in reverse: scheduler stop, then this, then HTTP and the DB. Refuse new
-    // backup work and let a running backup/verify finish (bounded) before the DB is closed.
     cleanups.push(async () => {
-      await service.close(opts.shutdownTimeoutMs ?? 20_000);
+      // Stop taking requests first (new connections refused, idle keep-alive sockets closed), then
+      // wait for background work, then cut what is still open: an active stream must not hold
+      // shutdown past the deadline.
+      const closed = server.close();
+      server.server.closeIdleConnections();
+      await drainAll();
+      server.server.closeAllConnections();
+      await Promise.race([closed, sleep(remaining())]);
     });
+    const address = await server.listen({ host: config.host, port: config.port });
     const scheduler = new Scheduler({
       backup: service,
       logger,
@@ -709,7 +780,10 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       housekeeping: {
         run: () => {
           const removed = auth.housekeeping.run();
-          void podcasts.housekeeping(); // audio-cache expiry and the retention sweep
+          // Audio-cache expiry and the retention sweep; it logs its own failures.
+          podcasts.housekeeping().catch((err) => {
+            logger.error({ err: errMsg(err) }, "podcast housekeeping failed");
+          });
           return removed;
         },
       },
@@ -725,9 +799,10 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
     scheduler.start();
     // With read-only S3 the janitor still runs for Drive staging (Drive has its own read-only switch).
     if (!uploads.runtime.readOnly || drive.uploads) {
-      const janitorJob = new Cron(config.uploads.janitorCron, { protect: true }, () => {
-        void uploads.janitor.run();
-      });
+      // Returning the promise lets croner's `protect` skip a tick while a pass is still running.
+      const janitorJob = new Cron(config.uploads.janitorCron, { protect: true }, () =>
+        uploads.janitor.run(),
+      );
       cleanups.push(() => void janitorJob.stop());
       void uploads.janitor.run({ startup: true });
     }
@@ -777,20 +852,72 @@ export async function startApp(opts: StartOptions = {}): Promise<RunningApp> {
       metrics,
       lidarr,
       stop: () => {
+        if (!stopping) deadlineAt = Date.now() + deadlineMs;
         stopping ??= unwind();
         return stopping;
       },
     };
   } catch (err) {
+    deadlineAt = Date.now() + deadlineMs;
     await unwind();
     throw err;
   }
+}
+
+export interface ProcessErrorDeps {
+  logger: Logger;
+  metrics: Pick<Metrics, "processErrors">;
+  stop: () => Promise<void>;
+  exit: (code: number) => void;
+  /** Hard cap on the graceful stop after an uncaught exception. Default 10 s. */
+  stopTimeoutMs?: number;
+}
+
+/**
+ * Process-wide error handlers. An unhandled rejection is logged and counted, and the process
+ * keeps running: it is the only replica, and Node's default (exit) would drop every stream with
+ * no log line tied to the cause. An uncaught exception leaves state unknown, so it is logged,
+ * counted, and followed by a bounded graceful stop and exit code 1.
+ */
+export function installProcessErrorHandlers(proc: NodeJS.EventEmitter, deps: ProcessErrorDeps) {
+  const { logger, metrics } = deps;
+  const onRejection = (reason: unknown) => {
+    metrics.processErrors.inc({ kind: "rejection" });
+    logger.error(
+      { err: errMsg(reason), stack: reason instanceof Error ? reason.stack : undefined },
+      "unhandled promise rejection (kept running)",
+    );
+  };
+  let crashing = false;
+  const onException = (err: unknown) => {
+    metrics.processErrors.inc({ kind: "exception" });
+    logger.fatal(
+      { err: errMsg(err), stack: err instanceof Error ? err.stack : undefined },
+      "uncaught exception; shutting down",
+    );
+    if (crashing) return;
+    crashing = true;
+    const cap = new Promise<void>((r) => setTimeout(r, deps.stopTimeoutMs ?? 10_000).unref());
+    void Promise.race([deps.stop().catch(() => undefined), cap]).finally(() => deps.exit(1));
+  };
+  proc.on("unhandledRejection", onRejection);
+  proc.on("uncaughtException", onException);
+  return () => {
+    proc.off("unhandledRejection", onRejection);
+    proc.off("uncaughtException", onException);
+  };
 }
 
 /** `serve`: start, then shut down gracefully on SIGTERM/SIGINT (second signal forces exit). */
 export async function runServe(opts: StartOptions = {}): Promise<void> {
   const app = await startApp(opts);
   const log = app.logger;
+  installProcessErrorHandlers(process, {
+    logger: log,
+    metrics: app.metrics,
+    stop: () => app.stop(),
+    exit: (code) => process.exit(code),
+  });
   let signalled = false;
   const onSignal = (sig: string) => {
     if (signalled) {

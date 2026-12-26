@@ -6,6 +6,7 @@ import { BackupService, NoBackupsError } from "./backup/service.js";
 import { CliFailure, EXIT_CONFIG, EXIT_FAILURE, EXIT_OK } from "./cli-errors.js";
 import { registerImportCommand } from "./cli-import.js";
 import { registerLidarrCommands } from "./cli-lidarr.js";
+import { registerOpsCommands } from "./cli-ops.js";
 import { registerUserCommands, type UserCliIo } from "./cli-users.js";
 import { type Config, ConfigError, loadConfig, redactConfig } from "./config.js";
 import { openDatabase } from "./db/client.js";
@@ -249,6 +250,7 @@ export function buildProgram(io: CliIo): Command {
   registerUserCommands(program, io);
   registerImportCommand(program, io);
   registerLidarrCommands(program, io);
+  registerOpsCommands(program, io);
 
   return program;
 }

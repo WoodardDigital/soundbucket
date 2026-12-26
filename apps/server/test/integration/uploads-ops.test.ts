@@ -624,7 +624,7 @@ describe("allowances", () => {
     expect(me.libraries[0]).toMatchObject({ canUpload: true, owned: false });
     const adminInv = await app.call("POST", "/api/admin/invites", {
       cookie: root.cookie,
-      body: { makeAdmin: true, maxStorageBytes: 5 },
+      body: { makeAdmin: true, maxStorageBytes: 5, currentPassword: pw }, // step-up for admin invites
     });
     const acode = String(adminInv.json.url).split("/").pop();
     const a2 = await app.call("POST", `/api/invites/${acode}/accept`, {

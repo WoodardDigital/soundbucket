@@ -8,7 +8,7 @@ import {
 } from "@soundbucket/api";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { type Db, immediate } from "../db/client.js";
+import { changeMark, type Db, immediate } from "../db/client.js";
 import { type Random, systemRandom } from "./rng.js";
 import type { MusicScope, MusicService } from "./service.js";
 import { assertRulesInScope, bind, compile } from "./smart-rules.js";
@@ -24,6 +24,9 @@ export class PlaylistError extends Error {
     this.name = "PlaylistError";
   }
 }
+
+/** Longest a smart playlist's list summary (count, duration) is reused while the database is unchanged. */
+export const SMART_SUMMARY_CACHE_MS = 30_000;
 
 export interface PlaylistLimits {
   maxPerUser: number;
@@ -132,8 +135,9 @@ export function createPlaylistService(deps: {
     if (scope.libraryIds.length === 0) return out;
     for (let i = 0; i < ids.length; i += 400) {
       const part = ids.slice(i, i + 400);
+      // `+`: primary-key lookups, never a library scan (see trackScopeById in service.ts).
       for (const r of db.all<{ id: string }>(
-        sql`SELECT t.id FROM tracks t JOIN files tf ON tf.id = t.file_id WHERE t.id IN (${list(part)}) AND t.library_id IN (${list(scope.libraryIds)}) AND ${TRACK_VISIBLE}`,
+        sql`SELECT t.id FROM tracks t JOIN files tf ON tf.id = t.file_id WHERE t.id IN (${list(part)}) AND +t.library_id IN (${list(scope.libraryIds)}) AND ${TRACK_VISIBLE}`,
       ))
         out.add(r.id);
     }
@@ -191,6 +195,43 @@ export function createPlaylistService(deps: {
     return { ids, total, tracks };
   }
 
+  /**
+   * A smart playlist's count and duration for list views: the same compiled match, order and limit
+   * as `runSmart`, summed in SQL, without the total count or building track summaries.
+   */
+  function smartSummary(
+    userId: string,
+    scope: MusicScope,
+    rules: SmartRules,
+    seed: number,
+  ): { n: number; d: number } {
+    // Reused only while nothing was written (a play, a like, a scan or an edit all move the mark),
+    // and for at most SMART_SUMMARY_CACHE_MS so time-relative rules ("added in the last 7 days") move on.
+    const key = `${userId}|${[...scope.libraryIds].sort().join(",")}|${seed}|${JSON.stringify(rules)}`;
+    const mark = changeMark(db);
+    const t = now();
+    const hit = summaries.get(key);
+    if (hit && hit.mark === mark && t - hit.at < SMART_SUMMARY_CACHE_MS) return hit.v;
+    const v = evalSmartSummary(userId, scope, rules, seed);
+    if (summaries.size >= 500) summaries.clear();
+    summaries.set(key, { v, mark, at: t });
+    return v;
+  }
+  const summaries = new Map<string, { v: { n: number; d: number }; mark: string; at: number }>();
+
+  function evalSmartSummary(
+    userId: string,
+    scope: MusicScope,
+    rules: SmartRules,
+    seed: number,
+  ): { n: number; d: number } {
+    const started = timer();
+    const c = compile(rules, scope, userId, now(), seed);
+    const r = db.get<{ n: number; d: number }>(bind(c.summarySql, c.params));
+    deps.onSmartEval?.((timer() - started) / 1000);
+    return { n: r?.n ?? 0, d: r?.d ?? 0 };
+  }
+
   const storedOf = (row: PlaylistRow): z.infer<typeof StoredRules> => {
     const parsed = StoredRules.safeParse(row.rules_json ? JSON.parse(row.rules_json) : null);
     if (!parsed.success) throw new PlaylistError(500, "invalid_rules", "stored rules are invalid");
@@ -203,13 +244,13 @@ export function createPlaylistService(deps: {
   function summary(row: PlaylistRow, userId: string, scope: MusicScope): PlaylistSummary {
     if (row.kind === "smart") {
       const stored = storedOf(row);
-      const { tracks } = runSmart(userId, scope, rulesOf(stored), stored.seed);
+      const { n, d } = smartSummary(userId, scope, rulesOf(stored), stored.seed);
       return {
         id: row.id,
         name: row.name,
         kind: "smart",
-        trackCount: tracks.length,
-        durationMs: tracks.reduce((n, t) => n + t.durationMs, 0),
+        trackCount: n,
+        durationMs: d,
         updatedAt: row.updated_at,
         ...coverFields(scope, row),
       };

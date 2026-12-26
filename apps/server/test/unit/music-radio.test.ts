@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { RadioResponse, type TrackSummary } from "@soundbucket/api";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRadioService,
   decodeSession,
@@ -28,6 +28,18 @@ import {
   play,
   scopeOf,
 } from "../helpers/personal-world.js";
+
+// Radio scoring draws a jitter value per candidate and breaks ties by id. Random UUIDs made a
+// "this track is not boosted" check depend on which ids a run happened to get, so give every row a
+// predictable id: the same seeds then always give the same radio.
+vi.mock("node:crypto", async (orig) => {
+  const real = await orig<typeof import("node:crypto")>();
+  let n = 0;
+  return {
+    ...real,
+    randomUUID: () => `00000000-0000-4000-8000-${(++n).toString(16).padStart(12, "0")}`,
+  };
+});
 
 let w: PersonalWorld | undefined;
 afterEach(async () => {
@@ -504,24 +516,34 @@ describe("radio", () => {
     });
 
     it("lets 3 members move a pair up the radio but not 2", async () => {
-      for (const [members, shows] of [
-        [2, false],
-        [3, true],
-      ] as const) {
+      // A radio can pull an unrelated track in as filler, so "C is absent" cannot tell "not boosted"
+      // from "not picked". Instead compare with a server where nobody played the pair: with 2 members
+      // the list must be exactly the same for every seed (the pair changes nothing), with 3 it must
+      // differ and carry C. Titles are compared because ids differ between the servers.
+      const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+      const runs = async (members: number) => {
         const s = await scenario(members);
-        for (const seed of [3, 4, 5]) {
+        const out = SEEDS.map((seed) => {
           const svc = s.service(seed);
-          // member `a` has also played them: use a member who did NOT take part, so only the aggregate counts
-          const viewer = "e";
-          const r = svc.svc.next(s.u(viewer).id, svc.scope, {
+          // Member `e` took part in none of these cases, so only the aggregate counts.
+          const r = svc.svc.next(s.u("e").id, svc.scope, {
             seed: { type: "track", id: s.S },
             limit: 8,
           });
-          expect(ids({ ...r }).includes(s.C), `${members} members, rng ${seed}`).toBe(shows);
-        }
+          return { titles: r.tracks.map((t) => t.title), hasC: ids({ ...r }).includes(s.C) };
+        });
         await s.env.cleanup();
         w = undefined;
-      }
+        return { out };
+      };
+      const none = await runs(0);
+      const two = await runs(2);
+      const three = await runs(3);
+      SEEDS.forEach((seed, i) => {
+        expect(two.out[i]?.titles, `2 members, rng ${seed}`).toEqual(none.out[i]?.titles);
+        expect(three.out[i]?.hasC, `3 members, rng ${seed}`).toBe(true);
+        expect(three.out[i]?.titles, `3 members, rng ${seed}`).not.toEqual(none.out[i]?.titles);
+      });
     });
 
     it("a member's own sessions count for that member only (+2 per session), chained by 30-minute gaps", async () => {

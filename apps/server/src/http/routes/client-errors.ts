@@ -20,7 +20,7 @@ export function clientErrorRoutes(app: HttpApp, h: HttpContext): void {
     "/api/client-errors",
     { bodyLimit: BODY_LIMIT, config: { public: true } },
     async (req, reply) => {
-      const key = req.auth ? `s:${req.auth.session.id}` : `ip:${h.clientIp(req)}`;
+      const key = req.auth ? `s:${req.auth.session.id}` : `ip:${h.rateKey(req)}`;
       const r = svc.rateLimiters.clientErrors.hit(key);
       if (!r.allowed) h.refuse(req, "client_errors", r.retryAfterSec);
 

@@ -6,6 +6,7 @@ import {
   createPlaysService,
   PlayInputError,
   playThresholdMs,
+  SHORTCUT_PLAYS,
 } from "../../src/music/plays.js";
 import { createMusicService, type MusicScope } from "../../src/music/service.js";
 import { MAX_LISTENED_MS } from "../../src/progress/lww.js";
@@ -229,5 +230,26 @@ describe("plays service (temp DB)", () => {
     expect(plays.shortcuts(userId, scope, [libraryId], 2)).toHaveLength(2);
     expect(plays.shortcuts(userId, scope, [])).toEqual([]);
     expect(tiles.every((t) => !("at" in t))).toBe(true);
+  });
+
+  it("shortcuts group only the newest plays and never delete older history", () => {
+    const b = seedAlbum(env, { libraryId, title: "Second", tracks: [{ title: "x" }] });
+    const ins = env.opened.sqlite.prepare(
+      "INSERT INTO play_history (user_id, target_type, target_id, started_at, listened_ms, device_id, context_type, context_id) VALUES (?, 'track', ?, ?, 60000, 'dev', 'album', ?)",
+    );
+    const t0 = env.clock.t - 10_000_000;
+    // One old play of album a, then SHORTCUT_PLAYS newer plays of album b.
+    ins.run(userId, a.trackIds[0], t0, a.itemId);
+    for (let i = 1; i <= SHORTCUT_PLAYS; i++) ins.run(userId, b.trackIds[0], t0 + i, b.itemId);
+    expect(plays.shortcuts(userId, scope, [libraryId]).map((t) => t.id)).toEqual([b.itemId]);
+    // One more recent play of a brings it back.
+    ins.run(userId, a.trackIds[0], t0 + SHORTCUT_PLAYS + 1, a.itemId);
+    expect(plays.shortcuts(userId, scope, [libraryId]).map((t) => t.id)).toEqual([
+      a.itemId,
+      b.itemId,
+    ]);
+    expect(env.opened.db.get<{ n: number }>(sql`SELECT count(*) AS n FROM play_history`)?.n).toBe(
+      SHORTCUT_PLAYS + 2,
+    );
   });
 });

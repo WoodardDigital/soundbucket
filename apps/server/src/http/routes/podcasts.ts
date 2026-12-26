@@ -58,10 +58,10 @@ export function podcastRoutes(
   const p = m.podcasts;
   const q = p.queries;
 
-  /** Management writes are limited per session (20 a minute). */
+  /** Management writes are limited per user (20 a minute), so extra logins do not add allowance. */
   const feedLimit = (req: Parameters<typeof requireUser>[0]) => {
-    const { session } = requireUser(req);
-    const r = h.svc.rateLimiters.feedWrite.hit(session.id);
+    const { user } = requireUser(req);
+    const r = h.svc.rateLimiters.feedWrite.hit(user.id);
     if (!r.allowed) h.refuse(req, "feed_write", r.retryAfterSec);
   };
 
@@ -133,15 +133,14 @@ export function podcastRoutes(
   });
 
   app.get("/api/podcasts/discover", async (req) => {
-    const { user, session } = requireUser(req);
+    const { user } = requireUser(req);
     const query = parse(discoverQuery, req.query);
     const scope = podcastScope(h, req);
     if (scope.libraryIds.length === 0) throw notFound("library");
     p.service.requireEnabled();
     if (!p.env.cfg.searchEnabled) throw notFound("discovery");
-    const r = h.svc.rateLimiters.discoverSearch.hit(session.id);
+    const r = h.svc.rateLimiters.discoverSearch.hit(user.id);
     if (!r.allowed) h.refuse(req, "discover_search", r.retryAfterSec);
-    void user;
     return p.discover.search(query.q, query.limit);
   });
 
@@ -245,6 +244,23 @@ export function podcastRoutes(
     // else's refresh only polls the feed, as the schedule would.
     p.service.refresh(id, { retryFailed: isDriveOwnerOrBucket(h, user, ref.libraryId) });
     return reply.code(202).send({ queued: true });
+  });
+
+  // Queue what a GUID-churn refresh held back (additive; see docs/OPERATIONS.md).
+  app.post<{ Params: { id: string } }>("/api/podcasts/:id/held/release", async (req) => {
+    const id = parse(idParam, req.params.id);
+    const body = parse(
+      z.object({ limit: z.number().int().min(1).max(100_000).optional() }),
+      req.body ?? {},
+    );
+    const { ref } = managed(req, id);
+    requireDriveOwnerForWrites(h, requireUser(req).user, ref.libraryId);
+    const queued = p.service.releaseHeld(id, body.limit);
+    h.audit(req, {
+      action: "podcast.update",
+      details: { libraryId: ref.libraryId, podcastId: id, releasedHeld: queued },
+    });
+    return { queued, stillHeld: p.service.heldEpisodes(id) };
   });
 
   app.post<{ Params: { id: string } }>("/api/podcasts/:id/preserved/clear", async (req) => {

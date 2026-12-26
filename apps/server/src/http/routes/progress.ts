@@ -76,8 +76,10 @@ export function progressRoutes(
     const { user } = requireUser(req);
     const q = parse(progressQuery, req.query);
     const libIds = accessibleIds(app, req);
-    const visible = m.items.visibleIds(libIds);
     const rows = m.progress.listProgress(user.id, null, q.updatedSince);
+    // Check visibility only for the returned targets, not every item the member can reach.
+    const itemIds = rows.filter((r) => r.targetType !== "episode").map((r) => r.targetId);
+    const visible = itemIds.length > 0 ? m.items.visibleIds(libIds, itemIds) : new Set<string>();
     const episodeIds = rows.filter((r) => r.targetType === "episode").map((r) => r.targetId);
     const visibleEpisodes =
       episodeIds.length > 0 && m.podcasts
@@ -94,12 +96,12 @@ export function progressRoutes(
   app.get("/api/bookmarks", async (req) => {
     const { user } = requireUser(req);
     const q = parse(progressQuery, req.query);
-    const visible = m.items.visibleIds(accessibleIds(app, req));
-    return {
-      bookmarks: m.progress
-        .listBookmarksSince(user.id, q.updatedSince)
-        .filter((b) => visible.has(b.itemId)),
-    };
+    const rows = m.progress.listBookmarksSince(user.id, q.updatedSince);
+    if (rows.length === 0) return { bookmarks: [] };
+    const visible = m.items.visibleIds(accessibleIds(app, req), [
+      ...new Set(rows.map((b) => b.itemId)),
+    ]);
+    return { bookmarks: rows.filter((b) => visible.has(b.itemId)) };
   });
 
   app.put<{ Params: { id: string } }>("/api/bookmarks/:id", async (req) => {

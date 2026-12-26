@@ -1,5 +1,5 @@
 import type { Config } from "../config.js";
-import type { Db } from "../db/client.js";
+import { type Db, immediate } from "../db/client.js";
 import type { Metrics } from "../metrics.js";
 import { type AuditService, createAudit } from "./audit.js";
 import { type ChallengesService, createChallenges } from "./challenges.js";
@@ -7,9 +7,12 @@ import { type Clock, systemClock } from "./clock.js";
 import { createSecrets, type Secrets } from "./crypto.js";
 import { createHousekeeping, type Housekeeping } from "./housekeeping.js";
 import { createInvites, type InvitesService } from "./invites.js";
+import { legacyCookieCutover } from "./legacy-cookie.js";
 import { createLibraries, type LibrariesService } from "./libraries.js";
 import { createMfa, type MfaService } from "./mfa.js";
 import { createOAuth, type OAuthService } from "./oauth.js";
+import { createPasskeyCeremonies, type PasskeyCeremonies } from "./passkey-ceremonies.js";
+import { createPasskeys, type PasskeysService } from "./passkeys.js";
 import { type AuthRateLimiters, createAuthRateLimiters } from "./rate-limit.js";
 import { createResets, type ResetsService } from "./resets.js";
 import { createSessions, type SessionsService } from "./sessions.js";
@@ -27,11 +30,24 @@ export interface AuthServices {
   libraries: LibrariesService;
   /** Phase 9a: OAuth grants and tokens for the MCP endpoint. */
   oauth: OAuthService;
+  /** WebAuthn credentials (rows) and the in-memory ceremonies (challenges) of passkeys. */
+  passkeys: PasskeysService;
+  passkeyCeremonies: PasskeyCeremonies;
   audit: AuditService;
   setup: SetupService;
   housekeeping: Housekeeping;
   rateLimiters: AuthRateLimiters;
+  /**
+   * When this server first ran with the end date for the legacy `sb_session` cookie name (see
+   * `legacyCookieAllowed`). Recorded once in `app_settings`.
+   */
+  legacyCookieCutoverAt: number;
   now: Clock;
+  /**
+   * Run several service calls as one IMMEDIATE transaction (their own transactions nest as
+   * savepoints): a throw anywhere undoes all of them. Synchronous work only.
+   */
+  transaction<T>(fn: () => T): T;
 }
 
 export interface AuthServicesDeps {
@@ -95,6 +111,8 @@ export function createAuthServices({
       maxDays: config.auth.sessionMaxDays,
       adminEnabled: () => config.mcp?.admin ?? true,
     }),
+    passkeys: createPasskeys({ db, now }),
+    passkeyCeremonies: createPasskeyCeremonies(now),
     audit,
     setup: createSetup({ db, now }),
     housekeeping: createHousekeeping({
@@ -104,6 +122,8 @@ export function createAuthServices({
       auditRetentionDays: config.auth.auditRetentionDays,
     }),
     rateLimiters: createAuthRateLimiters(now),
+    legacyCookieCutoverAt: legacyCookieCutover(db, now()),
     now,
+    transaction: (fn) => immediate(db, () => fn()),
   };
 }

@@ -1,14 +1,22 @@
-import { type UserPreferences, UserPreferencesPatch } from "@soundbucket/api";
+import { PasskeyProof, type UserPreferences, UserPreferencesPatch } from "@soundbucket/api";
 import { z } from "zod";
 import { requireUser } from "../../auth/authorize.js";
 import { DecryptError } from "../../auth/crypto.js";
-import { hashPassword, validatePassword, verifyPassword } from "../../auth/password.js";
+import { MAX_PASSKEYS } from "../../auth/passkeys.js";
+import { hashPassword, validatePassword } from "../../auth/password.js";
+import {
+  hasUsablePasskey,
+  passkeysRemaining,
+  stepUpRequired,
+  verifyPasskeyProof,
+} from "../../auth/step-up.js";
 import type { Session, User } from "../../db/schema.js";
 import type { HttpContext } from "../context.js";
 import { HttpError, notFound, parse } from "../errors.js";
 import { type HttpApp, totpRequired } from "../session.js";
 
 const passwordField = z.string().min(1).max(1024);
+const codeField = z.string().min(1).max(32);
 
 const sessionView = (s: Session, currentId: string) => ({
   id: s.id,
@@ -56,15 +64,44 @@ export function readPreferences(
 export function meRoutes(app: HttpApp, h: HttpContext): void {
   const { svc, config } = h;
 
+  type Req = Parameters<typeof requireUser>[0];
+
+  /** Audit a failed re-check (throttled per user, so guessing leaves a trail but no flood). */
+  const stepUpFailed = (req: Req, userId: string, purpose: string, factor: "password" | "totp") =>
+    h.auditFailure(req, `stepup.fail\u0000${userId}`, {
+      action: "stepup.fail",
+      targetUserId: userId,
+      details: { purpose, factor },
+    });
+
+  /**
+   * A passkey proof for a sensitive action: stands for the password and the TOTP code together.
+   * Fails with 403 `invalid_passkey` (rate limited like a wrong password), audits `stepup.ok`.
+   */
+  async function confirmPasskey(req: Req, proof: PasskeyProof, purpose: string): Promise<void> {
+    const { user } = requireUser(req);
+    await verifyPasskeyProof(h, req, user, proof, purpose);
+    h.audit(req, {
+      action: "stepup.ok",
+      targetUserId: user.id,
+      details: { purpose, factor: "passkey" },
+    });
+  }
+
+  /** Neither a password nor a passkey was sent: say what is accepted. */
+  const nothingSent = (user: User) => stepUpRequired(user, hasUsablePasskey(h, user.id));
+
   /** Re-check the password of a signed-in user for a sensitive action (rate limited on failure). */
   async function confirmPassword(
-    req: Parameters<typeof requireUser>[0],
+    req: Req,
     plain: string,
+    purpose: string,
   ): Promise<ReturnType<HttpContext["sensitive"]>> {
     const { user } = requireUser(req);
     const guard = h.sensitive(req, user.id);
     guard.fail(); // reserved before the async verify, so parallel guesses are all counted
-    if (!(await verifyPassword(plain, user.passwordHash))) {
+    if (!(await h.checkPassword(req, plain, user.passwordHash, guard.undo))) {
+      stepUpFailed(req, user.id, purpose, "password");
       throw new HttpError(403, "invalid_credentials", "password is incorrect");
     }
     guard.undo();
@@ -110,8 +147,31 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
       ...(up
         ? { quota: mfaSetupRequired ? null : up.quotaView(user), uploads: up.availability(user) }
         : {}),
+      passkeys: passkeysView(user),
     };
   });
+
+  /** Where passkeys work and how many of this user's do; the reason they are off is for admins. */
+  function passkeysView(user: User) {
+    const rp = h.passkeyRp;
+    return rp.available
+      ? {
+          available: true,
+          rpId: rp.rpId,
+          origin: rp.webOrigin,
+          reason: null,
+          count: svc.passkeys.countUsable(user.id, rp.rpId),
+          max: MAX_PASSKEYS,
+        }
+      : {
+          available: false,
+          rpId: null,
+          origin: null,
+          reason: user.isAdmin ? rp.reason : null,
+          count: 0,
+          max: MAX_PASSKEYS,
+        };
+  }
 
   app.patch("/api/me/preferences", async (req) => {
     const patch = parse(UserPreferencesPatch, req.body);
@@ -144,25 +204,46 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
     return { preferences: readPreferences(JSON.stringify(next), kinds) };
   });
 
+  // A passkey proof can stand in for the current password (D5): a member who forgot it but has a
+  // passkey sets a new one without an admin.
   app.post("/api/me/password", async (req) => {
     const body = parse(
-      z.object({ currentPassword: passwordField, newPassword: passwordField }),
+      z.object({
+        currentPassword: passwordField.optional(),
+        newPassword: passwordField,
+        passkey: PasskeyProof.optional(),
+      }),
       req.body,
     );
     const { user, session } = requireUser(req);
-    const guard = await confirmPassword(req, body.currentPassword);
+    // Validate first: a passkey proof is single use and must not be spent on a weak password.
     const bad = validatePassword(body.newPassword, user.username);
-    if (bad) throw new HttpError(400, "invalid_password", bad);
+    if (body.passkey) {
+      if (bad) throw new HttpError(400, "invalid_password", bad);
+      await confirmPasskey(req, body.passkey, "password.change");
+    } else {
+      if (body.currentPassword === undefined) throw nothingSent(user);
+      const guard = await confirmPassword(req, body.currentPassword, "password.change");
+      if (bad) throw new HttpError(400, "invalid_password", bad);
+      guard.ok();
+    }
     svc.users.setPassword(user.id, await hashPassword(body.newPassword), { except: session.id });
-    guard.ok();
-    h.audit(req, { action: "password.change", targetUserId: user.id });
-    return { ok: true };
+    h.audit(req, {
+      action: "password.change",
+      targetUserId: user.id,
+      ...(body.passkey ? { details: { method: "passkey" } } : {}),
+    });
+    // A new password does not remove passkeys: tell the member how many can still sign in.
+    return { ok: true, passkeysRemaining: passkeysRemaining(h, user.id) };
   });
 
   // --- TOTP ------------------------------------------------------------------------------------
 
   app.post("/api/me/totp/begin", async (req) => {
-    const body = parse(z.object({ password: passwordField }), req.body);
+    const body = parse(
+      z.object({ password: passwordField.optional(), passkey: PasskeyProof.optional() }),
+      req.body,
+    );
     const { user } = requireUser(req);
     if (user.totpEnabledAt !== null) {
       throw new HttpError(
@@ -171,10 +252,16 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
         "two-factor authentication is already on; disable it first",
       );
     }
-    // Same for every session state, including one restricted to forced enrolment.
-    const guard = await confirmPassword(req, body.password);
+    // Same for every session state, including one restricted to forced enrolment (which cannot
+    // reach the passkey routes, so it has no step-up ceremony to offer: the password it is).
+    if (body.passkey) {
+      await confirmPasskey(req, body.passkey, "totp.begin");
+    } else {
+      if (body.password === undefined) throw nothingSent(user);
+      const guard = await confirmPassword(req, body.password, "totp.begin");
+      guard.ok();
+    }
     const res = svc.mfa.beginEnrolment(user.id);
-    guard.ok();
     h.audit(req, { action: "totp.begin", targetUserId: user.id });
     return res;
   });
@@ -201,6 +288,7 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
       }
       guard.fail();
       totpGuard.fail();
+      stepUpFailed(req, user.id, "totp.confirm", "totp");
       throw new HttpError(400, "invalid_code", "invalid code");
     }
     guard.ok();
@@ -210,7 +298,11 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
 
   app.post("/api/me/totp/disable", async (req) => {
     const body = parse(
-      z.object({ password: passwordField, code: z.string().min(1).max(32) }),
+      z.object({
+        password: passwordField.optional(),
+        code: codeField.optional(),
+        passkey: PasskeyProof.optional(),
+      }),
       req.body,
     );
     const { user } = requireUser(req);
@@ -220,8 +312,15 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
     if (user.totpEnabledAt === null) {
       throw new HttpError(409, "totp_not_enabled", "two-factor authentication is not enabled");
     }
+    if (body.passkey) {
+      await confirmPasskey(req, body.passkey, "totp.disable");
+      svc.mfa.disable(user.id);
+      h.audit(req, { action: "totp.disable", targetUserId: user.id });
+      return { ok: true, passkeysRemaining: passkeysRemaining(h, user.id) };
+    }
+    if (body.password === undefined || body.code === undefined) throw nothingSent(user);
     const totpGuard = h.totpAccount(req, user.id); // refuse before spending an argon2 verify
-    const guard = await confirmPassword(req, body.password);
+    const guard = await confirmPassword(req, body.password, "totp.disable");
     let ok = false;
     try {
       ok = svc.mfa.verifyCode(user.id, body.code);
@@ -235,21 +334,56 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
     if (!ok) {
       guard.fail();
       totpGuard.fail();
+      stepUpFailed(req, user.id, "totp.disable", "totp");
       throw new HttpError(403, "invalid_code", "invalid code");
     }
     svc.mfa.disable(user.id);
     guard.ok();
     h.audit(req, { action: "totp.disable", targetUserId: user.id });
-    return { ok: true };
+    return { ok: true, passkeysRemaining: passkeysRemaining(h, user.id) };
   });
 
+  // New recovery codes need the password AND a current TOTP code: each code stands in for the
+  // authenticator, so the password alone must not be enough to mint ten of them.
   app.post("/api/me/recovery-codes", async (req) => {
-    const body = parse(z.object({ password: passwordField }), req.body);
+    const body = parse(
+      z.object({
+        password: passwordField.optional(),
+        code: codeField.optional(),
+        passkey: PasskeyProof.optional(),
+      }),
+      req.body,
+    );
     const { user } = requireUser(req);
     if (user.totpEnabledAt === null) {
       throw new HttpError(409, "totp_not_enabled", "two-factor authentication is not enabled");
     }
-    const guard = await confirmPassword(req, body.password);
+    if (body.passkey) {
+      await confirmPasskey(req, body.passkey, "recovery.regenerate");
+      const recoveryCodes = svc.mfa.regenerateRecoveryCodes(user.id);
+      h.audit(req, { action: "recovery.regenerate", targetUserId: user.id });
+      return { recoveryCodes };
+    }
+    // Older clients send only the password: tell them what is missing before any check.
+    if (body.password === undefined || body.code === undefined) throw nothingSent(user);
+    const totpGuard = h.totpAccount(req, user.id); // refuse before spending an argon2 verify
+    const guard = await confirmPassword(req, body.password, "recovery.regenerate");
+    let ok = false;
+    try {
+      ok = svc.mfa.verifyCode(user.id, body.code);
+    } catch (err) {
+      if (!(err instanceof DecryptError)) throw err;
+      h.logger.error(
+        { userId: user.id },
+        "TOTP secret cannot be decrypted — SB_SECRET_KEY differs from the one used when it was enrolled",
+      );
+    }
+    if (!ok) {
+      guard.fail();
+      totpGuard.fail();
+      stepUpFailed(req, user.id, "recovery.regenerate", "totp");
+      throw new HttpError(403, "invalid_code", "invalid code");
+    }
     const recoveryCodes = svc.mfa.regenerateRecoveryCodes(user.id);
     guard.ok();
     h.audit(req, { action: "recovery.regenerate", targetUserId: user.id });
@@ -274,6 +408,6 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
       details: { sessionId: req.params.id },
     });
     if (req.params.id === session.id) h.clearCookie(reply);
-    return { ok: true };
+    return { ok: true, passkeysRemaining: passkeysRemaining(h, user.id) };
   });
 }

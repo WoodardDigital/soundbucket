@@ -1,11 +1,19 @@
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { checkDatabaseFile, checkSnapshotCounts } from "../db/check.js";
+import { checkSnapshotCounts } from "../db/check.js";
 import type { Sqlite } from "../db/client.js";
 import type { BackupRunKind } from "../db/schema.js";
 import { compressFile, fileTimestamp, removeQuietly, sha256File } from "../lib/files.js";
 import type { Logger } from "../lib/logger.js";
 import type { Metrics } from "../metrics.js";
+import { checkDatabaseFileAsync } from "./check-async.js";
+import {
+  type CountsFile,
+  findShrinks,
+  MAX_HELD_PRUNES,
+  readCounts,
+  writeCounts,
+} from "./counts.js";
 import { formatBackupName } from "./names.js";
 import { materializeBackup } from "./restore.js";
 import { type RetentionPolicy, selectBackupsToKeep } from "./retention.js";
@@ -18,6 +26,8 @@ export type BackupMetrics = Pick<
   | "backupFailures"
   | "backupLastVerifyOk"
   | "backupLastVerifyTimestamp"
+  | "backupDurationSeconds"
+  | "backupShrinkTotal"
 >;
 
 export interface BackupServiceDeps {
@@ -163,11 +173,14 @@ export class BackupService {
     const name = formatBackupName(stamp);
     const snap = join(tmpDir, `snap-${fileTimestamp(stamp)}.sqlite`);
     const packed = `${snap}.zst`;
+    const t0 = performance.now();
     try {
       await mkdir(tmpDir, { recursive: true });
       await removeQuietly(snap, packed);
-      sqlite.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`);
-      const check = checkDatabaseFile(snap);
+      // Online backup copies in steps and yields to the event loop between them; the checks run
+      // in a worker against the copy, never against the live database.
+      await sqlite.backup(snap);
+      const check = await checkDatabaseFileAsync(snap);
       if (!check.ok)
         throw new Error(`snapshot failed integrity check: ${check.problems.join("; ")}`);
       const insane = checkSnapshotCounts(sqlite, check.tableCounts);
@@ -191,7 +204,11 @@ export class BackupService {
       logger.info({ name, sizeBytes: size, reason, store: store.description }, "backup created");
       await removeQuietly(snap, packed);
       try {
-        await this.doPrune(); // part of this create (already tracked)
+        if (await this.shrinkGuard(check.tableCounts)) {
+          logger.error("pruning old backups skipped: a watched table shrank since the last backup");
+        } else {
+          await this.doPrune(); // part of this create (already tracked)
+        }
       } catch (err) {
         logger.error({ err: errMsg(err) }, "prune after backup failed");
       }
@@ -202,8 +219,43 @@ export class BackupService {
       logger.error({ err: errMsg(err), reason }, "backup failed");
       throw err;
     } finally {
-      await removeQuietly(snap, packed);
+      metrics.backupDurationSeconds.observe((performance.now() - t0) / 1000);
+      await removeQuietly(snap, packed, `${snap}-wal`, `${snap}-shm`);
     }
+  }
+
+  /**
+   * Compare the new backup's table counts with the last healthy backup (kept in a small file next
+   * to the backups). Returns true when a watched table shrank sharply: the caller then keeps the
+   * older backups, which may be the only copies from before the loss. The hold lasts about a week
+   * of runs, then the smaller counts become the new baseline (a deliberate big delete).
+   */
+  private async shrinkGuard(counts: Record<string, number>): Promise<boolean> {
+    const { store, logger, metrics, tmpDir } = this.deps;
+    let prev: CountsFile | null = null;
+    try {
+      prev = await readCounts(store, tmpDir);
+    } catch (err) {
+      logger.warn({ err: errMsg(err) }, "could not read backup counts; skipping the shrink check");
+    }
+    const shrinks = prev ? findShrinks(prev.baseline, counts) : [];
+    const hold = shrinks.length > 0 && (prev?.held ?? 0) < MAX_HELD_PRUNES;
+    if (shrinks.length > 0) {
+      for (const s of shrinks) metrics.backupShrinkTotal.inc({ table: s.table });
+      logger.error({ shrinks, held: prev?.held, baseline: prev?.baselineName }, "backup shrank");
+    }
+    try {
+      await writeCounts(
+        store,
+        tmpDir,
+        hold && prev
+          ? { ...prev, held: prev.held + 1 }
+          : { baseline: counts, baselineName: formatBackupName(this.deps.now()), held: 0 },
+      );
+    } catch (err) {
+      logger.warn({ err: errMsg(err) }, "could not write backup counts");
+    }
+    return hold;
   }
 
   /** Verify `name` (default: newest). Verification failures are reported, not thrown. */
@@ -239,7 +291,7 @@ export class BackupService {
       logger.error({ name: target, err: errMsg(err) }, "backup verification failed");
       return { ok: false, name: target, error: errMsg(err) };
     } finally {
-      await removeQuietly(dest);
+      await removeQuietly(dest, `${dest}-wal`, `${dest}-shm`);
     }
   }
 

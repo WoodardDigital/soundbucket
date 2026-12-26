@@ -246,6 +246,20 @@
       "when": 1798208515819,
       "tag": "0034_share_playlists",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798230528411,
+      "tag": "0035_perf_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798231330088,
+      "tag": "0036_passkeys",
+      "breakpoints": true
     }
   ]
 }

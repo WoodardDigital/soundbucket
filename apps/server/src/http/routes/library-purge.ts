@@ -7,6 +7,7 @@ import { HttpError, parse } from "../errors.js";
 import type { HttpApp } from "../session.js";
 
 const idParam = z.string().min(1).max(64);
+const PurgeRequest = z.object({ confirmName: z.string().max(500).optional() });
 
 /**
  * The delete prompt's routes: what a delete would do, remove-only delete for owners, and purge
@@ -60,6 +61,19 @@ export function libraryPurgeRoutes(
   app.post<{ Params: { id: string } }>("/api/libraries/:id/purge", async (req, reply) => {
     const { user } = requireUser(req);
     const id = parse(idParam, req.params.id);
+    // Optional for now (the released Android app sends no body): a client that sends the name it
+    // showed the user has it checked against the library's current name. Required in a later release.
+    const body = parse(PurgeRequest, req.body ?? {});
+    if (body.confirmName !== undefined) {
+      const lib = uploads.purge.authorize(user, id);
+      if (body.confirmName !== lib.name) {
+        throw new HttpError(
+          400,
+          "confirm_name_mismatch",
+          "confirmName does not match the library's current name",
+        );
+      }
+    }
     return reply.code(202).send({ purge: uploads.purge.start(user, id) });
   });
 

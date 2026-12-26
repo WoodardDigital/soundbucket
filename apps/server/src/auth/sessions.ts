@@ -95,7 +95,14 @@ export function createSessions(opts: SessionsOptions) {
      * absolute-expired, or the user is disabled. Slides the idle expiry (and last_seen/ip) at
      * most once per `touchIntervalMs`.
      */
-    resolve(token: string, ctx: { ip?: string | null } = {}): ResolvedSession | null {
+    resolve(
+      token: string,
+      ctx: {
+        ip?: string | null;
+        /** Refuse a session this returns false for, before it is touched (cookie-name rules). */
+        accept?: (session: Session) => boolean;
+      } = {},
+    ): ResolvedSession | null {
       if (!token) return null;
       const row = db
         .select({ session: sessions, user: users })
@@ -110,6 +117,7 @@ export function createSessions(opts: SessionsOptions) {
       if (session.revokedAt !== null) return null;
       if (session.idleExpiresAt <= t || session.absoluteExpiresAt <= t) return null;
       if (user.disabledAt !== null) return null;
+      if (ctx.accept && !ctx.accept(session)) return null;
 
       let touched = false;
       if (t - session.lastSeenAt >= touchMs) {
@@ -176,6 +184,30 @@ export function createSessions(opts: SessionsOptions) {
         )
         .orderBy(desc(sessions.lastSeenAt))
         .all();
+    },
+
+    /**
+     * Addresses (`sessions.ip`) of the live sessions of the user with this name; empty for an
+     * unknown or disabled name. One query whether or not the name exists.
+     */
+    liveIpsForUsername(username: string): string[] {
+      const t = now();
+      return db
+        .select({ ip: sessions.ip })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(
+          and(
+            // Same normalisation as `normalizeUsername` (users.ts imports this module).
+            eq(users.username, username.trim().toLowerCase()),
+            isNull(users.disabledAt),
+            isNull(sessions.revokedAt),
+            gt(sessions.idleExpiresAt, t),
+            gt(sessions.absoluteExpiresAt, t),
+          ),
+        )
+        .all()
+        .flatMap((r) => (r.ip ? [r.ip] : []));
     },
 
     /** Live sessions across all users (for the metrics gauge). */

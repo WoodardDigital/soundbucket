@@ -2,7 +2,7 @@ import type { FastifyRequest } from "fastify";
 import type { LibraryRole } from "../db/schema.js";
 import { forbidden, notFound, unauthorized } from "../http/errors.js";
 import type { AuthContext } from "../http/session.js";
-import type { LibrariesService } from "./libraries.js";
+import { type LibrariesService, roleAtLeast } from "./libraries.js";
 
 /**
  * The signed-in user of this request. The session hook already answers 401 for every
@@ -40,9 +40,10 @@ export function createAuthorizer(libraries: LibrariesService): Authorizer {
   return {
     requireLibraryRole(request, libraryId, min) {
       const auth = requireUser(request);
-      const role = libraries.roleFor(auth.user.id, libraryId);
+      // The session hook loaded this user (fresh, this request): no need to read it again.
+      const role = libraries.roleForUser(auth.user, libraryId);
       if (role === null) throw notFound("library", "library_not_found");
-      if (!libraries.hasRole(auth.user.id, libraryId, min)) {
+      if (!roleAtLeast(role, min)) {
         throw forbidden("insufficient library role");
       }
       return { auth, role };
