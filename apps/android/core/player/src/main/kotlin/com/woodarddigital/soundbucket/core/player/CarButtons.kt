@@ -50,9 +50,15 @@ object CarButtons {
      */
     fun <T> platformLayout(carConnected: Boolean, car: List<T>, notification: List<T>): List<T> = if (carConnected) car else notification
 
-    /** The next step of the app's speed list above [current] (the one after the last wraps to the slowest). */
-    fun nextSpeed(current: Float): Float =
-        PlayerSettings.SPEEDS.firstOrNull { it > current + SPEED_EPSILON } ?: PlayerSettings.SPEEDS.first()
+    /**
+     * The speeds the car's button steps through. A car shows only the icon, never the label, and Media3 draws seven of them,
+     * so the car uses the steps whose icon reads right (0.75 shows 0.8, 1.25 shows 1.2, 1.75 shows 1.8) and leaves out the
+     * app's 1.1, 2.5 and 3, which would show as 1.2 and 2.
+     */
+    val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+    /** The next car speed above [current] (the one after the last wraps to the slowest). */
+    fun nextSpeed(current: Float): Float = SPEEDS.firstOrNull { it > current + SPEED_EPSILON } ?: SPEEDS.first()
 
     fun speedLabel(v: Float): String = (if (v % 1f == 0f) v.toInt().toString() else v.toString().trimEnd('0')) + "x"
 
@@ -76,7 +82,7 @@ object CarButtons {
         else -> CommandButton.ICON_SKIP_FORWARD
     }
 
-    /** The nearest speed icon Media3 has (it draws 0.5, 0.8, 1, 1.2, 1.5, 1.8 and 2); the label carries the exact number. */
+    /** The nearest speed icon Media3 has (it draws 0.5, 0.8, 1, 1.2, 1.5, 1.8 and 2), for a speed set on the phone that is not one of [SPEEDS]. */
     private fun speedIcon(v: Float) = when {
         v < 0.65f -> CommandButton.ICON_PLAYBACK_SPEED_0_5
         v < 0.9f -> CommandButton.ICON_PLAYBACK_SPEED_0_8

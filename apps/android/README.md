@@ -101,7 +101,7 @@ Android Keystore; the Keystore-backed cipher is exercised on a device.
   shuffled. An empty request ("play SoundBucket") starts Continue listening, else the saved session, else Liked songs shuffled, else the
   newest album, and only answers with an error when nothing is cached.
   **Car buttons** are custom session commands (Android Auto drops player-command buttons): back and forward by the skip intervals plus
-  playback speed (the app's speed steps) for books, episodes and sermons; like or unlike, shuffle and repeat for music. They are rebuilt when
+  playback speed (0.75 to 2 in steps of 0.25, the ones the car has a matching icon for) for books, episodes and sermons; like or unlike, shuffle and repeat for music. They are rebuilt when
   the kind, like state, shuffle, repeat or speed changes. The notification and lock screen keep their own buttons.
   **Signed out**, a trusted caller (Auto, the assistant) is told "Sign in to SoundBucket on your phone" (an authentication error on browse and
   search, shown by Auto as the playback error with an Open SoundBucket action); signing in clears it and tells the car to reload the tree. The

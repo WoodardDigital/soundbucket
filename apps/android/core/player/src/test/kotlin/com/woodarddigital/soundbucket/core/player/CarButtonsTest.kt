@@ -56,10 +56,14 @@ class CarButtonsTest {
     }
 
     @Test fun speedStepsThroughTheAppsOwnListAndWraps() {
-        assertEquals(1.1f, CarButtons.nextSpeed(1f))
+        // the car steps only through speeds whose icon reads right, so 1 goes to 1.25 and not to the app's 1.1
+        assertEquals(1.25f, CarButtons.nextSpeed(1f))
         assertEquals(1.25f, CarButtons.nextSpeed(1.1f))
-        assertEquals(3f, CarButtons.nextSpeed(2.5f))
-        assertEquals(PlayerSettings.SPEEDS.first(), CarButtons.nextSpeed(3f))
+        assertEquals(2f, CarButtons.nextSpeed(1.75f))
+        assertEquals(0.75f, CarButtons.nextSpeed(2f))
+        // a speed set on the phone above the car's fastest wraps to the slowest
+        assertEquals(0.75f, CarButtons.nextSpeed(3f))
+        assertTrue(PlayerSettings.SPEEDS.containsAll(CarButtons.SPEEDS))
         // a speed between steps goes to the next step up
         assertEquals(1.5f, CarButtons.nextSpeed(1.3f))
         assertEquals("1x", CarButtons.speedLabel(1f))
