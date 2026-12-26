@@ -27,6 +27,31 @@ class StoragePolicyTest {
         assertEquals(NoRoomReason.CAP, StoragePolicy.check(10, 100, 0, 105, 0))
     }
 
+    @Test fun unknownFreeSpaceIsNotPlentyButAllowsSmallDownloads() {
+        val unknown = FreeSpace.UNKNOWN
+        val limit = StoragePolicy.UNKNOWN_SPACE_LIMIT_BYTES
+        assertNull(StoragePolicy.check(limit, 0, 0, 0, unknown))
+        assertEquals(NoRoomReason.UNKNOWN_SPACE, StoragePolicy.check(limit + 1, 0, 0, 0, unknown))
+        // what is already queued counts, so a rule cannot fill the phone one small download at a time
+        assertEquals(NoRoomReason.UNKNOWN_SPACE, StoragePolicy.check(100, 0, limit, 0, unknown))
+        // the cap still applies first, and nothing to fetch always fits
+        assertEquals(NoRoomReason.CAP, StoragePolicy.check(10, 100, 0, 105, unknown))
+        assertNull(StoragePolicy.check(0, 0, 10 * gb, 0, unknown))
+    }
+
+    @Test fun aQueuedFileStartsWhenSpaceIsUnknownButNotWhenTheDiskIsFull() {
+        assertEquals(true, StoragePolicy.fileFits(5 * gb, FreeSpace.UNKNOWN))
+        assertEquals(false, StoragePolicy.fileFits(1, StoragePolicy.DISK_RESERVE_BYTES))
+        assertEquals(true, StoragePolicy.fileFits(1, StoragePolicy.DISK_RESERVE_BYTES + 1))
+        assertEquals(true, StoragePolicy.fileFits(0, 0))
+    }
+
+    @Test fun aFailingStatFsReadsAsUnknown() {
+        // StatFs throws IllegalArgumentException for a volume it cannot stat (an unmounted card)
+        assertEquals(FreeSpace.UNKNOWN, StatFsFreeSpace.freeBytes(tmp.root) { throw IllegalArgumentException("Invalid path") })
+        assertEquals(42L, StatFsFreeSpace.freeBytes(tmp.root) { 42L })
+    }
+
     @Test fun theBudgetIsWhatIsLeftUnderTheCap() {
         assertEquals(Long.MAX_VALUE, StoragePolicy.budget(10, 10, 0))
         assertEquals(30, StoragePolicy.budget(50, 20, 100))

@@ -74,7 +74,11 @@ fun StartResult.message(): String? = when (this) {
     StartResult.Started, StartResult.AlreadyDownloaded, StartResult.AlreadyRunning -> null
     StartResult.NotAllowed -> DownloadMessages.FORBIDDEN
     StartResult.Unavailable -> "Can't download right now. Check your connection."
-    is StartResult.NoRoom -> if (why == NoRoomReason.CAP) DownloadMessages.OVER_CAP else DownloadMessages.NO_SPACE
+    is StartResult.NoRoom -> when (why) {
+        NoRoomReason.CAP -> DownloadMessages.OVER_CAP
+        NoRoomReason.DISK -> DownloadMessages.NO_SPACE
+        NoRoomReason.UNKNOWN_SPACE -> DownloadMessages.SPACE_UNKNOWN
+    }
 }
 
 /** The real [DownloadUi]: the download manager and the rules. Runs on its own scope so a screen leaving never cancels a start. */

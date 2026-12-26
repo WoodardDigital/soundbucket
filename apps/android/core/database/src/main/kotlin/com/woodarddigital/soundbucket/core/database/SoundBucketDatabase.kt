@@ -87,7 +87,7 @@ import com.woodarddigital.soundbucket.core.database.entity.TrackGenreEntity
         SermonEntity::class,
         SermonListMemberEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class SoundBucketDatabase : RoomDatabase() {

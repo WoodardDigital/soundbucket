@@ -1,9 +1,7 @@
 package com.woodarddigital.soundbucket.core.network
 
-import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
-import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -16,22 +14,28 @@ val SoundBucketJson: Json = Json {
     explicitNulls = false
 }
 
-/** The one OkHttp client. OkHttp pools HTTP/2 connections; the small disk cache is for covers (API calls are no-store). */
+/**
+ * The one OkHttp client. OkHttp pools HTTP/2 connections. It has no disk cache: API calls are no-store, and covers are
+ * cached once, by Coil's own disk cache (a second HTTP cache under it stored every cover twice).
+ */
 fun buildOkHttpClient(
     tokens: TokenStore,
     settings: ClientSettings,
     events: SessionEvents,
     json: Json = SoundBucketJson,
-    cacheDir: File? = null,
     clock: ServerClock? = null,
 ): OkHttpClient = OkHttpClient.Builder()
     .addInterceptor(ErrorMappingInterceptor(json))
     .addInterceptor(BaseUrlInterceptor(settings))
     .addInterceptor(AuthInterceptor(tokens, settings, events, json))
-    .apply { if (clock != null) addInterceptor(ClockInterceptor(clock)) }
+    .apply { if (clock != null) addInterceptor(
+        ClockInterceptor(clock) { url ->
+            val server = settings.currentServerBlocking()
+            server != null && url.scheme == server.scheme && url.host == server.host && url.port == server.port
+        },
+    ) }
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
-    .apply { if (cacheDir != null) cache(Cache(cacheDir, 32L * 1024 * 1024)) }
     .build()
 
 private fun retrofit(client: OkHttpClient, json: Json): Retrofit =
@@ -68,7 +72,7 @@ fun buildPlaybackApi(client: OkHttpClient, json: Json = SoundBucketJson): Playba
 /**
  * The client behind the player's data source: the app's client minus [ErrorMappingInterceptor] (so a 403 on an expired
  * presigned URL reaches Media3 as an HTTP status, not as an [ApiException]), minus [ClockInterceptor] (a bucket's
- * `Date` header must not move the sync clock) and minus the cover cache. It keeps the origin-scoped [AuthInterceptor]:
+ * `Date` header must not move the sync clock) and never with an HTTP cache. It keeps the origin-scoped [AuthInterceptor]:
  * the bearer goes to the server's own origin only, never to a bucket host.
  */
 fun OkHttpClient.forPlayback(): OkHttpClient = newBuilder()

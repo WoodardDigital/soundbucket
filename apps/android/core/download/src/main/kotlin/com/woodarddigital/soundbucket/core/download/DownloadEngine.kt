@@ -88,7 +88,7 @@ class DownloadEngine @Inject constructor(
         val dest = File(file.path)
         val have = DownloadStorage.partOf(dest).takeIf { it.isFile }?.length() ?: 0L
         val remaining = if (file.size > 0) (file.size - have).coerceAtLeast(0) else 0L
-        if (remaining > 0 && storage.freeBytes() - StoragePolicy.DISK_RESERVE_BYTES < remaining) {
+        if (!StoragePolicy.fileFits(remaining, storage.freeBytes())) {
             return fail(file, groups, "no_space")
         }
 

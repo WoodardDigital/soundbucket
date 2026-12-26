@@ -39,6 +39,12 @@ class PlayerUiTest : ScreenshotTest() {
         assertEquals("Can't play. Check your connection.", miniTexts(PlayerFixtures.music.copy(error = "Can't play. Check your connection."), 0).subtitle)
     }
 
+    @Test fun miniPlayerSaysWhenItIsWaitingForTheConnection() {
+        val waiting = PlayerFixtures.book.copy(waitingForNetwork = true)
+        assertEquals("Waiting for connection…", miniTexts(waiting, PlayerFixtures.BOOK_POSITION).subtitle)
+        assertEquals("No connection", miniTexts(waiting.copy(error = "No connection"), 0).subtitle)
+    }
+
     @Test fun miniPlayerButtonsAreWired() {
         screenshots.show(ScreenshotTheme.Modern) {
             MiniPlayer(PlayerFixtures.book, PlayerFixtures.BOOK_POSITION, client, onOpen = { opened++ })

@@ -62,7 +62,8 @@ class DownloadsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             runCatching { manager.reconcile() }
-            free.value = runCatching { storage.freeBytes() }.getOrNull()
+            // Unknown free space (-1) shows as no figure rather than a negative one.
+            free.value = runCatching { storage.freeBytes() }.getOrNull()?.takeIf { it >= 0 }
         }
         viewModelScope.launch {
             val online = network.online.first()

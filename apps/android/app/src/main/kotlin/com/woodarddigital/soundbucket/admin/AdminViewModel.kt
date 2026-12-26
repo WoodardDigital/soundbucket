@@ -5,12 +5,18 @@ import androidx.lifecycle.viewModelScope
 import com.woodarddigital.soundbucket.core.data.AdminOverview
 import com.woodarddigital.soundbucket.core.data.AdminRepository
 import com.woodarddigital.soundbucket.core.data.MeRepository
+import com.woodarddigital.soundbucket.core.data.PasskeyRepository
 import com.woodarddigital.soundbucket.core.data.ShareLink
+import com.woodarddigital.soundbucket.core.data.StepUpCancelledException
+import com.woodarddigital.soundbucket.core.data.StepUpGate
+import com.woodarddigital.soundbucket.core.data.StepUpPrompt
+import com.woodarddigital.soundbucket.core.data.StepUpProof
 import com.woodarddigital.soundbucket.core.model.AdminGrant
 import com.woodarddigital.soundbucket.core.model.AdminLidarrStatus
 import com.woodarddigital.soundbucket.core.model.AdminUploadsResponse
 import com.woodarddigital.soundbucket.core.model.CreateInviteRequest
 import com.woodarddigital.soundbucket.core.model.LibraryRemoval
+import com.woodarddigital.soundbucket.core.model.PasskeyView
 import com.woodarddigital.soundbucket.core.model.PurgeProgress
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.managementMessage
@@ -34,6 +40,9 @@ enum class AdminTab(val label: String) { Users("Users"), Invites("Invites"), Lib
 
 /** What a link dialog shows after "Reset password" or "Create invite". */
 data class LinkDialog(val title: String, val note: String, val link: ShareLink)
+
+/** "Show passkeys" on a user's detail: their passkeys, loaded on demand. */
+data class AdminPasskeysUi(val userId: String, val passkeys: List<PasskeyView>? = null, val error: String? = null)
 
 /** The delete sheet of one library: what the delete would do, and the purge while it runs. */
 data class RemovalUi(
@@ -69,6 +78,12 @@ data class AdminUiState(
     val link: LinkDialog? = null,
     val removal: RemovalUi? = null,
     val warnings: List<String> = emptyList(),
+    /** The signed-in admin's own id: their own row has no password or two-factor reset (the server refuses it). */
+    val selfId: String? = null,
+    /** Set while the step-up dialog is open (see [StepUpGate]). */
+    val stepUp: StepUpPrompt? = null,
+    /** The open passkey list of the selected user. */
+    val passkeys: AdminPasskeysUi? = null,
 ) {
     val tabs: List<AdminTab> get() = AdminTab.entries.filter { it != AdminTab.Requests || requestsEnabled }
     val selectedUser get() = overview?.users?.firstOrNull { it.id == selectedUserId }
@@ -83,6 +98,8 @@ data class AdminUiState(
 class AdminViewModel @Inject constructor(
     private val admin: AdminRepository,
     private val me: MeRepository,
+    /** Null in tests that do not cover passkeys: the step-up then never offers one, and the passkey actions do nothing. */
+    private val passkeys: PasskeyRepository? = null,
 ) : ViewModel(), AdminCommands {
     private val local = MutableStateFlow(AdminUiState())
     private var purgeJob: Job? = null
@@ -90,8 +107,13 @@ class AdminViewModel @Inject constructor(
     /** Set by the delete sheet from its lifecycle: true while it is shown and the app is started. */
     private val removalVisible = MutableStateFlow(false)
 
-    val state: StateFlow<AdminUiState> = combine(me.snapshot, local) { snap, l ->
-        l.copy(forbidden = l.forbidden || (snap.loaded && snap.user?.isAdmin != true), driveEnabled = snap.driveAvailable || l.driveEnabled)
+    private val stepUpGate = StepUpGate(passkeys)
+
+    val state: StateFlow<AdminUiState> = combine(me.snapshot, local, stepUpGate.prompt) { snap, l, prompt ->
+        l.copy(
+            forbidden = l.forbidden || (snap.loaded && snap.user?.isAdmin != true), driveEnabled = snap.driveAvailable || l.driveEnabled,
+            selfId = snap.user?.id, stepUp = prompt,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AdminUiState())
 
     init {
@@ -142,7 +164,7 @@ class AdminViewModel @Inject constructor(
 
     override fun selectTab(tab: AdminTab) = local.update { it.copy(tab = tab, dialogError = null) }
 
-    override fun selectUser(id: String?) = local.update { it.copy(selectedUserId = id, dialogError = null) }
+    override fun selectUser(id: String?) = local.update { it.copy(selectedUserId = id, dialogError = null, passkeys = null) }
 
     override fun messageShown() = local.update { it.copy(message = null) }
 
@@ -150,13 +172,18 @@ class AdminViewModel @Inject constructor(
 
     override fun dismissWarnings() = local.update { it.copy(warnings = emptyList()) }
 
+    override fun answerStepUp(proof: StepUpProof?) = stepUpGate.answer(proof)
+
+    override fun useStepUpPasskey() = stepUpGate.usePasskey()
+
     // ---- users ----
 
     /** Saves the given fields of a user. [fields] use the server's keys; null clears (label, Drive cap, requests per day). */
     override fun updateUser(id: String, fields: Map<String, Any?>, saved: String) = act(onOk = {
         local.update { s -> s.copy(message = saved) }
     }) {
-        val updated = admin.updateUser(id, fields)
+        // Promoting to admin asks for the password again; other changes never reach the prompt.
+        val updated = stepUpGate.run { proof -> admin.updateUser(id, fields, proof) }
         local.update { s -> s.copy(overview = s.overview?.let { o -> o.copy(users = o.users.map { u -> if (u.id == id) updated else u }) }) }
     }
 
@@ -164,25 +191,69 @@ class AdminViewModel @Inject constructor(
         local.update { s -> s.copy(message = "User created.") }
         onCreated()
     }) {
-        val user = admin.createUser(username, password, displayName, isAdmin)
+        val user = stepUpGate.run { proof -> admin.createUser(username, password, displayName, isAdmin, proof) }
         local.update { s -> s.copy(overview = s.overview?.let { o -> o.copy(users = o.users + user) }) }
     }
 
     override fun resetPassword(id: String) = act(onOk = {}) {
-        val link = admin.resetPassword(id)
-        local.update {
-            it.copy(link = LinkDialog("Password reset link", "The link works once and expires in 24 hours. There is no email: send it to the person yourself.", link))
-        }
+        val link = stepUpGate.run { proof -> admin.resetPassword(id, proof) }
+        // Resets never touch passkeys (they are removed separately), so say so when the person has some.
+        val keys = local.value.overview?.users?.firstOrNull { it.id == id }?.passkeyCount ?: 0
+        val note = "The link works once and expires in 24 hours. There is no email: send it to the person yourself." +
+            if (keys > 0) " " + passkeysKeptText(keys) else ""
+        local.update { it.copy(link = LinkDialog("Password reset link", note, link)) }
     }
 
     override fun resetTotp(id: String) = act(onOk = { local.update { s -> s.copy(message = "Two-factor reset. Their sessions ended.") } }) {
-        admin.resetTotp(id)
+        stepUpGate.run { proof -> admin.resetTotp(id, proof) }
         refreshOverviewQuietly()
     }
 
     override fun revokeSessions(id: String) = act(onOk = {}) {
         val n = admin.revokeSessions(id)
         local.update { it.copy(message = if (n == 1) "Ended 1 session." else "Ended $n sessions.") }
+    }
+
+    // ---- passkeys ----
+
+    override fun showPasskeys(userId: String?) {
+        val repo = passkeys
+        if (userId == null || repo == null) {
+            local.update { it.copy(passkeys = null) }
+            return
+        }
+        local.update { it.copy(passkeys = AdminPasskeysUi(userId)) }
+        viewModelScope.launch {
+            try {
+                val list = repo.adminList(userId)
+                local.update { s -> s.copy(passkeys = s.passkeys?.takeIf { it.userId == userId }?.copy(passkeys = list, error = null)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                local.update { s -> s.copy(passkeys = s.passkeys?.takeIf { it.userId == userId }?.copy(error = e.managementMessage())) }
+            }
+        }
+    }
+
+    override fun removePasskey(userId: String, passkeyId: String) = act(onOk = { local.update { s -> s.copy(message = "Passkey removed.") } }) {
+        checkNotNull(passkeys).adminRemove(userId, passkeyId)
+        local.update { s ->
+            s.copy(
+                passkeys = s.passkeys?.let { p -> p.copy(passkeys = p.passkeys?.filterNot { it.id == passkeyId }) },
+                overview = s.overview?.withPasskeyCount(userId) { n -> (n - 1).coerceAtLeast(0) },
+            )
+        }
+    }
+
+    override fun removeAllPasskeys(userId: String) = act(onOk = {}) {
+        val n = checkNotNull(passkeys).adminRemoveAll(userId)
+        local.update { s ->
+            s.copy(
+                passkeys = s.passkeys?.let { p -> p.copy(passkeys = emptyList()) },
+                overview = s.overview?.withPasskeyCount(userId) { 0 },
+                message = if (n == 1) "Removed 1 passkey." else "Removed $n passkeys.",
+            )
+        }
     }
 
     // ---- grants ----
@@ -200,7 +271,7 @@ class AdminViewModel @Inject constructor(
     // ---- invites ----
 
     override fun createInvite(request: CreateInviteRequest, onDone: () -> Unit) = act(onOk = onDone) {
-        val link = admin.createInvite(request)
+        val link = stepUpGate.run { proof -> admin.createInvite(request, proof) }
         local.update {
             it.copy(link = LinkDialog("Invite link", "The link is shown once. Share it with the person you are inviting.", link))
         }
@@ -307,7 +378,7 @@ class AdminViewModel @Inject constructor(
         purgeJob = viewModelScope.launch {
             local.update { it.copy(removal = r.copy(busy = true, error = null)) }
             try {
-                var progress = admin.startPurge(r.libraryId)
+                var progress = admin.startPurge(r.libraryId, r.name)
                 local.update { s -> s.copy(removal = s.removal?.copy(progress = progress)) }
                 var wait = PURGE_POLL_MS
                 var polls = 0
@@ -362,6 +433,8 @@ class AdminViewModel @Inject constructor(
                 onOk()
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: StepUpCancelledException) {
+                // The person closed the prompt: nothing changed, nothing to say.
             } catch (e: Exception) {
                 local.update { it.copy(dialogError = e.managementMessage()) }
             } finally {
@@ -377,6 +450,12 @@ class AdminViewModel @Inject constructor(
         const val PURGE_STILL_RUNNING = "Still deleting on the server. Open this again later to see how far it got."
     }
 }
+
+internal fun AdminOverview.withPasskeyCount(userId: String, change: (Int) -> Int): AdminOverview =
+    copy(users = users.map { u -> if (u.id == userId) u.copy(passkeyCount = change(u.passkeyCount ?: 0)) else u })
+
+/** The admin password and two-factor resets do not remove passkeys (D4); the reset link box says so. */
+fun passkeysKeptText(n: Int): String = if (n == 1) "This does not remove their passkey." else "This does not remove their $n passkeys."
 
 internal fun AdminOverview.withGrant(libraryId: String, grant: AdminGrant): AdminOverview {
     val g = grants[libraryId].orEmpty().filterNot { it.userId == grant.userId } + grant.copy(libraryId = libraryId)

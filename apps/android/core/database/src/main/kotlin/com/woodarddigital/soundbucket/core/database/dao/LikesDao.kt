@@ -4,9 +4,12 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
 import com.woodarddigital.soundbucket.core.database.entity.LikedTrackEntity
 import com.woodarddigital.soundbucket.core.database.entity.TrackEntity
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -31,26 +34,29 @@ abstract class LikesDao {
     @Query("SELECT trackId FROM liked_track_ids WHERE trackId NOT IN (SELECT id FROM tracks) ORDER BY position")
     abstract suspend fun getUncachedIds(): List<String>
 
-    @Query(
-        """
-        SELECT t.* FROM liked_track_ids l JOIN tracks t ON t.id = l.trackId
-        ORDER BY
-          CASE WHEN :sort = 'liked' AND :descending = 1 THEN l.position END ASC,
-          CASE WHEN :sort = 'liked' AND :descending = 0 THEN l.position END DESC,
-          CASE WHEN :sort = 'title' AND :descending = 0 THEN t.title END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'title' AND :descending = 1 THEN t.title END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'artist' AND :descending = 0 THEN t.artistsText END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'artist' AND :descending = 1 THEN t.artistsText END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'album' AND :descending = 0 THEN t.albumTitle END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'album' AND :descending = 1 THEN t.albumTitle END COLLATE NOCASE DESC,
-          l.position ASC, t.id ASC
-        """,
-    )
-    protected abstract fun observeTracksRaw(sort: String, descending: Boolean): Flow<List<TrackEntity>>
+    @RawQuery(observedEntities = [LikedTrackEntity::class, TrackEntity::class])
+    protected abstract fun observeTracksRaw(query: SupportSQLiteQuery): Flow<List<TrackEntity>>
 
     /** Liked tracks joined to cached track rows; default is newest like first. */
     fun observeTracks(sort: LikedSort = LikedSort.LIKED, descending: Boolean = sort.defaultDescending): Flow<List<TrackEntity>> =
-        observeTracksRaw(sort.key, descending)
+        observeTracksRaw(tracksQuery(sort, descending))
+
+    internal companion object {
+        /**
+         * One `ORDER BY` per sort on the stored track keys (schema 8) instead of `CASE ... COLLATE NOCASE`. Position 0 is
+         * the newest like, so "liked, descending" is position ascending. Ties: position, then id, as before.
+         */
+        fun tracksQuery(sort: LikedSort, descending: Boolean): SupportSQLiteQuery {
+            val dir = if (descending) "DESC" else "ASC"
+            val order = when (sort) {
+                LikedSort.LIKED -> if (descending) "l.position ASC, t.id" else "l.position DESC, t.id"
+                LikedSort.TITLE -> "t.titleKey $dir, l.position, t.id"
+                LikedSort.ARTIST -> "t.artistKey $dir, l.position, t.id"
+                LikedSort.ALBUM -> "t.albumKey $dir, l.position, t.id"
+            }
+            return SimpleSQLiteQuery("SELECT t.* FROM liked_track_ids l JOIN tracks t ON t.id = l.trackId ORDER BY $order")
+        }
+    }
 
     @Query("SELECT COALESCE(MIN(position), 0) - 1 FROM liked_track_ids")
     protected abstract suspend fun newestPosition(): Int

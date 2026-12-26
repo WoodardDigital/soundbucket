@@ -41,4 +41,7 @@ object ManagementNetworkModule {
 
     @Provides @Singleton
     fun sharesApi(client: OkHttpClient, json: Json): SharesApi = buildSharesApi(client, json)
+
+    @Provides @Singleton
+    fun passkeyApi(client: OkHttpClient, json: Json): PasskeyApi = buildPasskeyApi(client, json)
 }

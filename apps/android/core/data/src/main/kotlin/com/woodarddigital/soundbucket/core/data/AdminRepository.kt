@@ -15,6 +15,7 @@ import com.woodarddigital.soundbucket.core.model.GrantBody
 import com.woodarddigital.soundbucket.core.model.LibraryListItem
 import com.woodarddigital.soundbucket.core.model.LibraryRemoval
 import com.woodarddigital.soundbucket.core.model.PurgeProgress
+import com.woodarddigital.soundbucket.core.model.PurgeRequest
 import com.woodarddigital.soundbucket.core.model.RenameLibraryBody
 import com.woodarddigital.soundbucket.core.model.ScanBody
 import com.woodarddigital.soundbucket.core.network.AdminApi
@@ -57,25 +58,43 @@ class AdminRepository @Inject constructor(
     }
 
     /** [fields] hold only the keys to change; `null` values clear (`adminLabel`, `maxDriveLibraries`, `musicRequestsPerDay`). */
-    suspend fun updateUser(id: String, fields: Map<String, Any?>): AdminUser =
-        api.updateUser(id, JsonObject(fields.mapValues { (k, v) -> jsonOf(k, v) })).user
+    suspend fun updateUser(id: String, fields: Map<String, Any?>, proof: StepUpProof? = null): AdminUser {
+        // Promoting to admin (`isAdmin` true) needs a step-up proof; it rides in the same body.
+        val body = fields.mapValues { (k, v) -> jsonOf(k, v) } + proof.toFields().let { f ->
+            listOfNotNull(
+                f.currentPassword?.let { "currentPassword" to JsonPrimitive(it) },
+                f.totpCode?.let { "totpCode" to JsonPrimitive(it) },
+                f.passkey?.let { "passkey" to JsonObject(mapOf("ceremony" to JsonPrimitive(it.ceremony), "response" to it.response)) },
+            )
+        }
+        return api.updateUser(id, JsonObject(body)).user
+    }
 
-    suspend fun createUser(username: String, password: String, displayName: String?, isAdmin: Boolean): AdminUser =
-        api.createUser(CreateAdminUserRequest(username.trim(), password, displayName?.trim()?.ifEmpty { null }, isAdmin)).user
+    /** Making an admin (`isAdmin` true) needs a step-up [proof]. */
+    suspend fun createUser(username: String, password: String, displayName: String?, isAdmin: Boolean, proof: StepUpProof? = null): AdminUser {
+        val f = proof.toFields()
+        return api.createUser(
+            CreateAdminUserRequest(username.trim(), password, displayName?.trim()?.ifEmpty { null }, isAdmin, f.currentPassword, f.totpCode, f.passkey),
+        ).user
+    }
 
-    suspend fun resetPassword(userId: String): ShareLink {
-        val r = api.resetPassword(userId)
+    /** Needs a step-up [proof] (403 `step_up_required` without it); 403 `self_target_refused` for the caller's own id. */
+    suspend fun resetPassword(userId: String, proof: StepUpProof? = null): ShareLink {
+        val r = api.resetPassword(userId, proof.toFields())
         return link("reset", r.url, r.code, r.expiresAt)
     }
 
-    suspend fun resetTotp(userId: String) {
-        api.resetTotp(userId)
+    /** Same step-up and self rules as [resetPassword]. */
+    suspend fun resetTotp(userId: String, proof: StepUpProof? = null) {
+        api.resetTotp(userId, proof.toFields())
     }
 
     suspend fun revokeSessions(userId: String): Int = api.revokeSessions(userId).revoked
 
-    suspend fun createInvite(request: CreateInviteRequest): ShareLink {
-        val r = api.createInvite(request)
+    /** `makeAdmin` on [request] needs a step-up [proof]. */
+    suspend fun createInvite(request: CreateInviteRequest, proof: StepUpProof? = null): ShareLink {
+        val f = proof.toFields()
+        val r = api.createInvite(request.copy(currentPassword = f.currentPassword, totpCode = f.totpCode, passkey = f.passkey))
         return link("invite", r.url, r.code, r.expiresAt)
     }
 
@@ -96,8 +115,8 @@ class AdminRepository @Inject constructor(
     /** "Remove from SoundBucket": database rows only. */
     suspend fun removeLibrary(id: String): List<String> = api.deleteLibrary(id).warnings
 
-    /** "Delete files too": starts the purge job; poll [purgeJob]. */
-    suspend fun startPurge(id: String): PurgeProgress = api.purge(id).purge
+    /** "Delete files too": starts the purge job; poll [purgeJob]. [confirmName] is the library's name as the admin typed it. */
+    suspend fun startPurge(id: String, confirmName: String): PurgeProgress = api.purge(id, PurgeRequest(confirmName)).purge
 
     suspend fun purgeJob(jobId: String): PurgeProgress = api.purgeJob(jobId).purge
 
@@ -152,7 +171,8 @@ class AdminRepository @Inject constructor(
             "password.reset.create", "totp.begin", "totp.enrol", "totp.disable", "totp.reset", "recovery.use",
             "recovery.regenerate", "session.revoke", "user.create", "user.update", "user.disable", "user.enable",
             "invite.create", "invite.accept", "invite.revoke", "library.create", "library.update", "library.delete",
-            "grant.set", "grant.remove", "rate_limit", "podcast.add", "podcast.update", "podcast.remove", "episode.pin",
+            "grant.set", "grant.remove", "rate_limit", "stepup.ok", "stepup.fail", "passkey.add", "passkey.rename", "passkey.remove",
+            "passkey.counter_regression", "podcast.add", "podcast.update", "podcast.remove", "episode.pin",
         )
     }
 }

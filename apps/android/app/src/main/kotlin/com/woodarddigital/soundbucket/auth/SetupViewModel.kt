@@ -3,6 +3,7 @@ package com.woodarddigital.soundbucket.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.woodarddigital.soundbucket.core.data.AuthRepository
+import com.woodarddigital.soundbucket.core.data.PasskeyRepository
 import com.woodarddigital.soundbucket.core.network.ErrorContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -25,9 +26,22 @@ data class SetupUiState(
 
 /** First-run setup: creates the first admin with the token from the server log or `soundbucket setup-token`. */
 @HiltViewModel
-class SetupViewModel @Inject constructor(private val auth: AuthRepository) : ViewModel() {
+class SetupViewModel @Inject constructor(
+    private val auth: AuthRepository,
+    /** Null in tests that do not cover passkeys: no offer then. */
+    private val passkeys: PasskeyRepository? = null,
+) : ViewModel() {
     private val _state = MutableStateFlow(SetupUiState())
     val state: StateFlow<SetupUiState> = _state
+    private var pendingDone: AuthNav.Done? = null
+    private val passkeyOffer = PasskeyOfferFlow(passkeys, viewModelScope) { _state.update { it.copy(done = pendingDone) } }
+
+    /** The one-time "Add a passkey" screen; null when it is not showing. */
+    val offer: StateFlow<PasskeyOfferUi?> = passkeyOffer.ui
+
+    fun addPasskey() = passkeyOffer.add()
+
+    fun offerDone() = passkeyOffer.done()
 
     fun onToken(v: String) = _state.update { it.copy(token = v, error = null) }
 
@@ -45,7 +59,9 @@ class SetupViewModel @Inject constructor(private val auth: AuthRepository) : Vie
         viewModelScope.launch {
             uiCall(ErrorContext.Setup, { v -> _state.update { it.copy(loading = v) } }, { e -> _state.update { it.copy(error = e) } }) {
                 val r = auth.setup(s.token, s.username, s.password, s.displayName)
-                _state.update { it.copy(password = "", done = AuthNav.Done(r.mfaSetupRequired)) }
+                pendingDone = AuthNav.Done(r.mfaSetupRequired)
+                _state.update { it.copy(password = "") }
+                passkeyOffer.begin(s.password, restricted = r.mfaSetupRequired)
             }
         }
     }

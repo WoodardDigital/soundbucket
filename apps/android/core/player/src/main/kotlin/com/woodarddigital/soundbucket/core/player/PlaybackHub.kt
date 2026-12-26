@@ -30,6 +30,11 @@ class PlaybackHub @Inject constructor() {
     /** A playback failure to show with a Retry button, or null. */
     val error: StateFlow<String?> = _error
 
+    private val _waiting = MutableStateFlow(false)
+
+    /** Playback is paused until the network comes back (not an error: it resumes by itself). */
+    val waitingForNetwork: StateFlow<Boolean> = _waiting
+
     private val _speed = MutableStateFlow(1f)
     val speed: StateFlow<Float> = _speed
 
@@ -56,6 +61,7 @@ class PlaybackHub @Inject constructor() {
 
     internal fun setSleep(s: SleepState) { _sleep.value = s }
     internal fun setError(m: String?) { _error.value = m }
+    internal fun setWaitingForNetwork(w: Boolean) { _waiting.value = w }
     internal fun setSpeed(v: Float) { _speed.value = v }
     internal fun setBook(b: BookInfo?) { _book.value = b }
     internal fun setOtherDevice(p: OtherDevicePrompt?) { _otherDevice.value = p }

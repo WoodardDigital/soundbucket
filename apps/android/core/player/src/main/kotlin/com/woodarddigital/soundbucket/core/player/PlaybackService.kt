@@ -69,6 +69,8 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var widgetSinks: WidgetSinks
     @Inject lateinit var tokens: TokenStore
     @Inject lateinit var segmentSource: SegmentSource
+    @Inject lateinit var network: PlaybackNetwork
+    @Inject lateinit var downloadedFiles: com.woodarddigital.soundbucket.core.download.DownloadedFiles
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -78,8 +80,13 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Disk and Keystore work a cold start would otherwise do on the main thread: the token (onConnect asks whether
+        // the user is signed in), the downloaded-files map and the stream cache. A lookup that comes first still works.
+        writeScope.launch(Dispatchers.IO) { runCatching { tokens.token() } }
+        writeScope.launch(Dispatchers.IO) { runCatching { downloadedFiles.warm() } }
+        writeScope.launch(Dispatchers.IO) { runCatching { cacheHolder.cache } }
         val client = cacheHolder.client(okHttp)
-        val dataSources: DataSource.Factory = PlaybackDataSourceFactory(client, resolver, local, cacheHolder.cache)
+        val dataSources: DataSource.Factory = PlaybackDataSourceFactory.withLazyCache(client, resolver, local) { cacheHolder.cache }
         val sources = SbMediaSourceFactory(DefaultMediaSourceFactory(dataSources), bookFiles)
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(sources)
@@ -107,6 +114,7 @@ class PlaybackService : MediaLibraryService() {
             onIdleTimeout = { stopSelf() },
             onKindChanged = { kind -> loadedKind = kind; updateButtons() },
             segments = segmentSource,
+            network = network,
         )
         e.attach()
         engine = e

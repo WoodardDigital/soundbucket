@@ -16,6 +16,8 @@ data class ApiErrorBody(val code: String, val message: String = "", val podcastI
     val minMs: Long? = null,
     /** `playlist_too_long` (sharing): the most songs a shared playlist may hold. */
     val maxTracks: Int? = null,
+    /** `step_up_required` / `step_up_failed`: what the person must prove, `password` and (with two-factor on) `totp`. */
+    val factors: List<String>? = null,
 )
 
 /** Error codes clients branch on. */

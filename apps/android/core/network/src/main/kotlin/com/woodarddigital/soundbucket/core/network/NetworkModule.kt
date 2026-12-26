@@ -47,7 +47,13 @@ object NetworkModule {
         events: SessionEvents,
         json: Json,
         clock: ServerClock,
-    ): OkHttpClient = buildOkHttpClient(tokens, settings, events, json, File(context.cacheDir, "http"), clock)
+    ): OkHttpClient {
+        // Older versions kept a 32 MB HTTP cache of covers here, under Coil's own cover cache: delete what is left of it.
+        Thread { runCatching { File(context.cacheDir, LEGACY_HTTP_CACHE_DIR).deleteRecursively() } }.apply { isDaemon = true }.start()
+        return buildOkHttpClient(tokens, settings, events, json, clock)
+    }
+
+    private const val LEGACY_HTTP_CACHE_DIR = "http"
 
     @Provides
     @Singleton

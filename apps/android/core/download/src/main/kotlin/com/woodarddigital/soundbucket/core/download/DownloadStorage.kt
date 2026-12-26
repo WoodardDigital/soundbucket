@@ -4,20 +4,27 @@ import android.content.Context
 import android.os.StatFs
 import java.io.File
 
-/** Free space on the volume that holds [dir]. A seam so tests can say "the disk is full". */
+/** Free space on the volume that holds [dir], or [UNKNOWN]. A seam so tests can say "the disk is full". */
 fun interface FreeSpace {
     fun freeBytes(dir: File): Long
-}
 
-object StatFsFreeSpace : FreeSpace {
-    override fun freeBytes(dir: File): Long {
-        dir.mkdirs()
-        return runCatching { StatFs(dir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+    companion object {
+        /** The volume could not be asked (unmounted, StatFs failed). Never read as "plenty". */
+        const val UNKNOWN = -1L
     }
 }
 
-/** Why a download or an auto-download cannot start. */
-enum class NoRoomReason { CAP, DISK }
+object StatFsFreeSpace : FreeSpace {
+    override fun freeBytes(dir: File): Long = freeBytes(dir) { StatFs(it).availableBytes }
+
+    internal fun freeBytes(dir: File, read: (String) -> Long): Long {
+        dir.mkdirs()
+        return runCatching { read(dir.path) }.getOrDefault(FreeSpace.UNKNOWN)
+    }
+}
+
+/** Why a download or an auto-download cannot start. [UNKNOWN_SPACE]: free space can't be read and it is too big to risk. */
+enum class NoRoomReason { CAP, DISK, UNKNOWN_SPACE }
 
 /**
  * The storage rules, as pure arithmetic. [capBytes] 0 means no cap. [pendingBytes] is what queued files still have to
@@ -27,11 +34,26 @@ object StoragePolicy {
     /** Space the phone keeps for itself when downloading. */
     const val DISK_RESERVE_BYTES = 100L * 1024 * 1024
 
+    /**
+     * While free space can't be read ([FreeSpace.UNKNOWN]), queued and new downloads together may not pass this: enough
+     * for an album or an episode, not enough for a rule to fill the phone.
+     */
+    const val UNKNOWN_SPACE_LIMIT_BYTES = 500L * 1024 * 1024
+
     fun check(needBytes: Long, usedBytes: Long, pendingBytes: Long, capBytes: Long, freeBytes: Long): NoRoomReason? = when {
         capBytes > 0 && usedBytes + pendingBytes + needBytes > capBytes -> NoRoomReason.CAP
-        needBytes > 0 && freeBytes - DISK_RESERVE_BYTES < needBytes -> NoRoomReason.DISK
+        needBytes <= 0 -> null
+        freeBytes < 0 -> if (pendingBytes + needBytes > UNKNOWN_SPACE_LIMIT_BYTES) NoRoomReason.UNKNOWN_SPACE else null
+        freeBytes - DISK_RESERVE_BYTES < needBytes -> NoRoomReason.DISK
         else -> null
     }
+
+    /**
+     * Can a file with [remainingBytes] still to write start now? With unknown free space it may: its group passed [check]
+     * (which limits what can be queued), and a full disk still ends in a clean "no space" failure.
+     */
+    fun fileFits(remainingBytes: Long, freeBytes: Long): Boolean =
+        remainingBytes <= 0 || freeBytes < 0 || freeBytes - DISK_RESERVE_BYTES >= remainingBytes
 
     /** What an auto-download may still add: the room under the cap, [Long.MAX_VALUE] with no cap. */
     fun budget(usedBytes: Long, pendingBytes: Long, capBytes: Long): Long =

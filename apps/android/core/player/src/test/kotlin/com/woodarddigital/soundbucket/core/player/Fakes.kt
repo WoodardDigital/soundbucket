@@ -35,6 +35,8 @@ class FakePlaybackApi : PlaybackApi {
     var expiresAt: () -> Long = { Long.MAX_VALUE / 2 }
     var urlFor: (String) -> String = { "https://bucket.example/t/$it?sig=1" }
     var unavailable: Set<String> = emptySet()
+    /** The server cannot be reached: stream lookups fail as they do without a network. */
+    @Volatile var unreachable = false
     var itemStreamAnswer: (String) -> ItemStreamResponse = { ItemStreamResponse(expiresAt(), emptyList()) }
     var episodeStreamAnswer: (String) -> EpisodeStreamResponse = {
         EpisodeStreamResponse(expiresAt(), "presigned", "https://bucket.example/e/$it", "audio/mpeg", 1000, "audio", "/api/episodes/$it/fetch")
@@ -47,6 +49,7 @@ class FakePlaybackApi : PlaybackApi {
     }
 
     override suspend fun trackStreams(body: TrackStreamsRequest): TrackStreamsResponse {
+        if (unreachable) throw java.net.UnknownHostException("server")
         trackRequests += body.trackIds
         return TrackStreamsResponse(
             expiresAt(),

@@ -42,14 +42,27 @@ class ResolveFailedException(cause: Throwable) : IOException(cause.message ?: "c
  * origin only (its `AuthInterceptor` compares host and port), so a presigned bucket URL is requested without it.
  */
 @UnstableApi
-class PlaybackDataSourceFactory(
+class PlaybackDataSourceFactory private constructor(
     private val client: OkHttpClient,
     private val resolver: StreamResolver,
     private val local: LocalMediaLookup,
-    private val cache: Cache?,
+    private val cacheProvider: () -> Cache?,
 ) : DataSource.Factory {
 
-    private val remote: DataSource.Factory = run {
+    constructor(client: OkHttpClient, resolver: StreamResolver, local: LocalMediaLookup, cache: Cache?) :
+        this(client, resolver, local, { cache })
+
+    companion object {
+        /**
+         * [cache] is first asked for when ExoPlayer creates a data source, on its playback thread, so opening the cache
+         * (a settings read and an index database) never runs on the main thread while the service starts.
+         */
+        fun withLazyCache(client: OkHttpClient, resolver: StreamResolver, local: LocalMediaLookup, cache: () -> Cache?) =
+            PlaybackDataSourceFactory(client, resolver, local, cache)
+    }
+
+    private val remote: DataSource.Factory by lazy {
+        val cache = cacheProvider()
         val http = OkHttpDataSource.Factory(client)
         val resolving = ResolvingDataSource.Factory(http, SbResolver(resolver))
         if (cache == null) resolving

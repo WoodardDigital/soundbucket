@@ -32,6 +32,7 @@ import com.woodarddigital.soundbucket.core.designsystem.SbErrorBanner
 import com.woodarddigital.soundbucket.core.designsystem.SbLink
 import com.woodarddigital.soundbucket.core.designsystem.SbOtpField
 import com.woodarddigital.soundbucket.core.designsystem.SbPrimaryButton
+import com.woodarddigital.soundbucket.core.designsystem.SbSecondaryButton
 import com.woodarddigital.soundbucket.core.designsystem.SbTextField
 import com.woodarddigital.soundbucket.core.designsystem.SbTitle
 import com.woodarddigital.soundbucket.core.designsystem.SbWordmark
@@ -58,6 +59,10 @@ fun ServerScreen(onNext: (AfterServer) -> Unit, vm: ServerViewModel = hiltViewMo
         )
         SbPrimaryButton("Continue", vm::check, Modifier.padding(top = 24.dp), enabled = s.url.isNotBlank(), loading = s.loading)
     }
+}
+
+object LoginTags {
+    const val Passkey = "login_passkey"
 }
 
 @Composable
@@ -99,6 +104,13 @@ fun LoginScreen(
             imeAction = ImeAction.Go, onImeAction = vm::submit, focusRequester = password,
         )
         SbPrimaryButton("Sign in", vm::submit, Modifier.padding(top = 24.dp), enabled = s.canSubmit || s.loading, loading = s.loading)
+        if (s.passkeyAvailable) {
+            SbCaption("or", Modifier.padding(top = 12.dp).fillMaxWidth(), center = true)
+            SbSecondaryButton(
+                "Sign in with a passkey", vm::signInWithPasskey, Modifier.padding(top = 12.dp).testTag(LoginTags.Passkey),
+                enabled = s.canUsePasskey || s.passkeyBusy, loading = s.passkeyBusy,
+            )
+        }
         SbCaption("Forgot your password? Ask an admin to reset your password.", Modifier.padding(top = 14.dp).fillMaxWidth(), center = true)
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -151,6 +163,8 @@ fun MfaScreen(onBack: () -> Unit, onDone: (AuthNav.Done) -> Unit, vm: MfaViewMod
 fun SetupScreen(onBack: () -> Unit, onDone: (AuthNav.Done) -> Unit, vm: SetupViewModel = hiltViewModel()) {
     val s by vm.state.collectAsState()
     LaunchedEffect(s.done) { s.done?.let { vm.consumeDone(); onDone(it) } }
+    val offer by vm.offer.collectAsState()
+    offer?.let { PasskeyOfferScreen(it, vm::addPasskey, vm::offerDone, vm::offerDone); return }
     SbAuthScreen(topPadding = 8.dp) {
         SbBackButton(onBack)
         SbTitle("Set up your server", Modifier.padding(top = 16.dp))
@@ -175,6 +189,8 @@ fun SetupScreen(onBack: () -> Unit, onDone: (AuthNav.Done) -> Unit, vm: SetupVie
 fun InviteScreen(onBack: () -> Unit, onDone: (AuthNav.Done) -> Unit, vm: InviteViewModel = hiltViewModel()) {
     val s by vm.state.collectAsState()
     LaunchedEffect(s.done) { s.done?.let { vm.consumeDone(); onDone(it) } }
+    val offer by vm.offer.collectAsState()
+    offer?.let { PasskeyOfferScreen(it, vm::addPasskey, vm::offerDone, vm::offerDone); return }
     SbAuthScreen(topPadding = 8.dp) {
         SbBackButton(onBack)
         SbTitle("Accept your invite", Modifier.padding(top = 16.dp))

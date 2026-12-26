@@ -8,13 +8,25 @@ import kotlinx.serialization.Serializable
 data class PreferencesResponse(val preferences: UserPreferences)
 
 @Serializable
-data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+data class ChangePasswordRequest(val currentPassword: String? = null, val newPassword: String, val passkey: PasskeyProofBody? = null) {
+    override fun toString() = "ChangePasswordRequest(redacted)"
+}
 
 @Serializable
-data class PasswordRequest(val password: String)
+data class PasswordRequest(val password: String) {
+    override fun toString() = "PasswordRequest(redacted)"
+}
+
+/** `POST /api/me/recovery-codes`: the password and, with two-factor on, a current authenticator code; or a [passkey] proof instead of both. */
+@Serializable
+data class RecoveryCodesRequest(val password: String? = null, val code: String? = null, val passkey: PasskeyProofBody? = null) {
+    override fun toString() = "RecoveryCodesRequest(redacted)"
+}
 
 @Serializable
-data class TotpDisableRequest(val password: String, val code: String)
+data class TotpDisableRequest(val password: String? = null, val code: String? = null, val passkey: PasskeyProofBody? = null) {
+    override fun toString() = "TotpDisableRequest(redacted)"
+}
 
 /** One row of `GET /api/me/sessions`. [kind] is `web` or `device`. */
 @Serializable

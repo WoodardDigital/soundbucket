@@ -62,6 +62,7 @@ class MediaControllerPlayerClient @Inject constructor(
     ) { s, sleep, error, speed, book ->
         s.copy(sleep = sleep, error = error, speed = if (s.kind == PlayKind.Track) 1f else speed, book = if (s.kind == PlayKind.Book) book?.timeline else null)
     }.combine(hub.autoplay) { s, autoplay -> s.copy(autoplay = autoplay) }
+        .combine(hub.waitingForNetwork) { s, waiting -> s.copy(waitingForNetwork = waiting) }
         .stateIn(scope, SharingStarted.Eagerly, PlayerState())
 
     override val notices: SharedFlow<String> = hub.notices

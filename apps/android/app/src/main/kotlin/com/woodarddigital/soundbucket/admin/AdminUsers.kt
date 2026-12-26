@@ -114,19 +114,73 @@ internal fun UserDetail(state: AdminUiState, user: AdminUser, vm: AdminCommands)
         if (state.requestsEnabled) RequestsSection(user, vm)
         if (!user.isAdmin) AccessSection(state, user, vm)
         KitSection("Account actions") {
-            KitTextAction("Reset password", { vm.resetPassword(user.id) }, Modifier.testTag(AdminTags.ResetPassword))
+            // The server refuses these two on the caller's own account; they change their own in Account.
+            val own = user.id == state.selfId
+            if (!own) KitTextAction("Reset password", { vm.resetPassword(user.id) }, Modifier.testTag(AdminTags.ResetPassword))
             KitTextAction("Revoke all sessions", { confirm = { AdminConfirm("Revoke sessions?", "Every device ${user.shownName} is signed in on will be signed out.", "Revoke", { vm.revokeSessions(user.id) }, { confirm = null }) } })
-            if (user.totpEnabled) {
-                KitTextAction("Reset two-factor", { confirm = { AdminConfirm("Reset two-factor?", "Turns two-factor off, deletes their recovery codes and ends all their sessions.", "Reset", { vm.resetTotp(user.id) }, { confirm = null }) } })
+            if (user.totpEnabled && !own) {
+                KitTextAction("Reset two-factor", { confirm = { AdminConfirm("Reset two-factor?", "Turns two-factor off, deletes their recovery codes and ends all their sessions.", "Reset", { vm.resetTotp(user.id) }, { confirm = null }) } }, Modifier.testTag(AdminTags.ResetTotp))
             }
             if (user.disabled) {
                 KitTextAction("Enable account", { vm.updateUser(user.id, mapOf("disabled" to false), "Account enabled.") })
             } else {
                 KitTextAction("Disable account", { confirm = { AdminConfirm("Disable ${user.shownName}?", "They are signed out everywhere and can't sign in until you enable the account again.", "Disable", { vm.updateUser(user.id, mapOf("disabled" to true), "Account disabled.") }, { confirm = null }) } }, danger = true)
             }
+            // Servers older than passkeys send no count: nothing to show.
+            if (user.passkeyCount != null) PasskeysRows(state, user, vm) { confirm = it }
         }
     }
     confirm?.invoke()
+}
+
+/** "Passkeys: n", the list on demand with Remove on each row, and "Remove all passkeys" behind a confirmation. */
+@Composable
+private fun PasskeysRows(state: AdminUiState, user: AdminUser, vm: AdminCommands, setConfirm: ((@Composable () -> Unit)?) -> Unit) {
+    val c = SbTheme.colors
+    val n = user.passkeyCount ?: 0
+    val open = state.passkeys?.takeIf { it.userId == user.id }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Passkeys: $n", color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f).testTag(AdminTags.PasskeyCount))
+        if (n > 0) {
+            KitTextAction(if (open == null) "Show passkeys" else "Hide passkeys", { vm.showPasskeys(if (open == null) user.id else null) }, Modifier.testTag(AdminTags.ShowPasskeys))
+        }
+    }
+    if (open != null) {
+        when {
+            open.error != null -> Text(open.error, color = c.muted, fontSize = 13.sp)
+            open.passkeys == null -> Text("Loading…", color = c.muted, fontSize = 13.sp)
+            else -> open.passkeys.forEach { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("admin_passkey_${p.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = if (p.usable) c.text else c.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        Text(passkeyDetail(p), color = c.muted, fontSize = 12.sp)
+                    }
+                    KitTextAction("Remove", { vm.removePasskey(user.id, p.id) }, Modifier.testTag(AdminTags.removePasskey(p.id)), danger = true, enabled = !state.busy)
+                }
+            }
+        }
+    }
+    if (n > 0) {
+        KitTextAction(
+            "Remove all passkeys",
+            {
+                setConfirm {
+                    AdminConfirm(
+                        "Remove all passkeys?", "Remove all of ${user.shownName}'s passkeys? They can still sign in with their password.", "Remove all",
+                        { vm.removeAllPasskeys(user.id) }, { setConfirm(null) },
+                    )
+                }
+            },
+            Modifier.testTag(AdminTags.RemoveAllPasskeys), danger = true, enabled = !state.busy,
+        )
+    }
+}
+
+/** "Added 12 Dec 2026 · Last used 3 days ago", plus where an unusable passkey was made. */
+internal fun passkeyDetail(p: com.woodarddigital.soundbucket.core.model.PasskeyView): String {
+    val added = "Added ${java.text.DateFormat.getDateInstance().format(java.util.Date(p.createdAt))}"
+    val used = p.lastUsedAt?.let { "Last used ${com.woodarddigital.soundbucket.core.designsystem.timeAgo(it)}" } ?: "Never used"
+    return if (p.usable) "$added · $used" else "Made for ${p.rpId}. It doesn't work at this address."
 }
 
 @Composable

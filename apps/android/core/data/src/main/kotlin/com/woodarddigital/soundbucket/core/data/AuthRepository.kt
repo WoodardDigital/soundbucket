@@ -59,6 +59,9 @@ class AuthRepository @Inject constructor(
 
     private fun device(): String = deviceName.deviceName().trim().take(100).ifEmpty { "Android" }
 
+    /** The name the server shows for this device's session (passkey sign-in sends it too). */
+    fun deviceLabel(): String = device()
+
     /** Checks `GET /api/version` on [input] and, when it is a SoundBucket server, saves it as the server. */
     suspend fun checkServer(input: String): ServerCheck {
         val url = normalizeServerUrl(input)
@@ -83,6 +86,9 @@ class AuthRepository @Inject constructor(
         }
         return LoginOutcome.SignedIn(store(r.toSession()).mfaSetupRequired)
     }
+
+    /** Keeps a session that another way of signing in (a passkey) produced, exactly as a password sign-in does. */
+    suspend fun signedInWith(session: SessionResponse): LoginOutcome.SignedIn = LoginOutcome.SignedIn(store(session).mfaSetupRequired)
 
     suspend fun loginMfa(challenge: String, code: String? = null, recoveryCode: String? = null): LoginOutcome.SignedIn {
         val s = api.loginMfa(MfaLoginRequest(challenge, code = code, recoveryCode = recoveryCode))
@@ -123,7 +129,9 @@ class AuthRepository @Inject constructor(
     /** Notes whose data this device holds, so a later sign-in as someone else can wipe it. */
     suspend fun rememberAccount(me: MeResponse) = guard.remember(me.id)
 
-    suspend fun totpBegin(password: String): TotpBeginResponse = api.totpBegin(TotpBeginRequest(password))
+    /** The password, or a [passkey] proof instead. */
+    suspend fun totpBegin(password: String?, passkey: StepUpProof.Passkey? = null): TotpBeginResponse =
+        api.totpBegin(TotpBeginRequest(password.takeIf { passkey == null }, passkey?.body()))
 
     /** Returns the ten recovery codes. They are shown once. */
     suspend fun totpConfirm(code: String): List<String> = api.totpConfirm(TotpConfirmRequest(code.trim())).recoveryCodes

@@ -36,6 +36,11 @@ fun Throwable.managementMessage(ctx: ErrorContext = ErrorContext.Generic): Strin
         "purge_forbidden", "admin_required" -> "Only an admin can do that."
         "purge_uploads_active" -> "Finish or cancel the uploads into this library first."
         "purge_prefix_overlap", "purge_not_writable" -> "This library's files can't be deleted from here."
+        // Step-up (an admin action that needs the password again) and recovery codes
+        "step_up_required" -> "Confirm with your password to do this."
+        "step_up_failed" -> "Wrong password or code"
+        "self_target_refused" -> "That's your own account. Change your password or two-factor from your Account screen instead."
+        "totp_not_enabled" -> "Two-factor isn't turned on for your account."
         "last_admin" -> "That would leave no active admin."
         "user_not_found" -> "No user has that exact username."
         "library_not_found" -> "That library no longer exists."
@@ -79,6 +84,16 @@ fun Throwable.managementMessage(ctx: ErrorContext = ErrorContext.Generic): Strin
         "drive_upstream_error" -> "Google Drive had a problem. Try again in a moment."
         "drive_revoked" -> "Google Drive access was revoked. Reconnect to continue."
         "totp_required" -> "Your server requires two-factor, so it can't be turned off."
+        // Passkeys
+        "invalid_passkey" -> "That passkey didn't work. Try again, or use your password."
+        "no_passkeys" -> "You have no passkey that works here. Use your password."
+        "passkey_limit" -> "You have 10 passkeys, the most allowed."
+        "passkey_exists" -> "This phone or password manager already has a passkey for your account."
+        "passkey_verification_failed" -> "That passkey can't be used. It must be able to check a PIN, fingerprint, face or screen lock."
+        "passkey_not_found" -> "That passkey no longer exists."
+        "passkeys_unavailable" -> "Passkeys aren't available on this server."
+        // The registration ceremony is single use and lives 5 minutes (a 400 here, never a 401).
+        "invalid_challenge" -> if (err.status == 400) "That took too long. Try again." else userMessage(ctx)
         SOURCE_UNREADABLE -> "The file couldn't be read. Choose it again."
         else -> userMessage(ctx)
     }

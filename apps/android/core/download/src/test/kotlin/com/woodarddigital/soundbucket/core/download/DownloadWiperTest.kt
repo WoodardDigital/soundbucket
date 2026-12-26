@@ -75,6 +75,7 @@ class DownloadWiperTest {
             wm.getWorkInfosForUniqueWork(AutoDownloadScheduler.UNIQUE_NAME).get().map { it.state }
         assertEquals(2, states.size)
         assertTrue(states.all { it == WorkInfo.State.CANCELLED })
+        files.close()
         db.close()
     }
 }

@@ -146,6 +146,18 @@ class DataSourceTest {
         assertTrue(cache.keys.isEmpty())
     }
 
+    @Test fun aLazyCacheIsOpenedOnlyWhenTheFirstDataSourceIsMadeAndThenOnce() {
+        val client = buildOkHttpClient(MemoryTokens(null), ClientSettings(PreferenceDataStoreFactory.create { File(tmp.root, "z.preferences_pb") }), SessionEvents())
+        var opened = 0
+        val cache by lazy { openStreamCache(context, 10L shl 20, File(tmp.root, "cache4")) }
+        // the service builds the factory on the main thread; the cache (a settings read, an index database) must wait
+        val f = PlaybackDataSourceFactory.withLazyCache(client, resolver, EmptyLocalMediaLookup) { opened++; cache }
+        assertEquals(0, opened)
+        f.createDataSource()
+        f.createDataSource()
+        assertEquals(1, opened)
+    }
+
     @Test fun clearingTheStreamCacheOnSignOutRemovesEveryCachedTrack() {
         val settings = ClientSettings(PreferenceDataStoreFactory.create { File(tmp.root, "y.preferences_pb") })
         runBlocking { settings.setServer(server.url("/")) }

@@ -2,6 +2,7 @@ package com.woodarddigital.soundbucket.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Upsert
 import com.woodarddigital.soundbucket.core.database.entity.BookChapterEntity
@@ -10,6 +11,12 @@ import com.woodarddigital.soundbucket.core.database.entity.BookFileEntity
 import com.woodarddigital.soundbucket.core.database.entity.BookSummaryRow
 import com.woodarddigital.soundbucket.core.database.entity.BookWithProgress
 import com.woodarddigital.soundbucket.core.database.entity.PROGRESS_COLUMNS
+import com.woodarddigital.soundbucket.core.database.entity.DownloadEntity
+import com.woodarddigital.soundbucket.core.database.entity.LibraryEntity
+import com.woodarddigital.soundbucket.core.database.entity.ProgressEntity
+import com.woodarddigital.soundbucket.core.database.entity.SermonEntity
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -43,41 +50,8 @@ abstract class BookDao {
     )
     abstract fun observeWithProgress(id: String): Flow<BookWithProgress?>
 
-    @Query(
-        """
-        SELECT b.*, $PROGRESS_COLUMNS FROM books b
-        LEFT JOIN progress p ON p.targetType = 'book' AND p.targetId = b.id
-        WHERE (:libraryId IS NULL OR b.libraryId = :libraryId)
-          AND b.libraryId NOT IN (SELECT id FROM libraries WHERE kind = 'sermon')
-          AND b.id NOT IN (SELECT id FROM sermons)
-          AND (:pattern IS NULL OR b.title LIKE :pattern ESCAPE '\' OR b.authorsText LIKE :pattern ESCAPE '\')
-          AND (:status = 'all'
-            OR (:status = 'inprogress' AND COALESCE(p.positionMs, 0) > 0 AND COALESCE(p.isFinished, 0) = 0)
-            OR (:status = 'finished' AND COALESCE(p.isFinished, 0) = 1)
-            OR (:status = 'notstarted' AND COALESCE(p.positionMs, 0) = 0 AND COALESCE(p.isFinished, 0) = 0)
-            OR (:status = 'downloaded' AND EXISTS (
-                SELECT 1 FROM downloads d WHERE d.id = 'book:' || b.id AND d.state = 'complete')))
-        ORDER BY
-          CASE WHEN :sort = 'added' AND :descending = 0 THEN b.addedAt END ASC,
-          CASE WHEN :sort = 'added' AND :descending = 1 THEN b.addedAt END DESC,
-          CASE WHEN :sort = 'title' AND :descending = 0 THEN b.title END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'title' AND :descending = 1 THEN b.title END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'author' AND :descending = 0 THEN b.authorsText END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'author' AND :descending = 1 THEN b.authorsText END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'progress' AND :descending = 0 THEN p.clientUpdatedAt END ASC,
-          CASE WHEN :sort = 'progress' AND :descending = 1 THEN p.clientUpdatedAt END DESC,
-          b.title COLLATE NOCASE ASC, b.id ASC
-        LIMIT :limit
-        """,
-    )
-    protected abstract fun observeListRaw(
-        libraryId: String?,
-        pattern: String?,
-        sort: String,
-        status: String,
-        descending: Boolean,
-        limit: Int,
-    ): Flow<List<BookWithProgress>>
+    @RawQuery(observedEntities = [BookEntity::class, ProgressEntity::class, LibraryEntity::class, SermonEntity::class, DownloadEntity::class])
+    protected abstract fun observeListRaw(query: SupportSQLiteQuery): Flow<List<BookWithProgress>>
 
     /**
      * The books list. [libraryId] null means all libraries, [query] matches title and authors, [limit] -1 means no
@@ -91,7 +65,43 @@ abstract class BookDao {
         status: BookStatus = BookStatus.ALL,
         limit: Int = -1,
     ): Flow<List<BookWithProgress>> =
-        observeListRaw(libraryId, likePattern(query), sort.key, status.key, descending, limit)
+        observeListRaw(listQuery(libraryId, likePattern(query), sort, status, descending, limit))
+
+    internal companion object {
+        /**
+         * One `ORDER BY` per sort on a stored key (schema 8), so the key's index can serve the title, author and added
+         * sorts; the order is the same as before: the sort, then title, then id. `PROGRESS` sorts on the joined row.
+         */
+        fun listQuery(libraryId: String?, pattern: String?, sort: BookSort, status: BookStatus, descending: Boolean, limit: Int): SupportSQLiteQuery {
+            val dir = if (descending) "DESC" else "ASC"
+            val first = when (sort) {
+                BookSort.ADDED -> "b.addedAt"
+                BookSort.TITLE -> "b.titleKey"
+                BookSort.AUTHOR -> "b.authorKey"
+                BookSort.PROGRESS -> "p.clientUpdatedAt"
+            }
+            val tail = if (sort == BookSort.TITLE) "b.id" else "b.titleKey, b.id"
+            return SimpleSQLiteQuery(
+                """
+                SELECT b.*, $PROGRESS_COLUMNS FROM books b
+                LEFT JOIN progress p ON p.targetType = 'book' AND p.targetId = b.id
+                WHERE (?1 IS NULL OR b.libraryId = ?1)
+                  AND b.libraryId NOT IN (SELECT id FROM libraries WHERE kind = 'sermon')
+                  AND b.id NOT IN (SELECT id FROM sermons)
+                  AND (?2 IS NULL OR b.title LIKE ?2 ESCAPE '\' OR b.authorsText LIKE ?2 ESCAPE '\')
+                  AND (?3 = 'all'
+                    OR (?3 = 'inprogress' AND COALESCE(p.positionMs, 0) > 0 AND COALESCE(p.isFinished, 0) = 0)
+                    OR (?3 = 'finished' AND COALESCE(p.isFinished, 0) = 1)
+                    OR (?3 = 'notstarted' AND COALESCE(p.positionMs, 0) = 0 AND COALESCE(p.isFinished, 0) = 0)
+                    OR (?3 = 'downloaded' AND EXISTS (
+                        SELECT 1 FROM downloads d WHERE d.id = 'book:' || b.id AND d.state = 'complete')))
+                ORDER BY $first $dir, $tail
+                LIMIT ?4
+                """.trimIndent(),
+                arrayOf<Any?>(libraryId, pattern, status.key, limit),
+            )
+        }
+    }
 
     @Query(
         "SELECT * FROM books WHERE (title LIKE :pattern ESCAPE '\\' OR authorsText LIKE :pattern ESCAPE '\\') " +

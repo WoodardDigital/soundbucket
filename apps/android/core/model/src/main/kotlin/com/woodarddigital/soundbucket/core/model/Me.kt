@@ -88,4 +88,6 @@ data class MeResponse(
     val drive: JsonElement? = null,
     /** `SB_PLAY_MIN_SECONDS` (S3). Absent on servers older than S3: the player then assumes the web's 30 s. */
     val playMinSeconds: Int? = null,
+    /** Whether passkeys work on this server and how many this user has; absent on older servers. */
+    val passkeys: MePasskeys? = null,
 )

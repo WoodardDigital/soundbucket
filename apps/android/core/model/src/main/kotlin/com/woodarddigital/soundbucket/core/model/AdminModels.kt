@@ -23,6 +23,8 @@ data class AdminUser(
     val driveLibraries: Int? = null,
     val musicRequests: String? = null,
     val musicRequestsPerDay: Int? = null,
+    /** Every passkey of the user, other hosts' included; absent on servers older than passkeys. */
+    val passkeyCount: Int? = null,
 ) {
     /** What the list calls the account: the private label, else the display name, else the username. */
     val shownName: String get() = adminLabel?.takeIf { it.isNotBlank() } ?: displayName?.takeIf { it.isNotBlank() } ?: username
@@ -40,7 +42,26 @@ data class CreateAdminUserRequest(
     val password: String,
     val displayName: String? = null,
     val isAdmin: Boolean = false,
-)
+    /** Step-up proof, needed when [isAdmin] is true (see `StepUp.kt`). */
+    val currentPassword: String? = null,
+    val totpCode: String? = null,
+    val passkey: PasskeyProofBody? = null,
+) {
+    override fun toString() = "CreateAdminUserRequest(redacted)"
+}
+
+/**
+ * The step-up proof fields any step-up action accepts. All null sends `{}`, which makes the server ask. A [passkey] proof
+ * replaces the password and the code.
+ */
+@Serializable
+data class StepUpFields(val currentPassword: String? = null, val totpCode: String? = null, val passkey: PasskeyProofBody? = null) {
+    override fun toString() = "StepUpFields(redacted)"
+}
+
+/** `POST /api/libraries/:id/purge`: the library's name as the admin typed it. The server ignores it until it asks for it. */
+@Serializable
+data class PurgeRequest(val confirmName: String)
 
 /** `url` is set when the server knows its public URL, otherwise only the bare `code`. */
 @Serializable
@@ -80,7 +101,14 @@ data class CreateInviteRequest(
     val maxDriveLibraries: Int? = null,
     val musicRequests: String? = null,
     val musicRequestsPerDay: Int? = null,
-)
+    /** Making an admin needs a step-up proof. */
+    val makeAdmin: Boolean? = null,
+    val currentPassword: String? = null,
+    val totpCode: String? = null,
+    val passkey: PasskeyProofBody? = null,
+) {
+    override fun toString() = "CreateInviteRequest(redacted)"
+}
 
 @Serializable
 data class PurgeCount(val objects: Long = 0, val bytes: Long = 0)

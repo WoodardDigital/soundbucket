@@ -52,10 +52,15 @@ class ServerClock(private val timeSource: () -> Long = System::currentTimeMillis
  * Feeds [ServerClock] from the `Date` header of successful responses that came over the network. Cached responses
  * are ignored: their `Date` is when they were stored, not the present time.
  */
-class ClockInterceptor(private val clock: ServerClock) : Interceptor {
+class ClockInterceptor(
+    private val clock: ServerClock,
+    /** Only our own server's time counts; the passkey `assetlinks.json` host (or any other) must not move the clock. */
+    private val ours: (okhttp3.HttpUrl) -> Boolean = { true },
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val res = chain.proceed(chain.request())
-        if (res.isSuccessful && res.networkResponse != null && res.cacheResponse == null) {
+        val req = chain.request()
+        val res = chain.proceed(req)
+        if (ours(req.url) && res.isSuccessful && res.networkResponse != null && res.cacheResponse == null) {
             clock.observeDateHeader(res.header("Date"))
         }
         return res

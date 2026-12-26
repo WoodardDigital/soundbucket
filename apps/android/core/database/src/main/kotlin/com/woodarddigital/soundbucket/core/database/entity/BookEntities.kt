@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.woodarddigital.soundbucket.core.database.sortKey
 
 /** A library the user can see (`GET /api/me`). `position` keeps the server's order. */
 @Entity(tableName = "libraries", indices = [Index("kind")])
@@ -34,7 +35,7 @@ data class LibraryEntity(
  */
 @Entity(
     tableName = "books",
-    indices = [Index("libraryId"), Index("addedAt"), Index("title")],
+    indices = [Index("libraryId"), Index("addedAt"), Index("titleKey"), Index("authorKey")],
 )
 data class BookEntity(
     @PrimaryKey val id: String,
@@ -55,6 +56,9 @@ data class BookEntity(
     val asin: String? = null,
     val canDownload: Boolean? = null,
     val detailFetchedAt: Long? = null,
+    /** Sort keys (schema 8): see [sortKey]. Derived from the text above; never set them by hand. */
+    @ColumnInfo(defaultValue = "''") val titleKey: String = sortKey(title),
+    @ColumnInfo(defaultValue = "''") val authorKey: String = sortKey(authorsText),
 )
 
 /** The columns a list response carries. Upserting these never touches the detail columns. */
@@ -71,6 +75,8 @@ data class BookSummaryRow(
     val coverHash: String?,
     val addedAt: Long,
     val publishYear: Int? = null,
+    val titleKey: String = sortKey(title),
+    val authorKey: String = sortKey(authorsText),
 )
 
 @Entity(

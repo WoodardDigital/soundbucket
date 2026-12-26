@@ -37,6 +37,8 @@ import com.woodarddigital.soundbucket.common.KitPill
 import com.woodarddigital.soundbucket.common.KitSection
 import com.woodarddigital.soundbucket.common.KitSwitchRow
 import com.woodarddigital.soundbucket.common.KitTextAction
+import com.woodarddigital.soundbucket.common.StepUpDialog
+import com.woodarddigital.soundbucket.core.data.StepUpProof
 import com.woodarddigital.soundbucket.core.data.LibraryKind
 import com.woodarddigital.soundbucket.core.designsystem.SbBanner
 import com.woodarddigital.soundbucket.core.designsystem.SbBannerKind
@@ -63,7 +65,11 @@ object AccountTags {
     const val Regenerate = "account_regenerate"
     const val SignOut = "account_sign_out"
     const val MyShares = "account_my_shares"
+    const val AddPasskey = "account_add_passkey"
+    const val PasskeyInstead = "account_passkey_instead"
     fun revoke(id: String) = "account_revoke_$id"
+    fun renamePasskey(id: String) = "account_rename_passkey_$id"
+    fun removePasskey(id: String) = "account_remove_passkey_$id"
 }
 
 class AccountActions(
@@ -74,11 +80,22 @@ class AccountActions(
     val onBeginTotp: (String) -> Unit = {},
     val onConfirmTotp: (String) -> Unit = {},
     val onDisableTotp: (String, String) -> Unit = { _, _ -> },
-    val onRegenerate: (String) -> Unit = {},
+    val onRegenerate: (String, String) -> Unit = { _, _ -> },
     val onRevoke: (String) -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onMessageShown: () -> Unit = {},
     val onMyShares: () -> Unit = {},
+    val onAddPasskey: () -> Unit = {},
+    val onRenamePasskey: (String, String) -> Unit = { _, _ -> },
+    val onRemovePasskey: (String) -> Unit = {},
+    val onAddedPasskeyShown: () -> Unit = {},
+    val onStepUpAnswer: (StepUpProof?) -> Unit = {},
+    val onStepUpPasskey: () -> Unit = {},
+    // "Use a passkey instead" of the password (and code) in the dialogs below.
+    val onChangePasswordWithPasskey: (String, String) -> Unit = { _, _ -> },
+    val onBeginTotpWithPasskey: () -> Unit = {},
+    val onDisableTotpWithPasskey: () -> Unit = {},
+    val onRegenerateWithPasskey: () -> Unit = {},
 )
 
 @Composable
@@ -88,6 +105,10 @@ fun AccountScreen(onBack: () -> Unit, onSignOut: () -> Unit, onMyShares: () -> U
         AccountActions(
             onBack, { vm.setPreferences(*it) }, vm::changePassword, vm::openSheet, vm::beginTotp, vm::confirmTotp,
             vm::disableTotp, vm::regenerateCodes, vm::revokeSession, onSignOut, vm::messageShown, onMyShares,
+            onAddPasskey = vm::addPasskey, onRenamePasskey = vm::renamePasskey, onRemovePasskey = vm::removePasskey,
+            onAddedPasskeyShown = vm::addedPasskeyShown, onStepUpAnswer = vm::answerStepUp, onStepUpPasskey = vm::useStepUpPasskey,
+            onChangePasswordWithPasskey = vm::changePasswordWithPasskey, onBeginTotpWithPasskey = vm::beginTotpWithPasskey,
+            onDisableTotpWithPasskey = vm::disableTotpWithPasskey, onRegenerateWithPasskey = vm::regenerateCodesWithPasskey,
         )
     }
     val about by aboutVm.state.collectAsStateWithLifecycle()
@@ -134,6 +155,7 @@ fun AccountContent(state: AccountUiState, actions: AccountActions, modifier: Mod
                 }
             }
             PasswordSection(state, actions)
+            if (state.showPasskeys) PasskeysSection(state, actions)
             TwoFactorSection(state, actions)
             QuotaSection(state)
             SessionsSection(state, actions)
@@ -142,6 +164,7 @@ fun AccountContent(state: AccountUiState, actions: AccountActions, modifier: Mod
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         TotpSheets(state, actions)
+        state.stepUp?.let { StepUpDialog(it, actions.onStepUpAnswer, actions.onStepUpPasskey) }
     }
 }
 
@@ -220,6 +243,14 @@ private fun PasswordSection(state: AccountUiState, actions: AccountActions) {
                 Modifier.testTag(AccountTags.PasswordSave),
                 enabled = current.isNotEmpty() && new.isNotEmpty() && confirm.isNotEmpty() && !state.offline, loading = state.busy,
             )
+            if (state.canProveWithPasskey) {
+                // A member who forgot the password but has a passkey can still set a new one.
+                KitTextAction(
+                    "Use a passkey instead of the current password", { actions.onChangePasswordWithPasskey(new, confirm) },
+                    Modifier.testTag(AccountTags.PasskeyInstead),
+                    enabled = new.isNotEmpty() && confirm.isNotEmpty() && !state.offline && !state.busy,
+                )
+            }
         }
     }
 }
@@ -320,6 +351,7 @@ private fun TotpSheets(state: AccountUiState, actions: AccountActions) {
             confirmEnabled = password.isNotEmpty() && !state.busy,
         ) {
             SbTextField("Password", password, { password = it }, password = true)
+            if (state.canProveWithPasskey) PasskeyInsteadButton(state, actions.onBeginTotpWithPasskey)
             error()
         }
         is TotpSheet.Setup -> KitConfirmDialog(
@@ -348,14 +380,23 @@ private fun TotpSheets(state: AccountUiState, actions: AccountActions) {
         ) {
             SbTextField("Password", password, { password = it }, password = true)
             SbTextField("Code", code, { code = it.trim() }, mono = true)
+            if (state.canProveWithPasskey) PasskeyInsteadButton(state, actions.onDisableTotpWithPasskey)
             error()
         }
         TotpSheet.AskPasswordForCodes -> KitConfirmDialog(
-            "New recovery codes", "This replaces your old codes, which stop working. Enter your password to continue.", "Generate", { actions.onRegenerate(password) }, close,
-            confirmEnabled = password.isNotEmpty() && !state.busy,
+            "New recovery codes", "This replaces your old codes, which stop working. Enter your password and a code from your authenticator to continue.", "Generate", { actions.onRegenerate(password, code) }, close,
+            confirmEnabled = password.isNotEmpty() && code.isNotBlank() && !state.busy,
         ) {
             SbTextField("Password", password, { password = it }, password = true)
+            SbTextField("Code", code, { code = it.trim() }, mono = true)
+            if (state.canProveWithPasskey) PasskeyInsteadButton(state, actions.onRegenerateWithPasskey)
             error()
         }
     }
+}
+
+/** In place of the password and code: a fresh passkey from this phone. */
+@Composable
+private fun PasskeyInsteadButton(state: AccountUiState, onClick: () -> Unit) {
+    SbSecondaryButton("Use a passkey instead", onClick, Modifier.testTag(AccountTags.PasskeyInstead), enabled = !state.busy && !state.offline)
 }

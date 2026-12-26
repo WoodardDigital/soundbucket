@@ -4,6 +4,7 @@ import com.woodarddigital.soundbucket.core.database.dao.LibraryDao
 import com.woodarddigital.soundbucket.core.database.dao.SyncStateDao
 import com.woodarddigital.soundbucket.core.model.LegacyThemes
 import com.woodarddigital.soundbucket.core.model.MeLibrary
+import com.woodarddigital.soundbucket.core.model.MePasskeys
 import com.woodarddigital.soundbucket.core.model.MeResponse
 import com.woodarddigital.soundbucket.core.model.QuotaView
 import com.woodarddigital.soundbucket.core.model.RequestsConfig
@@ -57,6 +58,8 @@ data class MeSnapshot(
     val podcastsDisabled: Boolean = false,
     /** `playMinSeconds` from `GET /api/me`, or null when the server does not say (S3). */
     val playMinSeconds: Int? = null,
+    /** `passkeys` from `GET /api/me`; null on servers older than passkeys. */
+    val passkeys: MePasskeys? = null,
 ) {
     val loaded: Boolean get() = user != null
 
@@ -183,6 +186,7 @@ class RoomMeRepository @Inject internal constructor(
             requestsAvailable = requests?.let { it.enabled && it.canRequest } ?: false,
             podcastsDisabled = podcastsOff == "1",
             playMinSeconds = me.playMinSeconds,
+            passkeys = me.passkeys,
         )
     }
 

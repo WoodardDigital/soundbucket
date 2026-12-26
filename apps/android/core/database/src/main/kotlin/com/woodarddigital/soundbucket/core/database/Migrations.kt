@@ -98,3 +98,31 @@ internal val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("UPDATE `libraries` SET `kind` = 'sermon' WHERE `kind` = 'book' AND `bookLayout` = 'sermons'")
     }
 }
+
+/**
+ * v7 -> v8: sort-key columns so the library lists sort on a plain index (they sorted with `CASE ... COLLATE NOCASE`, which
+ * no index can serve, so every list query and every re-run after a sync sorted the whole table). The keys are filled
+ * from the text they shadow ([sortKey] semantics), so existing rows sort exactly as before. The binary `title` and
+ * `albumArtistName` indexes go: every sort and search on them was case-insensitive, so nothing used them. No row is
+ * removed or rewritten otherwise: downloads, progress and the outbox are untouched.
+ */
+internal val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        fun keys(table: String, vararg pairs: Pair<String, String>) = buildList {
+            pairs.forEach { (key, _) -> add("ALTER TABLE `$table` ADD COLUMN `$key` TEXT NOT NULL DEFAULT ''") }
+            add("UPDATE `$table` SET " + pairs.joinToString(", ") { (key, source) -> "`$key` = ${sortKeySql(source)}" })
+            pairs.forEach { (key, _) -> add("CREATE INDEX IF NOT EXISTS `index_${table}_$key` ON `$table` (`$key`)") }
+        }
+        (
+            keys("albums", "titleKey" to "title", "artistKey" to "albumArtistName") +
+                keys("tracks", "titleKey" to "title", "artistKey" to "artistsText", "albumKey" to "albumTitle") +
+                keys("books", "titleKey" to "title", "authorKey" to "authorsText") +
+                listOf(
+                    "DROP INDEX IF EXISTS `index_albums_title`",
+                    "DROP INDEX IF EXISTS `index_albums_albumArtistName`",
+                    "DROP INDEX IF EXISTS `index_tracks_title`",
+                    "DROP INDEX IF EXISTS `index_books_title`",
+                )
+            ).forEach(db::execSQL)
+    }
+}

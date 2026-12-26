@@ -24,6 +24,9 @@ class SoundBucketApp : Application(), Configuration.Provider, SingletonImageLoad
     // Lazy: the loader needs the OkHttpClient, which is not worth building until the first cover is drawn.
     @Inject lateinit var imageLoader: dagger.Lazy<ImageLoader>
 
+    /** Credential Manager needs the activity on screen to show its passkey sheet. */
+    @Inject lateinit var currentActivity: com.woodarddigital.soundbucket.auth.CurrentActivity
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -31,6 +34,7 @@ class SoundBucketApp : Application(), Configuration.Provider, SingletonImageLoad
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(currentActivity)
         SyncTriggers.install(this)
         DownloadTriggers.install(this)
     }

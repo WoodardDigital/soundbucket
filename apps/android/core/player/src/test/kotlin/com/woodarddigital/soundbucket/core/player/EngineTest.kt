@@ -63,6 +63,12 @@ private class FakeSpoken : SpokenSource {
     override suspend fun lastListening(): Pair<String, String>? = null
 }
 
+private class FakeNetwork : PlaybackNetwork {
+    val state = MutableStateFlow(true)
+    override fun online() = state.value
+    override val changes: Flow<Boolean> = state
+}
+
 private class FakeSegments : SegmentSource {
     val rows = mutableMapOf<String, MutableStateFlow<com.woodarddigital.soundbucket.core.data.CachedSegments?>>()
     val refreshed = mutableListOf<String>()
@@ -97,6 +103,7 @@ class EngineTest {
     private lateinit var settings: PlayerSettings
     private val hits = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val failFirst = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val network = FakeNetwork()
 
     @Before fun setUp() {
         bucket.dispatcher = object : Dispatcher() {
@@ -130,6 +137,7 @@ class EngineTest {
             context = context, exo = exo, bookFiles = files, scope = scope, writeScope = scope, source = spoken,
             me = { null }, outbox = outbox, settings = settings, resolver = resolver, local = EmptyLocalMediaLookup,
             radio = RadioManager(api), reporter = null, hub = hub, now = { clock.currentTimeMillis() }, segments = segments,
+            network = network,
         )
         engine.attach()
         api.urlFor = { id -> bucket.url("/t/$id").toString() }
@@ -142,6 +150,19 @@ class EngineTest {
     }
 
     private fun idle() = ShadowLooper.idleMainLooper()
+
+    /**
+     * Runs the main looper while moving Robolectric's clock on, so ExoPlayer's own load retries (seconds apart, on a
+     * plain Handler) and the engine's delays come due. Fails after [maxSteps] steps of 50 ms.
+     */
+    private fun until(maxSteps: Int = 4_000, condition: () -> Boolean) {
+        var steps = 0
+        while (!condition()) {
+            check(++steps < maxSteps) { "timed out: state=${exo.playbackState} error=${exo.playerError?.errorCodeName} cause=${exo.playerError?.cause} waiting=${hub.waitingForNetwork.value}" }
+            ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Thread.sleep(2)
+        }
+    }
 
     private fun untilEnded() = TestPlayerRunHelper.run(exo).ignoringNonFatalErrors().untilState(Player.STATE_ENDED)
 
@@ -194,6 +215,56 @@ class EngineTest {
         idle()
         assertEquals(listOf("t2"), outbox.plays.map { it.trackId })
         assertTrue(notices.single().startsWith("Couldn't play"))
+    }
+
+    @Test fun offlineATrackWaitsForTheNetworkAndThenPlaysOnInsteadOfBeingSkipped() {
+        api.unreachable = true
+        network.state.value = false
+        val notices = mutableListOf<String>()
+        scope.launch { hub.notices.collect { notices += it } }
+        playQueue(listOf("t1", "t2"))
+        until { hub.waitingForNetwork.value }
+        assertEquals(0, exo.currentMediaItemIndex)
+        assertEquals(null, hub.error.value)
+        assertTrue(notices.isEmpty())
+        assertTrue(outbox.plays.isEmpty())
+
+        api.unreachable = false
+        network.state.value = true
+        until { exo.playbackState == Player.STATE_ENDED }
+        idle()
+        assertEquals(listOf("t1", "t2"), outbox.plays.map { it.trackId })
+        assertEquals(false, hub.waitingForNetwork.value)
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test fun onlineButUnreachableWaitsAfterTheQuickRetriesInsteadOfSkipping() {
+        api.unreachable = true
+        val notices = mutableListOf<String>()
+        scope.launch { hub.notices.collect { notices += it } }
+        playQueue(listOf("t1", "t2"))
+        until { hub.waitingForNetwork.value }
+        assertEquals(0, exo.currentMediaItemIndex)
+        assertTrue(notices.isEmpty())
+        assertEquals(null, hub.error.value)
+        // the server comes back: playback goes on from the same track
+        api.unreachable = false
+        until { exo.playbackState == Player.STATE_ENDED }
+        idle()
+        assertEquals(listOf("t1", "t2"), outbox.plays.map { it.trackId })
+    }
+
+    @Test fun pausingDuringAnOutageStopsTheProbeAndArmsTheIdleTimer() {
+        api.unreachable = true
+        network.state.value = false
+        playQueue(listOf("t1"))
+        until { hub.waitingForNetwork.value }
+        val calls = api.trackRequests.size
+        exo.pause()
+        idle()
+        // far beyond several probe periods: no further stream lookups while paused
+        repeat(2_000) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        assertEquals(calls, api.trackRequests.size)
     }
 
     @Test fun radioRefillsWhenThreeTracksRemain() {

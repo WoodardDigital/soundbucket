@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.woodarddigital.soundbucket.core.database.sortKey
 
 /**
  * An album. Detail columns (`discCount`, `sizeBytes`, `canDownload`, `genresJson`, `detailFetchedAt`) stay null until
@@ -12,7 +13,7 @@ import androidx.room.PrimaryKey
  */
 @Entity(
     tableName = "albums",
-    indices = [Index("libraryId"), Index("addedAt"), Index("title"), Index("albumArtistName"), Index("year")],
+    indices = [Index("libraryId"), Index("addedAt"), Index("year"), Index("titleKey"), Index("artistKey")],
 )
 data class AlbumEntity(
     @PrimaryKey val id: String,
@@ -32,6 +33,9 @@ data class AlbumEntity(
     val canDownload: Boolean? = null,
     val genresJson: String? = null,
     val detailFetchedAt: Long? = null,
+    /** Sort keys (schema 8): see [sortKey]. Derived from the text above; never set them by hand. */
+    @ColumnInfo(defaultValue = "''") val titleKey: String = sortKey(title),
+    @ColumnInfo(defaultValue = "''") val artistKey: String = sortKey(albumArtistName),
 )
 
 data class AlbumSummaryRow(
@@ -46,6 +50,8 @@ data class AlbumSummaryRow(
     val durationMs: Long,
     val coverHash: String?,
     val addedAt: Long,
+    val titleKey: String = sortKey(title),
+    val artistKey: String = sortKey(albumArtistName),
 )
 
 @Entity(tableName = "artists", indices = [Index("libraryId"), Index("name")])
@@ -86,7 +92,9 @@ data class ArtistAlbumEntity(
     indices = [
         Index("albumId", "disc", "number"),
         Index("libraryId"),
-        Index("title"),
+        Index("titleKey"),
+        Index("artistKey"),
+        Index("albumKey"),
     ],
 )
 data class TrackEntity(
@@ -107,6 +115,10 @@ data class TrackEntity(
     val coverHash: String?,
     val canDownload: Boolean,
     val genresJson: String = "[]",
+    /** Sort keys (schema 8): see [sortKey]. Derived from the text above; never set them by hand. */
+    @ColumnInfo(defaultValue = "''") val titleKey: String = sortKey(title),
+    @ColumnInfo(defaultValue = "''") val artistKey: String = sortKey(artistsText),
+    @ColumnInfo(defaultValue = "''") val albumKey: String = sortKey(albumTitle),
 )
 
 @Entity(tableName = "genres", indices = [Index("libraryId")])

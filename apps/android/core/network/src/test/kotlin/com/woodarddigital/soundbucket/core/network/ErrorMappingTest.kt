@@ -38,7 +38,7 @@ class ErrorMappingTest {
         val e = fromBody(429, """{"error":{"code":"rate_limited","message":"slow down"}}""", "120")
         assertEquals("rate_limited", e.code)
         assertEquals(120, e.retryAfterSec)
-        assertEquals("Too many attempts, try again in 2 min", e.userMessage())
+        assertEquals("Too many attempts. Try again in 2 minutes.", e.userMessage())
     }
 
     @Test

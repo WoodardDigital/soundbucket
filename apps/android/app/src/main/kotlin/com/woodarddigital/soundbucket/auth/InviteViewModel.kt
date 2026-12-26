@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.woodarddigital.soundbucket.core.data.AuthRepository
+import com.woodarddigital.soundbucket.core.data.PasskeyRepository
 import com.woodarddigital.soundbucket.core.data.parseInviteLink
 import com.woodarddigital.soundbucket.core.network.ApiException
 import com.woodarddigital.soundbucket.core.network.ErrorContext
@@ -38,9 +39,20 @@ data class InviteUiState(
 class InviteViewModel @Inject constructor(
     private val auth: AuthRepository,
     savedState: SavedStateHandle,
+    /** Null in tests that do not cover passkeys: no offer then. */
+    private val passkeys: PasskeyRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(InviteUiState())
     val state: StateFlow<InviteUiState> = _state
+    private var pendingDone: AuthNav.Done? = null
+    private val passkeyOffer = PasskeyOfferFlow(passkeys, viewModelScope) { _state.update { it.copy(done = pendingDone) } }
+
+    /** The one-time "Add a passkey" screen; null when it is not showing. */
+    val offer: StateFlow<PasskeyOfferUi?> = passkeyOffer.ui
+
+    fun addPasskey() = passkeyOffer.add()
+
+    fun offerDone() = passkeyOffer.done()
 
     init {
         viewModelScope.launch {
@@ -88,7 +100,9 @@ class InviteViewModel @Inject constructor(
             uiCall(ErrorContext.Invite, { v -> _state.update { it.copy(loading = v) } }, { e -> _state.update { it.copy(error = e) } }) {
                 try {
                     val r = auth.acceptInvite(code, s.username, s.password, s.displayName)
-                    _state.update { it.copy(password = "", done = AuthNav.Done(r.mfaSetupRequired)) }
+                    pendingDone = AuthNav.Done(r.mfaSetupRequired)
+                    _state.update { it.copy(password = "") }
+                    passkeyOffer.begin(s.password, restricted = r.mfaSetupRequired)
                 } catch (e: ApiException) {
                     // The invite itself is gone: start over from the code step.
                     if (e.code.startsWith("invite_")) _state.update { it.copy(validCode = null) }

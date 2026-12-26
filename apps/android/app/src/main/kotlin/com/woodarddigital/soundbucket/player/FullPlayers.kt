@@ -49,6 +49,7 @@ import com.woodarddigital.soundbucket.core.designsystem.formatDuration
 import com.woodarddigital.soundbucket.core.designsystem.formatLeft
 import com.woodarddigital.soundbucket.core.designsystem.formatPercent
 import com.woodarddigital.soundbucket.core.network.CoverSize
+import com.woodarddigital.soundbucket.core.player.RecoveryPolicy
 import com.woodarddigital.soundbucket.core.player.PlayerClient
 import com.woodarddigital.soundbucket.core.player.PlayerState
 import com.woodarddigital.soundbucket.core.player.SkipUiState
@@ -115,6 +116,18 @@ private fun ErrorAlert(message: String, onRetry: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Text("Retry", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
     }
+}
+
+/** Playback paused by a lost connection: not an error, it carries on by itself when the network is back. */
+@Composable
+private fun WaitingNotice() {
+    val c = SbTheme.colors
+    Text(
+        RecoveryPolicy.WAITING,
+        color = c.muted,
+        fontSize = 13.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 12.dp).testTag("player_waiting"),
+    )
 }
 
 /** What the speed and sleep buttons need from the screen. */
@@ -192,6 +205,7 @@ fun BookPlayerContent(
             Text(state.subtitle, color = c.text2, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         state.error?.let { ErrorAlert(it, client::retry) }
+        if (state.error == null && state.waitingForNetwork) WaitingNotice()
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp)) {
             Scrubber(scrubPosition, scrubDuration, { client.seekTo(scrubStart + it) }, Modifier.testTag(PlayerTags.Scrubber), label = if (chaptered) "Chapter progress" else "Book progress")
             Text(
@@ -242,6 +256,7 @@ fun EpisodePlayerContent(
             Text(state.subtitle, color = c.text2, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         state.error?.let { ErrorAlert(it, client::retry) }
+        if (state.error == null && state.waitingForNetwork) WaitingNotice()
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp)) {
             Scrubber(positionMs, state.durationMs, client::seekTo, Modifier.testTag(PlayerTags.Scrubber), label = "Episode progress")
             Text(
@@ -336,6 +351,7 @@ fun MusicPlayerContent(
             )
         }
         state.error?.let { ErrorAlert(it, client::retry) }
+        if (state.error == null && state.waitingForNetwork) WaitingNotice()
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp)) {
             Scrubber(positionMs, state.durationMs, client::seekTo, Modifier.testTag(PlayerTags.Scrubber), label = "Track progress")
         }

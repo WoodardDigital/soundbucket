@@ -23,6 +23,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.woodarddigital.soundbucket.common.KitConfirmDialog
 import com.woodarddigital.soundbucket.common.KitLinkDialog
+import com.woodarddigital.soundbucket.common.StepUpDialog
+import com.woodarddigital.soundbucket.core.data.StepUpProof
 import com.woodarddigital.soundbucket.core.designsystem.SbBanner
 import com.woodarddigital.soundbucket.core.designsystem.SbBannerKind
 import com.woodarddigital.soundbucket.core.designsystem.SbChip
@@ -40,11 +42,21 @@ interface AdminCommands {
     fun messageShown() {}
     fun dismissLink() {}
     fun dismissWarnings() {}
+
+    /** The step-up dialog's answer: a proof to try, or null for Cancel. */
+    fun answerStepUp(proof: StepUpProof?) {}
+    /** The step-up dialog's "Use a passkey instead". */
+    fun useStepUpPasskey() {}
     fun updateUser(id: String, fields: Map<String, Any?>, saved: String = "Saved.") {}
     fun createUser(username: String, password: String, displayName: String?, isAdmin: Boolean, onCreated: () -> Unit = {}) {}
     fun resetPassword(id: String) {}
     fun resetTotp(id: String) {}
     fun revokeSessions(id: String) {}
+
+    /** Loads [userId]'s passkeys under "Show passkeys" (null closes the list). */
+    fun showPasskeys(userId: String?) {}
+    fun removePasskey(userId: String, passkeyId: String) {}
+    fun removeAllPasskeys(userId: String) {}
     fun setGrant(libraryId: String, userId: String, role: String, canDownload: Boolean, canUpload: Boolean) {}
     fun removeGrant(libraryId: String, userId: String) {}
     fun createInvite(request: CreateInviteRequest, onDone: () -> Unit = {}) {}
@@ -68,8 +80,13 @@ object AdminTags {
     const val Forbidden = "admin_forbidden"
     const val FullRescan = "admin_full_rescan"
     fun tab(tab: AdminTab) = "admin_tab_${tab.name}"
+    const val PasskeyCount = "admin_passkey_count"
+    const val ShowPasskeys = "admin_show_passkeys"
+    const val RemoveAllPasskeys = "admin_remove_all_passkeys"
+    fun removePasskey(id: String) = "admin_remove_passkey_$id"
     fun user(id: String) = "admin_user_$id"
     const val ResetPassword = "admin_reset_password"
+    const val ResetTotp = "admin_reset_totp"
     const val DeleteLibrary = "admin_delete_library"
     const val LibraryType = "admin_library_type"
 }
@@ -129,6 +146,7 @@ fun AdminContent(state: AdminUiState, vm: AdminCommands, onOpenQueue: () -> Unit
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         state.link?.let { KitLinkDialog(it.title, it.note, it.link.url, onDismiss = { vm.dismissLink() }) }
         state.removal?.let { DeleteLibraryDialog(it, vm) }
+        state.stepUp?.let { StepUpDialog(it, vm::answerStepUp, vm::useStepUpPasskey) }
     }
 }
 

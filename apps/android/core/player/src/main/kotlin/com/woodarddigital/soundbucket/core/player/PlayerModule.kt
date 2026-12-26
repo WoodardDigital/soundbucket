@@ -20,7 +20,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 private val Context.playerDataStore: DataStore<Preferences> by preferencesDataStore("player")
@@ -54,6 +56,10 @@ object PlayerProvidesModule {
 
     @Provides
     @Singleton
+    fun playbackNetwork(@ApplicationContext context: Context): PlaybackNetwork = AndroidPlaybackNetwork(context)
+
+    @Provides
+    @Singleton
     fun radioManager(api: PlaybackApi): RadioManager = RadioManager(api)
 
     @Provides
@@ -62,7 +68,10 @@ object PlayerProvidesModule {
         StreamResolver(api, serverBase = { settings.currentServer() }, isLocal = { local.localFile(it) != null })
 }
 
-/** Opens the stream cache once per process, sized from the setting at that moment. */
+/**
+ * Opens the stream cache once per process, sized from the setting at that moment. The first use blocks on a settings
+ * read, so it must not come from the main thread: the service opens it on an IO thread, and ExoPlayer on its own.
+ */
 @UnstableApi
 @Singleton
 class StreamCacheHolder @Inject constructor(
@@ -71,7 +80,7 @@ class StreamCacheHolder @Inject constructor(
 ) {
     val cache: SimpleCache by lazy { openStreamCache(context, runBlocking { settings.streamCacheBytes() }) }
 
-    /** The player's HTTP client: the app's, without error mapping, clock sampling or the cover cache. */
+    /** The player's HTTP client: the app's, without error mapping or clock sampling. */
     fun client(base: OkHttpClient): OkHttpClient = base.forPlayback()
 }
 
@@ -88,7 +97,7 @@ class StreamCacheWiper @Inject constructor(
     private val settings: PlayerSettings,
 ) : LocalWiper {
     override suspend fun wipe() {
-        runCatching { clearStreamCache(holder.cache) }
+        withContext(Dispatchers.IO) { runCatching { clearStreamCache(holder.cache) } }
         runCatching { settings.setMusicSession(null) }
     }
 }

@@ -22,8 +22,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Everything the player does besides playing. It owns one ExoPlayer and wires, as a [Player.Listener]:
@@ -57,6 +59,8 @@ class PlaybackEngine(
     /** Skip segments of an episode (null: no skipping, as in tests that do not care). */
     private val segments: SegmentSource? = null,
     private val idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
+    /** Whether a stream can be fetched; offline network errors wait for it instead of retrying and skipping. */
+    private val network: PlaybackNetwork = AlwaysOnline,
 ) : Player.Listener, SpokenInfo {
 
     private val main = Handler(Looper.getMainLooper())
@@ -114,6 +118,8 @@ class PlaybackEngine(
     private var otherDeviceJob: Job? = null
     private var appliedOffload: Pair<Float, PlayKind?>? = null
     private var pendingRetry: Job? = null
+    /** When the current outage started ([now]), or null while not waiting for the network. */
+    private var waitingSince: Long? = null
     private var jobs = mutableListOf<Job>()
 
     fun attach() {
@@ -285,6 +291,7 @@ class PlaybackEngine(
         sleep.cancel()
         otherDeviceJob?.cancel()
         pendingRetry?.cancel()
+        stopWaiting()
         segmentJob?.cancel()
         segmentJob = null
         skipper.clear()
@@ -350,6 +357,7 @@ class PlaybackEngine(
             hub.setOtherDevice(null)
             attempt = 0
             skipStreak = 0
+            stopWaiting()
         }
         progress.onPlayingChanged(isPlaying, flush = !exo.playWhenReady)
         plays.onPlayingChanged(isPlaying)
@@ -414,6 +422,8 @@ class PlaybackEngine(
 
     override fun onPlaybackStateChanged(state: Int) {
         when (state) {
+            // Back from an outage, even if paused meanwhile.
+            Player.STATE_READY -> if (waitingSince != null) stopWaiting()
             Player.STATE_ENDED -> {
                 if (activeKind == PlayKind.Track) {
                     plays.finish()
@@ -460,7 +470,13 @@ class PlaybackEngine(
             PlayKind.Book -> hub.book.value?.timeline?.files?.firstOrNull()?.let { local.localFile(MediaRef.BookFile(item!!.mediaId, it.fileId)) } != null
             null -> false
         }
-        when (val r = RecoveryPolicy.decide(error, k, isLocal, attempt, ref != null && resolver.canFallBack(ref))) {
+        val online = network.online()
+        val waited = waitingSince?.let { now() - it } ?: 0L
+        val r = RecoveryPolicy.decide(error, k, isLocal, attempt, ref != null && resolver.canFallBack(ref), online, waited, lanOnly = !online && network.unvalidated())
+        // A retry keeps the outage's start, so a flapping network still ends within the bound; anything else ends the outage.
+        if (r is Recovery.Retry) hub.setWaitingForNetwork(false) else if (r !is Recovery.WaitForNetwork) stopWaiting()
+        when (r) {
+            is Recovery.WaitForNetwork -> waitForNetwork(r.probeMs)
             is Recovery.Retry -> {
                 attempt++
                 ref?.let { resolver.invalidate(it, r.fallback) }
@@ -479,9 +495,34 @@ class PlaybackEngine(
             }
             is Recovery.Fail -> {
                 hub.setError(r.message)
-                reporter?.playback(k?.wire ?: "unknown", r.source, error.errorCodeName, error.message ?: r.message)
+                // An outage is not worth a report (and the server could not be reached to receive it anyway).
+                if (r.source != "network") reporter?.playback(k?.wire ?: "unknown", r.source, error.errorCodeName, error.message ?: r.message)
             }
         }
+    }
+
+    /**
+     * Offline: keep the item and its position, say so, and open it again as soon as the network is back (or after
+     * [probeMs], in case the system is wrong about being offline). The wait does not use up retries; once the network
+     * is back a failing server still ends in the usual retries and error.
+     */
+    private fun waitForNetwork(probeMs: Long) {
+        if (waitingSince == null) waitingSince = now()
+        hub.setError(null)
+        hub.setWaitingForNetwork(true)
+        pendingRetry?.cancel()
+        pendingRetry = scope.launch {
+            // Paused: nothing to resume, so do not probe the radio; wait for the network to come back and stay quiet.
+            val back = if (exo.playWhenReady) withTimeoutOrNull(probeMs) { network.changes.first { it } } else network.changes.first { it }
+            // A probe that fails again goes straight back to waiting; only a returning network earns fresh retries.
+            if (back != null) attempt = 0
+            exo.prepare()
+        }
+    }
+
+    private fun stopWaiting() {
+        waitingSince = null
+        hub.setWaitingForNetwork(false)
     }
 
     private fun skipCurrent(error: PlaybackException, item: MediaItem?) {
@@ -593,7 +634,8 @@ class PlaybackEngine(
     private fun updateIdleTimer() {
         idleJob?.cancel()
         idleJob = null
-        val idle = !exo.playWhenReady && exo.mediaItemCount > 0 && exo.playbackState != Player.STATE_IDLE
+        val idle = !exo.playWhenReady && exo.mediaItemCount > 0 &&
+            (exo.playbackState != Player.STATE_IDLE || hub.error.value != null || hub.waitingForNetwork.value)
         if (!idle) return
         idleJob = scope.launch {
             delay(idleTimeoutMs)

@@ -30,7 +30,7 @@ class BaseUrlInterceptor(private val settings: ClientSettings) : Interceptor {
 /**
  * Adds `Authorization: Bearer` for requests to our own server only (same scheme, host and port). It never sends the token to another host,
  * such as a presigned bucket URL. A 401 on a request that carried the token clears it and signals sign-out; a 403
- * `mfa_setup_required` signals enrolment.
+ * `mfa_setup_required` signals enrolment. Calls marked with [PUBLIC_CALL_HEADER] get neither.
  */
 class AuthInterceptor(
     private val tokens: TokenStore,
@@ -39,7 +39,12 @@ class AuthInterceptor(
     private val json: Json,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val req = chain.request()
+        val original = chain.request()
+        // A public call (passkey sign-in) carries no token, so its 401 can never sign out an existing session.
+        if (original.header(PUBLIC_CALL_HEADER) != null) {
+            return chain.proceed(original.newBuilder().removeHeader(PUBLIC_CALL_HEADER).build())
+        }
+        val req = original
         val server = settings.currentServerBlocking()
         val ours = server != null && req.url.scheme == server.scheme && req.url.host == server.host && req.url.port == server.port
         val token = if (ours) tokens.tokenBlocking() else null

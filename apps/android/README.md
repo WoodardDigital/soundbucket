@@ -24,7 +24,7 @@ The SDK needs platform `android-36` and build-tools 36. The wrapper downloads Gr
 
 | Command | What it does |
 | --- | --- |
-| `./gradlew assembleDebug testDebugUnitTest lint verifyRoborazziDebug` | The check CI runs on every pull request |
+| `./gradlew assembleDebug assembleRelease testDebugUnitTest lint` | The check CI runs on every pull request (the release build is unsigned and minified, to catch missing R8 keep rules; screenshots are not verified in CI) |
 | `./gradlew recordRoborazziDebug` | Re-record screenshots (`app/src/test/screenshots`) after an intended UI change |
 | `./gradlew testDebugUnitTest` | Unit tests only (plain JVM, MockWebServer, no emulator) |
 | `./gradlew :core:network:testDebugUnitTest` | One module |
@@ -102,7 +102,7 @@ Android Keystore; the Keystore-backed cipher is exercised on a device.
 
 ## Release
 
-CI (`.github/workflows/android.yml`) builds and tests on pull requests that touch `apps/android/`. Pushing a tag
+CI (`.github/workflows/android.yml`) builds (debug and minified release), tests and lints pull requests that touch `apps/android/`. Pushing a tag
 `android-v1.2.3` builds a signed APK (`soundbucket-1.2.3.apk`, `versionCode` 10203) and attaches it to the GitHub
 release. It needs four repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -w0 release.jks`),
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. To sign locally, export `SB_KEYSTORE_FILE`,
@@ -113,8 +113,8 @@ release. It needs four repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -w
 
 Roborazzi + Robolectric render every A1 screen and the A2 players (mini player, book, music and episode players, sheets)
 from fake state in Modern (dark), Classic light and dark, in loading, empty, offline, error and content states, plus
-tablet width for the main lists. 216 PNGs are committed in `app/src/test/screenshots`; `verifyRoborazziDebug` compares
-them (tolerance 0.5%). No emulator is needed.
+tablet width for the main lists. 216 PNGs are committed in `app/src/test/screenshots`; `./gradlew verifyRoborazziDebug` compares
+them (tolerance 0.5%); CI does not run it, so run it locally after UI changes. No emulator is needed.
 
 ## Player (A2)
 
@@ -123,6 +123,12 @@ them (tolerance 0.5%). No emulator is needed.
 - Media items are `sb://track/<id>`, `sb://book/<itemId>` (all files, one timeline) and `sb://episode/<id>`. The data
   source turns them into a downloaded file (`LocalMediaLookup`, empty until A3) or a fresh presigned URL, behind an LRU
   stream cache (1 GiB by default) keyed on the `sb://` URI. The bearer token goes to the server's origin only.
+- Lost connection: a network error with no server answer does not skip music or stop a book. While the phone says it is
+  offline it waits at once; while it still says "validated" (a dead zone keeps that for a while) the quick retries (1, 2,
+  4 s) run first, then it waits too. The player shows "Waiting for connection…" and carries on when the network is back (up
+  to 10 minutes per outage, then a Retry error). Server answers (HTTP status, unavailable tracks) keep the retry-then-skip
+  rules. Pausing during an outage stops the 30 s probe, and the idle timer still ends the service. Downloads and fully
+  cached streams play without a network; a download whose file has gone (SD card removed) streams instead.
 - Battery: offload with the screen off at 1x (gapless required for music only), `WAKE_MODE_LOCAL` for downloads and
   `WAKE_MODE_NETWORK` only while streaming, a 2 to 4 minute read-ahead, no timers while paused except the 10 minute
   service stop.
@@ -162,6 +168,39 @@ them (tolerance 0.5%). No emulator is needed.
 - **Account & security** (`account/`): theme and appearance, default views, autoplay, change password, two-factor (set up with QR,
   turn off, regenerate recovery codes), libraries and storage, sessions (this device marked, others revocable). Each preference saves
   at once with `PATCH /api/me/preferences`; writes need a connection.
+- **Step-up** (`core/data/StepUp.kt`, `common/StepUpDialog.kt`): admin actions that could take over an account (reset password, reset
+  two-factor, add an admin, promote to admin, invite with `makeAdmin`) first run without proof. On 403 `step_up_required` the app asks for
+  the listed `factors` (password, plus an authenticator code when the admin has two-factor on) and repeats the call with `currentPassword`
+  and `totpCode`; 403 `step_up_failed` keeps the dialog open with "Wrong password or code"; Cancel changes nothing. `StepUpGate.run { proof -> ... }`
+  wraps a call; `StepUpProof` is a sealed type (password, or a passkey assertion) and its `toString` never prints the secret.
+  The admin's own row has no password or two-factor reset (the server answers 403 `self_target_refused`). Regenerating recovery codes also
+  sends the authenticator `code`. Delete-files-too sends `{"confirmName": <library name>}` to the purge route. The audit filter knows
+  `stepup.ok` and `stepup.fail`. A 429 says "Too many attempts. Try again in N minutes." from `Retry-After`.
+- **Passkeys** (Android 14+ only; `core/data/PasskeyRepository.kt`, `PasskeyAuthenticator.kt`, `auth/CredentialManagerPasskeys.kt`,
+  `account/PasskeysSection.kt`): sign in, add, rename, remove, and confirm sensitive actions with a passkey. It uses the platform
+  Credential Manager through `androidx.credentials:credentials` only, no Play services library, so it works on a sideloaded APK with
+  any provider the person has turned on (their screen lock through Google Password Manager, 1Password, Bitwarden...). Before Android 14,
+  on servers older than passkeys and on servers where they are off, nothing about passkeys is shown (Account still lists old rows for
+  removal when the server has them off). The app passes the server's `publicKey` options to Credential Manager unchanged and posts the
+  answer back; every attempt fetches fresh options (ceremonies are single use, 5 minutes).
+  - **Login**: "Sign in with a passkey" when `GET /api/version` says `passkeys.available`. It sends `client: "device"` and the device
+    name and stores the token like a password sign-in (restricted sessions go to enrolment). The two public passkey calls carry the
+    `X-SB-Public-Call` marker, so `AuthInterceptor` sends no token and a 401 from them never signs out an existing session.
+  - **Account**: a Passkeys section (list with "Synced" / "This device only", rows made for another host shown as unusable with Remove
+    only, rename, remove with confirmation, the limit of 10, "Add a passkey" behind a step-up, then a rename prompt). The password,
+    two-factor setup, two-factor off and recovery-code dialogs offer "Use a passkey instead" when the person has one that works here.
+  - **Step-up**: when the server lists the `passkey` factor, `StepUpDialog` shows "Use a passkey instead"; `StepUpGate` fetches
+    `POST /api/me/passkeys/step-up`, shows the phone's sheet and retries the action with `{passkey: {ceremony, response}}`. 403
+    `invalid_passkey` keeps the dialog open.
+  - **Invite and first-run setup**: after the account is made (and the session is not restricted to two-factor setup, on Android
+    14+ with passkeys on at the server) one skippable screen, "Sign in faster next time", offers "Add a passkey" with the password
+    just typed as the step-up proof (`auth/PasskeyOffer.kt`). The password is held only until the offer ends.
+  - **Admin**: user detail shows "Passkeys: n", the list on demand, Remove on each and "Remove all passkeys" (confirmed). The reset-link
+    dialog says resets do not remove their passkeys.
+  - **The server must know this app**: it accepts the app's `android:apk-key-hash:...` origin only for fingerprints in
+    `SB_ANDROID_CERT_SHA256`, and providers check `https://<host>/.well-known/assetlinks.json` (Google Password Manager checks from
+    Google's servers, so the file must be reachable from the internet). After a refusal the app reads that file and, when it does not
+    list this app's signing certificate, says the admin must add the fingerprint. A debug build has its own (debug keystore) fingerprint.
 - **Admin tab** (`admin/`, server admins only): Users (detail, limits, requests mode, library access, reset password link, revoke
   sessions, reset two-factor, disable), Invites, Libraries (create, rename, rescan, access, delete with the remove/purge flow and its
   progress, uploads in progress), Bandwidth, Requests (Lidarr card and the approver queue) and Audit (action and person filters).
@@ -177,7 +216,7 @@ them (tolerance 0.5%). No emulator is needed.
   setup, upload "New library") and shown read-only afterwards. Versions: 0.4.0 added Sermons; 0.4.1 fixed the type at creation.
   Server contract: `docs/SERMONS.md`.
 
-Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link parsing, 21 screenshot tests) and `core:upload`
+Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link parsing, screenshot tests; passkeys in `PasskeyTests.kt` with a fake `PasskeyAuthenticator`, `PasskeyScreenshotTest.kt`) and `core:upload`
 (MockWebServer: part sizes, no chunked bodies, resume, retries).
 
 ## Music and podcast writes (A4)

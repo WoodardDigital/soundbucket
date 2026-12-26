@@ -25,6 +25,8 @@ class ApiException(
     val minMs: Long? = null,
     /** `playlist_too_long` (sharing) carries the most songs a shared playlist may hold. */
     val maxTracks: Int? = null,
+    /** `step_up_required` / `step_up_failed` name the factors to ask for (`password`, `totp`). */
+    val factors: List<String>? = null,
 ) : IOException(message, cause) {
     companion object {
         const val NETWORK = "network_error"
@@ -39,7 +41,7 @@ class ApiException(
                 ?.let { runCatching { json.decodeFromString(ApiErrorEnvelope.serializer(), it).error }.getOrNull() }
             val code = parsed?.code ?: defaultCode(status)
             val retry = retryAfterHeader?.trim()?.toIntOrNull()?.coerceAtLeast(1)
-            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason, maxMs = parsed?.maxMs, minMs = parsed?.minMs, maxTracks = parsed?.maxTracks)
+            return ApiException(status, code, parsed?.message ?: "http $status", retry, podcastId = parsed?.podcastId, state = parsed?.state, reason = parsed?.reason, maxMs = parsed?.maxMs, minMs = parsed?.minMs, maxTracks = parsed?.maxTracks, factors = parsed?.factors)
         }
 
         private fun defaultCode(status: Int): String = when (status) {

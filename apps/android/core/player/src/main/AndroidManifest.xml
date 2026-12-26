@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- ExoPlayer's wake mode (CPU lock while playing, Wi-Fi lock only while streaming). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Waiting for the connection after a network error during playback. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package visibility, so the service can read these callers' signing certificates (see CallerPolicy). -->

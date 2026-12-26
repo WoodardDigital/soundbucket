@@ -111,6 +111,15 @@ class DownloadManagerTest {
         assertEquals(StartResult.NoRoom(NoRoomReason.DISK), start("album", "a1"))
     }
 
+    @Test fun unknownFreeSpaceLetsASmallDownloadStartButRefusesALargeOne() = runBlocking {
+        free = FreeSpace.UNKNOWN
+        plan(trackPlan("album", "a1", "t1", "t2"))
+        assertEquals(StartResult.Started, start("album", "a1"))
+        plan(trackPlan("album", "big", "t3", size = StoragePolicy.UNKNOWN_SPACE_LIMIT_BYTES))
+        assertEquals(StartResult.NoRoom(NoRoomReason.UNKNOWN_SPACE), start("album", "big"))
+        assertNull(dao.get("album:big"))
+    }
+
     @Test fun anAlbumAndAPlaylistShareASongsFile() = runBlocking {
         plan(trackPlan("album", "a1", "t1", "t2"))
         plan(trackPlan("playlist", "p1", "t2", "t3"))

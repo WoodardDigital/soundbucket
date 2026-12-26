@@ -34,6 +34,8 @@ data class PlayerState(
     val speed: Float = 1f,
     val sleep: SleepState = SleepState(),
     val error: String? = null,
+    /** Paused by a lost connection; playback resumes by itself when it returns. */
+    val waitingForNetwork: Boolean = false,
     val downloaded: Boolean = false,
     // books
     val bookId: String? = null,

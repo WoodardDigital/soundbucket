@@ -12,6 +12,7 @@ object DownloadMessages {
     const val NOT_READY = "Audio isn't ready yet, try again"
     const val BUSY = "Server busy"
     const val OVER_CAP = "That would go over your storage limit"
+    const val SPACE_UNKNOWN = "Can't check the free space on this phone, so large downloads are paused. Try a smaller one, or try again later."
 
     fun of(code: String?): String = when (code) {
         "no_space" -> NO_SPACE

@@ -37,6 +37,7 @@ import com.woodarddigital.soundbucket.core.network.CoverSize
 import com.woodarddigital.soundbucket.core.player.PlayKind
 import com.woodarddigital.soundbucket.core.player.PlayerClient
 import com.woodarddigital.soundbucket.core.player.PlayerState
+import com.woodarddigital.soundbucket.core.player.RecoveryPolicy
 
 /** The two lines of the mini player and the fraction played. Pure, so it can be tested. */
 data class MiniTexts(val title: String, val subtitle: String, val fraction: Float)
@@ -45,7 +46,7 @@ fun miniTexts(state: PlayerState, positionMs: Long): MiniTexts {
     val duration = state.durationMs
     val fraction = if (duration > 0) (positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val left = (duration - positionMs).coerceAtLeast(0)
-    val sub = state.error ?: when (state.kind) {
+    val sub = state.error ?: (if (state.waitingForNetwork) RecoveryPolicy.WAITING else null) ?: when (state.kind) {
         PlayKind.Book -> "${state.title} · ${formatLeft(left)}"
         PlayKind.Episode -> "${state.subtitle} · ${formatLeft(left)}"
         PlayKind.Track -> state.subtitle

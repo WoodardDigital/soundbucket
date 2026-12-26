@@ -116,7 +116,7 @@ class LoginViewModelTest {
         )
         fill()
         vm.submit()
-        assertEquals("Too many attempts, try again in 15 min", settled().error)
+        assertEquals("Too many attempts. Try again in 15 minutes.", settled().error)
     }
 
     @Test

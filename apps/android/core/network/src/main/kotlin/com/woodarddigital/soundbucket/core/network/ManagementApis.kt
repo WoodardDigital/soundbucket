@@ -39,9 +39,11 @@ import com.woodarddigital.soundbucket.core.model.LibraryListResponse
 import com.woodarddigital.soundbucket.core.model.LibraryRemoval
 import com.woodarddigital.soundbucket.core.model.LinkResponse
 import com.woodarddigital.soundbucket.core.model.OkResponse
-import com.woodarddigital.soundbucket.core.model.PasswordRequest
 import com.woodarddigital.soundbucket.core.model.PreferencesResponse
+import com.woodarddigital.soundbucket.core.model.PurgeRequest
 import com.woodarddigital.soundbucket.core.model.PurgeResponse
+import com.woodarddigital.soundbucket.core.model.RecoveryCodesRequest
+import com.woodarddigital.soundbucket.core.model.StepUpFields
 import com.woodarddigital.soundbucket.core.model.RecoveryCodesResponse
 import com.woodarddigital.soundbucket.core.model.RejectRequestBody
 import com.woodarddigital.soundbucket.core.model.RenameLibraryBody
@@ -91,7 +93,7 @@ interface AccountApi {
     suspend fun totpDisable(@Body body: TotpDisableRequest): OkResponse
 
     @POST("api/me/recovery-codes")
-    suspend fun recoveryCodes(@Body body: PasswordRequest): RecoveryCodesResponse
+    suspend fun recoveryCodes(@Body body: RecoveryCodesRequest): RecoveryCodesResponse
 
     @GET("api/me/sessions")
     suspend fun sessions(): SessionsResponse
@@ -115,10 +117,10 @@ interface AdminApi {
     suspend fun updateUser(@Path("id") id: String, @Body body: JsonObject): AdminUserResponse
 
     @POST("api/admin/users/{id}/password-reset")
-    suspend fun resetPassword(@Path("id") id: String): LinkResponse
+    suspend fun resetPassword(@Path("id") id: String, @Body body: StepUpFields): LinkResponse
 
     @POST("api/admin/users/{id}/totp-reset")
-    suspend fun resetTotp(@Path("id") id: String): OkResponse
+    suspend fun resetTotp(@Path("id") id: String, @Body body: StepUpFields): OkResponse
 
     @DELETE("api/admin/users/{id}/sessions")
     suspend fun revokeSessions(@Path("id") id: String): RevokedResponse
@@ -149,7 +151,7 @@ interface AdminApi {
     suspend fun removal(@Path("id") id: String): LibraryRemoval
 
     @POST("api/libraries/{id}/purge")
-    suspend fun purge(@Path("id") id: String): PurgeResponse
+    suspend fun purge(@Path("id") id: String, @Body body: PurgeRequest): PurgeResponse
 
     @GET("api/library-purges/{jobId}")
     suspend fun purgeJob(@Path("jobId") jobId: String): PurgeResponse
@@ -326,6 +328,7 @@ fun buildAdminApi(client: OkHttpClient, json: Json = SoundBucketJson): AdminApi 
 fun buildUploadsApi(client: OkHttpClient, json: Json = SoundBucketJson): UploadsApi = retrofitFor(client, json).create(UploadsApi::class.java)
 fun buildDriveApi(client: OkHttpClient, json: Json = SoundBucketJson): DriveApi = retrofitFor(client, json).create(DriveApi::class.java)
 fun buildSharesApi(client: OkHttpClient, json: Json = SoundBucketJson): SharesApi = retrofitFor(client, json).create(SharesApi::class.java)
+fun buildPasskeyApi(client: OkHttpClient, json: Json = SoundBucketJson): PasskeyApi = retrofitFor(client, json).create(PasskeyApi::class.java)
 fun buildRequestsManageApi(client: OkHttpClient, json: Json = SoundBucketJson): RequestsManageApi =
     retrofitFor(client, json).create(RequestsManageApi::class.java)
 

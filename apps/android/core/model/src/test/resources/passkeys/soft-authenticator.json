@@ -1,0 +1,76 @@
+{
+ "_note": "Made by apps/server/test/helpers/soft-authenticator.ts with @simplewebauthn/server options for rpId sb.example.com and an android:apk-key-hash origin (2026-12-25).",
+ "registrationOptions": {
+  "challenge": "zwb9FbpWzQcMsJR6Tm07tJsCAcafDoWU76CubfGZACI",
+  "rp": {
+   "name": "SoundBucket",
+   "id": "sb.example.com"
+  },
+  "user": {
+   "id": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+   "name": "alice",
+   "displayName": "Alice"
+  },
+  "pubKeyCredParams": [
+   {
+    "alg": -8,
+    "type": "public-key"
+   },
+   {
+    "alg": -7,
+    "type": "public-key"
+   },
+   {
+    "alg": -257,
+    "type": "public-key"
+   }
+  ],
+  "timeout": 120000,
+  "attestation": "none",
+  "excludeCredentials": [],
+  "authenticatorSelection": {
+   "residentKey": "required",
+   "userVerification": "required",
+   "requireResidentKey": true
+  },
+  "extensions": {
+   "credProps": true
+  },
+  "hints": []
+ },
+ "registrationResponse": {
+  "id": "PZd4kjSWJ6OeLpLakk7KiQ",
+  "rawId": "PZd4kjSWJ6OeLpLakk7KiQ",
+  "type": "public-key",
+  "authenticatorAttachment": "platform",
+  "clientExtensionResults": {},
+  "response": {
+   "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiendiOUZicFd6UWNNc0pSNlRtMDd0SnNDQWNhZkRvV1U3NkN1YmZHWkFDSSIsIm9yaWdpbiI6ImFuZHJvaWQ6YXBrLWtleS1oYXNoOjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+   "attestationObject": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViUc60pKdzk-UqmQ_zBNiQycIha7x-50UaS-iU8-DcmcW1dAAAAAAAAAAAAAAAAAAAAAAAAAAAAED2XeJI0liejni6S2pJOyomlAQIDJiABIVggZmsU1bsAlEip-fwjPcgJ-8VZyRsLGz8blWh0bmhnKfUiWCCUifuHfvsjj19E-NqjRI0x04njThHmDXkClrwjkWrk4g",
+   "transports": [
+    "internal",
+    "hybrid"
+   ]
+  }
+ },
+ "authenticationOptions": {
+  "rpId": "sb.example.com",
+  "challenge": "AYyE6_6cmW1tjOzNrUTyDYp-SDQIP2-ZwKIOupvfOHc",
+  "allowCredentials": [],
+  "timeout": 120000,
+  "userVerification": "required"
+ },
+ "authenticationResponse": {
+  "id": "PZd4kjSWJ6OeLpLakk7KiQ",
+  "rawId": "PZd4kjSWJ6OeLpLakk7KiQ",
+  "type": "public-key",
+  "authenticatorAttachment": "platform",
+  "clientExtensionResults": {},
+  "response": {
+   "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQVl5RTZfNmNtVzF0ak96TnJVVHlEWXAtU0RRSVAyLVp3S0lPdXB2Zk9IYyIsIm9yaWdpbiI6ImFuZHJvaWQ6YXBrLWtleS1oYXNoOjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+   "authenticatorData": "c60pKdzk-UqmQ_zBNiQycIha7x-50UaS-iU8-DcmcW0dAAAAAA",
+   "signature": "MEUCIGlqB_WKdcH7CDANOQg95Jf3fRGSpxTl7dYyFzIR8xByAiEAhJ0dw4_9nxPhP0sgVAz4g70zAJRQeNTfQWUKcdrr9oU",
+   "userHandle": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+  }
+ }
+}

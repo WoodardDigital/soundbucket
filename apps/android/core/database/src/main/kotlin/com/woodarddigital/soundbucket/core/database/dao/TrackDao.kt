@@ -2,9 +2,13 @@ package com.woodarddigital.soundbucket.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Upsert
+import com.woodarddigital.soundbucket.core.database.entity.AlbumEntity
 import com.woodarddigital.soundbucket.core.database.entity.TrackEntity
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -25,32 +29,8 @@ abstract class TrackDao {
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     abstract fun observeByIds(ids: List<String>): Flow<List<TrackEntity>>
 
-    @Query(
-        """
-        SELECT t.* FROM tracks t LEFT JOIN albums a ON a.id = t.albumId
-        WHERE (:libraryId IS NULL OR t.libraryId = :libraryId)
-          AND (:pattern IS NULL OR t.title LIKE :pattern ESCAPE '\' OR t.artistsText LIKE :pattern ESCAPE '\'
-               OR t.albumTitle LIKE :pattern ESCAPE '\')
-        ORDER BY
-          CASE WHEN :sort = 'title' AND :descending = 0 THEN t.title END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'title' AND :descending = 1 THEN t.title END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'artist' AND :descending = 0 THEN t.artistsText END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'artist' AND :descending = 1 THEN t.artistsText END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'album' AND :descending = 0 THEN t.albumTitle END COLLATE NOCASE ASC,
-          CASE WHEN :sort = 'album' AND :descending = 1 THEN t.albumTitle END COLLATE NOCASE DESC,
-          CASE WHEN :sort = 'added' AND :descending = 0 THEN COALESCE(a.addedAt, 0) END ASC,
-          CASE WHEN :sort = 'added' AND :descending = 1 THEN COALESCE(a.addedAt, 0) END DESC,
-          t.albumTitle COLLATE NOCASE ASC, t.disc ASC, COALESCE(t.number, 0) ASC, t.title COLLATE NOCASE ASC, t.id ASC
-        LIMIT :limit
-        """,
-    )
-    protected abstract fun observeListRaw(
-        libraryId: String?,
-        pattern: String?,
-        sort: String,
-        descending: Boolean,
-        limit: Int,
-    ): Flow<List<TrackEntity>>
+    @RawQuery(observedEntities = [TrackEntity::class, AlbumEntity::class])
+    protected abstract fun observeListRaw(query: SupportSQLiteQuery): Flow<List<TrackEntity>>
 
     /** Songs list. `ADDED` sorts by the album's `addedAt` (tracks have none of their own); [limit] -1 = no limit. */
     fun observeList(
@@ -59,7 +39,31 @@ abstract class TrackDao {
         sort: TrackSort = TrackSort.TITLE,
         descending: Boolean = sort.defaultDescending,
         limit: Int = -1,
-    ): Flow<List<TrackEntity>> = observeListRaw(libraryId, likePattern(query), sort.key, descending, limit)
+    ): Flow<List<TrackEntity>> = observeListRaw(listQuery(libraryId, likePattern(query), sort, descending, limit))
+
+    internal companion object {
+        /**
+         * One `ORDER BY` per sort on a stored key (schema 8), so the key's index serves the sort (ties are put in order
+         * within each key only). `ADDED` still joins the album and sorts in full: tracks store no date of their own.
+         */
+        fun listQuery(libraryId: String?, pattern: String?, sort: TrackSort, descending: Boolean, limit: Int): SupportSQLiteQuery {
+            val dir = if (descending) "DESC" else "ASC"
+            val first = when (sort) {
+                TrackSort.TITLE -> "t.titleKey"
+                TrackSort.ARTIST -> "t.artistKey"
+                TrackSort.ALBUM -> "t.albumKey"
+                TrackSort.ADDED -> "COALESCE(a.addedAt, 0)"
+            }
+            val join = if (sort == TrackSort.ADDED) "LEFT JOIN albums a ON a.id = t.albumId " else ""
+            return SimpleSQLiteQuery(
+                "SELECT t.* FROM tracks t $join" +
+                    "WHERE (?1 IS NULL OR t.libraryId = ?1) " +
+                    "AND (?2 IS NULL OR t.title LIKE ?2 ESCAPE '\\' OR t.artistsText LIKE ?2 ESCAPE '\\' OR t.albumTitle LIKE ?2 ESCAPE '\\') " +
+                    "ORDER BY $first $dir, t.albumKey, t.disc, COALESCE(t.number, 0), t.titleKey, t.id LIMIT ?3",
+                arrayOf<Any?>(libraryId, pattern, limit),
+            )
+        }
+    }
 
     /** An album's tracks by disc then number (tracks without a number last, then by title). */
     @Query(

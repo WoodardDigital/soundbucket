@@ -11,6 +11,7 @@ import com.woodarddigital.soundbucket.core.model.MeLibrary
 import com.woodarddigital.soundbucket.core.network.buildAccountApi
 import com.woodarddigital.soundbucket.core.network.buildAdminApi
 import com.woodarddigital.soundbucket.core.network.buildDriveApi
+import com.woodarddigital.soundbucket.core.network.buildPasskeyApi
 import com.woodarddigital.soundbucket.core.network.buildOkHttpClient
 import com.woodarddigital.soundbucket.core.network.buildRequestsApi
 import com.woodarddigital.soundbucket.core.network.buildRequestsManageApi
@@ -31,6 +32,8 @@ class A5Rig(dir: File, val me: FakeMeRepository = FakeMeRepository(admin())) {
     val uploadsApi = buildUploadsApi(client)
     val driveReturns = com.woodarddigital.soundbucket.core.data.DriveReturns()
     val drive = DriveRepository(buildDriveApi(client), uploadsApi, driveReturns)
+    val passkeyAuth = FakePasskeyAuthenticator()
+    val passkeys = com.woodarddigital.soundbucket.core.data.PasskeyRepository(buildPasskeyApi(client), passkeyAuth, rig.auth, rig.settings)
     val requests = RequestsRepository(buildRequestsApi(client), buildRequestsManageApi(client), com.woodarddigital.soundbucket.core.data.RequestsSeen.InMemory())
     val seen = CopyOnWriteArrayList<RecordedRequest>()
     private val routes = HashMap<String, () -> MockResponse>()
@@ -48,6 +51,12 @@ class A5Rig(dir: File, val me: FakeMeRepository = FakeMeRepository(admin())) {
 
     fun route(key: String, code: Int = 200, body: String = "{}") {
         routes[key] = { json(code, body) }
+    }
+
+    /** Answers the key's calls with [responses] in turn; the last one repeats. */
+    fun routeSequence(key: String, vararg responses: Pair<Int, String>) {
+        var n = 0
+        routes[key] = { responses[minOf(n++, responses.size - 1)].let { (code, body) -> json(code, body) } }
     }
 
     fun json(code: Int, body: String) = rig.json(code, body)

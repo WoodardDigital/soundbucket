@@ -290,7 +290,7 @@ class AccountViewModelTest {
     @Test fun recoveryCodesAreShownOnceAfterRegenerating() = runBlocking {
         t.route("POST /api/me/recovery-codes", body = """{"recoveryCodes":["a-1","b-2"]}""")
         val vm = vm()
-        vm.regenerateCodes("pw")
+        vm.regenerateCodes("pw", "123456")
         val sheet = vm.state.await { it.sheet is TotpSheet.Codes }.sheet as TotpSheet.Codes
         assertEquals(listOf("a-1", "b-2"), sheet.codes)
     }

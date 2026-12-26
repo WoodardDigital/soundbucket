@@ -60,6 +60,72 @@ class RecoveryPolicyTest {
     @Test fun aMissingBookIsGone() {
         assertEquals(Recovery.Fail(RecoveryPolicy.GONE, "stream"), RecoveryPolicy.decide(http(404), PlayKind.Book, false, 0, false))
     }
+
+    private fun netErr(code: Int = PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) =
+        PlaybackException("x", ResolveFailedException(java.net.UnknownHostException("server")), code)
+
+    @Test fun offlineEveryKindWaitsForTheNetworkInsteadOfSkippingOrFailing() {
+        for (kind in PlayKind.entries) {
+            assertEquals(Recovery.WaitForNetwork(RecoveryPolicy.PROBE_MS), RecoveryPolicy.decide(netErr(), kind, false, 0, kind == PlayKind.Episode, online = false))
+        }
+        // the retries already spent do not matter: a track at its last retry still waits rather than being skipped
+        assertEquals(Recovery.WaitForNetwork(RecoveryPolicy.PROBE_MS), RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 3, false, online = false))
+        // timeouts and unspecified IO errors are network errors too
+        for (code in listOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)) {
+            assertEquals(Recovery.WaitForNetwork(RecoveryPolicy.PROBE_MS), RecoveryPolicy.decide(netErr(code), PlayKind.Book, false, 0, false, online = false))
+        }
+    }
+
+    @Test fun theWaitIsBoundedThenBecomesAnErrorThatIsNotReported() {
+        val left = 5_000L
+        assertEquals(
+            Recovery.WaitForNetwork(left),
+            RecoveryPolicy.decide(netErr(), PlayKind.Book, false, 0, false, online = false, waitedMs = RecoveryPolicy.MAX_WAIT_MS - left),
+        )
+        val over = RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 0, false, online = false, waitedMs = RecoveryPolicy.MAX_WAIT_MS)
+        assertEquals(Recovery.Fail(RecoveryPolicy.NO_CONNECTION, "network"), over)
+    }
+
+    @Test fun onlineNetworkErrorsKeepTheQuickRetriesThenWaitInsteadOfSkipping() {
+        assertEquals(Recovery.Retry(1_000), RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 0, false, online = true))
+        assertEquals(Recovery.Retry(4_000), RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 2, false, online = true))
+        // Android still says "validated" in a dead zone: after the retries, with no server answer, wait (every kind)
+        for (kind in PlayKind.entries) {
+            assertEquals(Recovery.WaitForNetwork(RecoveryPolicy.PROBE_MS), RecoveryPolicy.decide(netErr(), kind, false, 3, false, online = true))
+        }
+        // still bounded
+        assertEquals(
+            Recovery.Fail(RecoveryPolicy.NO_CONNECTION, "network"),
+            RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 3, false, online = true, waitedMs = RecoveryPolicy.MAX_WAIT_MS),
+        )
+    }
+
+    @Test fun serverAnswersKeepTheOldRetryThenSkipRules() {
+        assertEquals(Recovery.Skip, RecoveryPolicy.decide(http(500), PlayKind.Track, false, 3, false, online = true))
+        assertEquals(Recovery.Fail(RecoveryPolicy.CHECK_CONNECTION, "stream"), RecoveryPolicy.decide(http(500), PlayKind.Book, false, 3, false, online = true))
+        val parse = PlaybackException("x", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
+        assertEquals(Recovery.Skip, RecoveryPolicy.decide(parse, PlayKind.Track, false, 3, false, online = true))
+    }
+
+    @Test fun anUnvalidatedNetworkGetsTheQuickRetriesBeforeWaiting() {
+        assertEquals(Recovery.Retry(1_000), RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 0, false, online = false, lanOnly = true))
+        assertEquals(Recovery.WaitForNetwork(RecoveryPolicy.PROBE_MS), RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 3, false, online = false, lanOnly = true))
+        // without the flag an offline phone waits at once
+        assertEquals(Recovery.WaitForNetwork(RecoveryPolicy.PROBE_MS), RecoveryPolicy.decide(netErr(), PlayKind.Track, false, 0, false, online = false, lanOnly = false))
+    }
+
+    @Test fun offlineDoesNotHideServerAnswersOrLocalFailures() {
+        // an HTTP status means the server was reached
+        assertEquals(Recovery.Retry(1_000), RecoveryPolicy.decide(http(403), PlayKind.Book, false, 0, false, online = false))
+        // a downloaded file never needs the network, so its failure is the file's
+        assertEquals(Recovery.Fail(RecoveryPolicy.BAD_DOWNLOAD, "download"), RecoveryPolicy.decide(netErr(), PlayKind.Track, true, 0, false, online = false))
+        // the server said the track cannot be streamed
+        val gone = PlaybackException("x", TrackUnavailableException("t1"), PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        assertEquals(Recovery.Skip, RecoveryPolicy.decide(gone, PlayKind.Track, false, 0, false, online = false))
+        // a parsing error is not about the network
+        val bad = PlaybackException("x", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
+        assertEquals(Recovery.Retry(1_000), RecoveryPolicy.decide(bad, PlayKind.Book, false, 0, false, online = false))
+    }
 }
 
 class ResumeTest {

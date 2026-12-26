@@ -1,7 +1,7 @@
 package com.woodarddigital.soundbucket.core.data
 
 import com.woodarddigital.soundbucket.core.model.ChangePasswordRequest
-import com.woodarddigital.soundbucket.core.model.PasswordRequest
+import com.woodarddigital.soundbucket.core.model.RecoveryCodesRequest
 import com.woodarddigital.soundbucket.core.model.SessionInfo
 import com.woodarddigital.soundbucket.core.model.StorageSummary
 import com.woodarddigital.soundbucket.core.model.TotpDisableRequest
@@ -51,15 +51,26 @@ class AccountRepository @Inject constructor(
         return saved
     }
 
-    suspend fun changePassword(current: String, new: String) {
-        api.changePassword(ChangePasswordRequest(current, new))
+    // Each of these takes the password (and code), or a fresh passkey proof in place of both (docs/API.md "Passkeys").
+
+    suspend fun changePassword(current: String?, new: String, passkey: StepUpProof.Passkey? = null) {
+        api.changePassword(ChangePasswordRequest(current.takeIf { passkey == null }, new, passkey?.body()))
     }
 
     /** Ten new recovery codes (the old ones stop working). Shown once. */
-    suspend fun regenerateRecoveryCodes(password: String): List<String> = api.recoveryCodes(PasswordRequest(password)).recoveryCodes
+    suspend fun regenerateRecoveryCodes(password: String?, code: String?, passkey: StepUpProof.Passkey? = null): List<String> =
+        if (passkey != null) {
+            api.recoveryCodes(RecoveryCodesRequest(passkey = passkey.body())).recoveryCodes
+        } else {
+            api.recoveryCodes(RecoveryCodesRequest(password, code?.trim()?.ifEmpty { null })).recoveryCodes
+        }
 
-    suspend fun disableTotp(password: String, code: String) {
-        api.totpDisable(TotpDisableRequest(password, code.trim()))
+    suspend fun disableTotp(password: String?, code: String?, passkey: StepUpProof.Passkey? = null) {
+        if (passkey != null) {
+            api.totpDisable(TotpDisableRequest(passkey = passkey.body()))
+        } else {
+            api.totpDisable(TotpDisableRequest(password, code?.trim()))
+        }
         me.refresh(force = true)
     }
 

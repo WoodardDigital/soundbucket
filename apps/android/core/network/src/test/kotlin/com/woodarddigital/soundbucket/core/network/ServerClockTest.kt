@@ -109,4 +109,16 @@ class ServerClockTest {
         app.newCall(Request.Builder().url("https://$PLACEHOLDER_HOST/api/version").build()).execute().close()
         assertEquals(30 * 60_000L, clock.offset)
     }
+
+    @Test
+    fun aDateFromAnotherHostIsIgnored() {
+        val other = OkHttpClient.Builder().addInterceptor(ClockInterceptor(clock) { it.port != server.port }).build()
+        server.enqueue(MockResponse().setHeader("Date", httpDate(device + 10 * 60_000)))
+        other.newCall(Request.Builder().url(server.url("/")).build()).execute().close()
+        assertEquals(0L, clock.offset)
+        val ours = OkHttpClient.Builder().addInterceptor(ClockInterceptor(clock) { it.port == server.port }).build()
+        server.enqueue(MockResponse().setHeader("Date", httpDate(device + 10 * 60_000)))
+        ours.newCall(Request.Builder().url(server.url("/")).build()).execute().close()
+        assertEquals(600_000L, clock.offset)
+    }
 }
