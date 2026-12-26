@@ -3,6 +3,7 @@
  * for its MCP endpoint. `/oauth/*` endpoints use plain OAuth bodies and are not described here.
  */
 import { z } from "zod";
+import { PasskeyProof } from "./passkeys.js";
 
 export const OAUTH_SCOPES = [
   "library:read",
@@ -31,8 +32,13 @@ export const OAuthRequestView = z.object({
   scopes: z.array(OAuthScope),
   /** `library:read` is always granted; the others can be unticked. */
   requiredScopes: z.array(OAuthScope),
-  /** A fresh TOTP or recovery code is required when an admin scope is granted. */
+  /** A fresh TOTP or recovery code (or a passkey) is required when an admin scope is granted. */
   totpRequiredForAdminScopes: z.boolean(),
+  /**
+   * The user has a passkey that works here, so `passkey` may be sent in place of the code.
+   * Absent on older servers (treat as false).
+   */
+  passkeyAllowedForAdminScopes: z.boolean().optional(),
   /** The user already has a connection for this client (re-consenting updates it). */
   reconnect: z.boolean(),
 });
@@ -46,6 +52,8 @@ export const OAuthConsentBody = z
     approve: z.boolean(),
     totpCode: z.string().min(1).max(32).optional(),
     recoveryCode: z.string().min(1).max(64).optional(),
+    /** A fresh passkey assertion (`POST /api/me/passkeys/step-up`), in place of either code. */
+    passkey: PasskeyProof.optional(),
   })
   .strict();
 export type OAuthConsentBody = z.infer<typeof OAuthConsentBody>;

@@ -7,16 +7,19 @@ import { z } from "zod";
 import { MeDrive } from "./drive.js";
 import { HomeResolvedRow } from "./home.js";
 import { AlbumSummary, PlayPut, ShortcutTile, SyncPlayResult } from "./music.js";
+import { MePasskeys } from "./passkeys.js";
 import { EpisodeSummary } from "./podcasts.js";
 import { SermonSummary } from "./sermons.js";
 import { QuotaView, UploadsAvailability } from "./uploads.js";
 
+export * from "./auth.js";
 export * from "./client-errors.js";
 export * from "./drive.js";
 export * from "./home.js";
 export * from "./mcp.js";
 export * from "./music.js";
 export * from "./oauth.js";
+export * from "./passkeys.js";
 export * from "./podcasts.js";
 export * from "./requests.js";
 export * from "./sermons.js";
@@ -134,6 +137,8 @@ export const MeResponse = SessionUser.extend({
   uploads: UploadsAvailability.optional(),
   /** Phase 6: present when the server knows about Drive (`enabled` may be false). */
   drive: MeDrive.optional(),
+  /** Passkey availability and this user's count. Absent on older servers: treat as unavailable. */
+  passkeys: MePasskeys.optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
