@@ -294,6 +294,7 @@ private fun MoreMenu(
     val autoplay by ui.autoplay.collectAsState()
     val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
     val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
+    val nfcUi = com.woodarddigital.soundbucket.nfc.LocalNfcUi.current
     val track = state.trackId
     val isLiked = track != null && track in liked
     val entries = buildList {
@@ -312,6 +313,9 @@ private fun MoreMenu(
         }
         if (sharing && track != null) {
             add(MenuEntry(com.woodarddigital.soundbucket.shares.ShareActionLabel, SbIcon.Share, tag = "more_share") { shareUi.openLoaded(state) })
+        }
+        if (nfcUi.available && track != null) {
+            add(MenuEntry(com.woodarddigital.soundbucket.nfc.NfcText.ActionLabel, SbIcon.Radio, tag = "more_nfc") { nfcUi.openLoaded(state) })
         }
         state.albumId?.takeIf { it.isNotEmpty() }?.let { add(MenuEntry("Go to album", SbIcon.Album, tag = "more_album") { onCollapse(); onAlbum(it) }) }
         state.artistId?.let { add(MenuEntry("Go to artist", SbIcon.User, tag = "more_artist") { onCollapse(); onArtist(it) }) }

@@ -279,6 +279,31 @@ Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link
 - **Needs the server**: creating, listing and revoking are online only; nothing goes through the outbox.
 - `/s/...` links are not app links: they open in the browser, so a friend without the app hears the clip.
 
+## NFC play tags
+
+- **What it does**: an NFC sticker or card that opens SoundBucket and plays one thing, with the options you chose (one song on repeat,
+  an album shuffled, and so on). Needs a phone with NFC; the action is hidden on a phone without it.
+- **Write a tag** (`nfc/`): choose "Write to NFC tag" in a song's menu, the album, playlist or Liked Songs menu, the audiobook, sermon
+  and episode screens, or the full music player's More menu. A song has "Repeat this song"; an album or playlist has Repeat (Off, All,
+  One) and Shuffle; books, sermons and episodes have no options (they resume where you left off). Then hold a blank tag to the back of
+  the phone. It works without the server. A locked tag, one that is too small (the message says how many bytes it needs) or one that
+  moved too soon gets its own message; if NFC is off, the sheet has a button for the system NFC settings.
+- **What a tag holds**: the link `soundbucket://play/<kind>/<id>[?repeat=all|one][&shuffle]` (kinds `track`, `album`, `playlist`,
+  `book`, `sermon`, `episode`; Liked Songs is playlist `liked`) plus an Android application record for this app's package. Only an id: no
+  server name, no account. The longest message is 136 bytes, so it fits an NTAG213 (`NdefSizeTest`). `shuffle=1` and `shuffle=0` are
+  read too. Parsing and building: `nfc/PlayLink.kt`.
+- **Tap a tag** (`MainActivity`, `nfc/NfcPlayViewModel.kt`): the phone must be unlocked and the app signed in (a session still at two-factor
+  set-up counts as not signed in). Play links are accepted only from an `NDEF_DISCOVERED` intent, never from web links or other
+  `VIEW` links, so a web page cannot start playback; another installed app can send that intent, but all it can do is what a tag can:
+  play something from the signed-in library. Coming back from recents does not replay a tap, and the same link twice within 2 seconds
+  plays once. The item is found through the usual repositories (saved copies serve offline) and played; what it can't do is said in a
+  short message ("Sign in to SoundBucket to use this tag", "This tag's item isn't in your library", a connection problem, an empty
+  album or playlist). A tag's repeat and shuffle are saved as the music modes, as if set from the player. A song is looked up in the
+  saved copy only (the server has no single-song route), so a tag for a song the phone has never shown says it isn't in the library.
+  While the write sheet is open the app holds NFC reader mode, so the tag is not handed to the system; after a failed write, choose
+  Try again before holding a tag again. The player service ignores a saved-session restore that is overtaken by something started
+  meanwhile (`PlaybackEngine.restoreLast`).
+
 ## RELEASING
 
 1. **Keystore (once)**: `keytool -genkeypair -v -keystore release.jks -alias soundbucket -keyalg RSA -keysize 4096 -validity 36500`.

@@ -241,6 +241,12 @@ private fun Info(data: SermonDetailData, view: SermonProgressView, actions: Serm
             Modifier.padding(top = 4.dp),
         )
     }
+    com.woodarddigital.soundbucket.nfc.NfcTagAction(
+        com.woodarddigital.soundbucket.nfc.NfcTarget(
+            com.woodarddigital.soundbucket.nfc.TagKind.Sermon, sermon.id, sermon.title, sermon.preacher?.name.orEmpty(), sermon.id, sermon.coverKey,
+        ),
+        Modifier.padding(top = 4.dp),
+    )
 }
 
 @Composable

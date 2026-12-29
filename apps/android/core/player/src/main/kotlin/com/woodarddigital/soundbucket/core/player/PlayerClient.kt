@@ -39,8 +39,11 @@ interface PlayerClient {
     fun playBook(itemId: String, autoplay: Boolean = true, startMs: Long? = null)
     fun playEpisode(episodeId: String, autoplay: Boolean = true, startMs: Long? = null)
 
-    /** Plays [tracks] as a queue from [context]. [startTrackId] picks the first song; [shuffle] null keeps the saved mode. */
-    fun playTracks(tracks: List<TrackSummary>, context: QueueContext, startTrackId: String? = null, shuffle: Boolean? = null)
+    /**
+     * Plays [tracks] as a queue from [context]. [startTrackId] picks the first song; [shuffle] and [repeat] null keep the
+     * saved mode. A [repeat] given here is saved as the music mode, as if it had been set from the player.
+     */
+    fun playTracks(tracks: List<TrackSummary>, context: QueueContext, startTrackId: String? = null, shuffle: Boolean? = null, repeat: RepeatChoice? = null)
     fun playNext(tracks: List<TrackSummary>)
     fun addToQueue(tracks: List<TrackSummary>)
     fun jumpTo(queueIndex: Int)
@@ -87,7 +90,7 @@ object NoopPlayerClient : PlayerClient {
     override fun positionMs() = 0L
     override fun playBook(itemId: String, autoplay: Boolean, startMs: Long?) = Unit
     override fun playEpisode(episodeId: String, autoplay: Boolean, startMs: Long?) = Unit
-    override fun playTracks(tracks: List<TrackSummary>, context: QueueContext, startTrackId: String?, shuffle: Boolean?) = Unit
+    override fun playTracks(tracks: List<TrackSummary>, context: QueueContext, startTrackId: String?, shuffle: Boolean?, repeat: RepeatChoice?) = Unit
     override fun playNext(tracks: List<TrackSummary>) = Unit
     override fun addToQueue(tracks: List<TrackSummary>) = Unit
     override fun jumpTo(queueIndex: Int) = Unit

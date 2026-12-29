@@ -209,11 +209,14 @@ fun LikedContent(
                         ready.total ?: ready.tracks.size, ready.tracks, complete = !state.hasMore,
                     )
                 } else null
+                val nfc = com.woodarddigital.soundbucket.nfc.nfcTagEntries(
+                    com.woodarddigital.soundbucket.nfc.playlistNfcTarget(com.woodarddigital.soundbucket.nfc.LikedTagId, "Liked Songs"),
+                )
                 PinToHomeMoreButton(
                     Pin.liked(), "Liked Songs",
                     extra = listOfNotNull(
                         target?.let { t -> MenuEntry(com.woodarddigital.soundbucket.shares.SharePlaylistLabel, SbIcon.Share, tag = "liked_share") { shareUi.open(t) } },
-                    ),
+                    ) + nfc,
                 )
             }
         },

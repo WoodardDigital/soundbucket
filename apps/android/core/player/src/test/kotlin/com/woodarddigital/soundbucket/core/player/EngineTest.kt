@@ -55,12 +55,16 @@ private class FakeSpoken : SpokenSource {
     val episodes = mutableMapOf<String, EpisodeDetail>()
     val progressRows = mutableMapOf<String, MutableStateFlow<ItemProgress?>>()
 
-    override suspend fun book(id: String) = books[id]
+    /** While set, [book] waits for it: a request still on its way. */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var last: Pair<String, String>? = null
+
+    override suspend fun book(id: String): ItemDetail? { gate?.await(); return books[id] }
     override suspend fun episode(id: String) = episodes[id]
     override suspend fun progress(targetType: String, id: String) = progressRows["$targetType:$id"]?.value
     override fun observeProgress(targetType: String, id: String): Flow<ItemProgress?> =
         progressRows.getOrPut("$targetType:$id") { MutableStateFlow(null) }
-    override suspend fun lastListening(): Pair<String, String>? = null
+    override suspend fun lastListening(): Pair<String, String>? = last
 }
 
 private class FakeNetwork : PlaybackNetwork {
@@ -348,6 +352,53 @@ class EngineTest {
         assertEquals(1, api.itemStreamRequests.size)
         assertEquals(1, hits["/b/f1"])
         assertEquals(1, hits["/b/f2"])
+    }
+
+    private fun oneSecondBook() {
+        api.itemStreamAnswer = { ItemStreamResponse(Long.MAX_VALUE / 2, listOf(ItemStreamFile("f1", 0, bucket.url("/b/f1").toString(), 0, 1_000))) }
+        spoken.books["b1"] = ItemDetail(id = "b1", libraryId = "l", title = "Book", durationMs = 1_000, files = listOf(ItemFile("f1", 0, 0, 1_000)))
+    }
+
+    @Test fun aPlayAskedForWhileARestoreIsWaitingWinsAndKeepsPlaying() {
+        oneSecondBook()
+        spoken.last = "book" to "b1"
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        spoken.gate = gate
+        val restore = scope.launch { engine.restoreLast() }
+        idle()
+        assertEquals(0, exo.mediaItemCount) // the restore is still waiting for the book
+        playQueue(listOf("t1"))
+        gate.complete(Unit)
+        until { restore.isCompleted }
+        idle()
+        assertEquals(1, exo.mediaItemCount)
+        assertEquals(PlayKind.Track, Extras.kind(exo.currentMediaItem))
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test fun aRestoreAndAPlayOfTheSameBookEndWithItPlaying() {
+        oneSecondBook()
+        spoken.last = "book" to "b1"
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        spoken.gate = gate
+        val restore = scope.launch { engine.restoreLast() }
+        val play = scope.launch { engine.playBook("b1", autoplay = true) }
+        idle()
+        gate.complete(Unit)
+        until { restore.isCompleted && play.isCompleted }
+        idle()
+        assertEquals(1, exo.mediaItemCount)
+        assertEquals("b1", exo.currentMediaItem?.mediaId)
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test fun aRestoreWithNothingElseGoingOnStillLoadsPaused() {
+        oneSecondBook()
+        spoken.last = "book" to "b1"
+        assertTrue(runBlocking { engine.restoreLast() })
+        idle()
+        assertEquals("b1", exo.currentMediaItem?.mediaId)
+        assertEquals(false, exo.playWhenReady)
     }
 
     @Test fun aBookResumesWhereItWasLeft() {

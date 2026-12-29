@@ -117,6 +117,13 @@ class PlaybackEngine(
     private var autoplayArmedFor: String? = null
     private val startedIds = ArrayDeque<String>()
     private var newQueue = false
+
+    /**
+     * Counts explicit changes of what is loaded (every [beforeReplace], and the start of an explicit book or episode play).
+     * [restoreLast] takes it when it starts and applies nothing if it moved, so a restore still waiting on the network or
+     * storage never replaces what someone asked to play in the meantime.
+     */
+    private var generation = 0
     private var upcoming: List<String> = emptyList()
     private var idleJob: Job? = null
     private var otherDeviceJob: Job? = null
@@ -155,13 +162,18 @@ class PlaybackEngine(
     // --- starting things -------------------------------------------------------------------------------------
 
     /** Loads a book as one timeline. Returns false (and sets the error) when it cannot be played. */
-    suspend fun playBook(itemId: String, autoplay: Boolean, startMs: Long? = null): Boolean {
+    suspend fun playBook(itemId: String, autoplay: Boolean, startMs: Long? = null): Boolean = playBook(itemId, autoplay, startMs, null)
+
+    /** [restoreGen] is set only by [restoreLast]: it gives up (false, nothing changed) when something else was started meanwhile. */
+    private suspend fun playBook(itemId: String, autoplay: Boolean, startMs: Long?, restoreGen: Int?): Boolean {
+        if (restoreGen == null) generation++
         if (kind == PlayKind.Book && exo.currentMediaItem?.mediaId == itemId && hub.book.value?.itemId == itemId) {
             startMs?.let { exo.seekTo(it) }
             if (autoplay) sessionPlayer.play()
             return true
         }
         val detail = source.book(itemId)
+        if (restoreGen != null && superseded(restoreGen)) return false
         if (detail == null || detail.files.isEmpty()) {
             hub.setError(RecoveryPolicy.CHECK_CONNECTION)
             return false
@@ -192,13 +204,17 @@ class PlaybackEngine(
         return true
     }
 
-    suspend fun playEpisode(episodeId: String, autoplay: Boolean, startMs: Long? = null): Boolean {
+    suspend fun playEpisode(episodeId: String, autoplay: Boolean, startMs: Long? = null): Boolean = playEpisode(episodeId, autoplay, startMs, null)
+
+    private suspend fun playEpisode(episodeId: String, autoplay: Boolean, startMs: Long?, restoreGen: Int?): Boolean {
+        if (restoreGen == null) generation++
         if (kind == PlayKind.Episode && exo.currentMediaItem?.mediaId == episodeId) {
             startMs?.let { exo.seekTo(it) }
             if (autoplay) sessionPlayer.play()
             return true
         }
         val detail = source.episode(episodeId)
+        if (restoreGen != null && superseded(restoreGen)) return false
         if (detail == null) {
             hub.setError(RecoveryPolicy.CHECK_CONNECTION)
             return false
@@ -250,7 +266,10 @@ class PlaybackEngine(
     /** Switch to the stored music session paused (cold start). Returns false when there is none. */
     suspend fun restoreLast(): Boolean {
         if (exo.mediaItemCount > 0) return true
-        MusicSessionStore.restore(settings.musicSession(), now(), covers)?.let { s ->
+        val gen = generation
+        val saved = settings.musicSession()
+        if (superseded(gen)) return exo.mediaItemCount > 0
+        MusicSessionStore.restore(saved, now(), covers)?.let { s ->
             beforeReplace()
             exo.shuffleModeEnabled = s.shuffle
             exo.repeatMode = when (s.repeat) { "all" -> Player.REPEAT_MODE_ALL; "one" -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
@@ -259,9 +278,16 @@ class PlaybackEngine(
             exo.playWhenReady = false
             return true
         }
-        val (type, id) = source.lastListening() ?: return false
-        return if (type == "episode") playEpisode(id, autoplay = false) else playBook(id, autoplay = false)
+        val last = source.lastListening()
+        if (superseded(gen)) return exo.mediaItemCount > 0
+        val (type, id) = last ?: return false
+        val ok = if (type == "episode") playEpisode(id, false, null, gen) else playBook(id, false, null, gen)
+        // Giving up because something else was started counts as restored: there is something to play.
+        return ok || (superseded(gen) && exo.mediaItemCount > 0)
     }
+
+    /** True when a restore that began at [gen] must not apply anything: something was started, or is loaded. */
+    private fun superseded(gen: Int): Boolean = gen != generation || exo.mediaItemCount > 0
 
     // --- user actions ----------------------------------------------------------------------------------------
 
@@ -285,6 +311,7 @@ class PlaybackEngine(
 
     /** Called by the session before it replaces the queue, while the old item is still loaded. */
     fun beforeReplace() {
+        generation++
         endActive()
         newQueue = true
     }

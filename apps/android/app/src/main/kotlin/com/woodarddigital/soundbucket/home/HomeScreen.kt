@@ -252,12 +252,15 @@ fun HomeContent(
                     val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
                     val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
                     val shareTarget = homeEpisodeShareTarget(state, m.id)
+                    val nfcUi = com.woodarddigital.soundbucket.nfc.LocalNfcUi.current
+                    val nfcTarget = homeEpisodeShareTarget(state, m.id)?.let { com.woodarddigital.soundbucket.nfc.NfcTarget(com.woodarddigital.soundbucket.nfc.TagKind.Episode, m.id, it.title, it.subtitle, it.coverId, it.coverHash) }
                     SbMenuSheet(
                         listOfNotNull(
                             SbMenuItem(EpisodeSelectionText.MarkPlayed, SbIcon.Check) { actions.onMarkPlayed(listOf(m.id), true) },
                             SbMenuItem(EpisodeSelectionText.RemoveFromHome, SbIcon.EyeOff) { actions.onRemoveFromHome(listOf(m.id)) },
                             SbMenuItem(EpisodeSelectionText.Select, SbIcon.Check) { selection.value = setOf(m.id) },
                             if (sharing && shareTarget != null) SbMenuItem(com.woodarddigital.soundbucket.shares.ShareActionLabel, SbIcon.Share) { shareUi.open(shareTarget) } else null,
+                            if (nfcUi.available && nfcTarget != null) SbMenuItem(com.woodarddigital.soundbucket.nfc.NfcText.ActionLabel, SbIcon.Radio) { nfcUi.open(nfcTarget) } else null,
                         ),
                         onDismiss = { menu = null },
                         title = m.title,

@@ -209,19 +209,22 @@ class MediaControllerPlayerClient @Inject constructor(
 
     override fun playEpisode(episodeId: String, autoplay: Boolean, startMs: Long?) = send(PlayerCommands.PLAY_EPISODE, PlayerCommands.play(episodeId, autoplay, startMs))
 
-    override fun playTracks(tracks: List<TrackSummary>, context: QueueContext, startTrackId: String?, shuffle: Boolean?) {
+    override fun playTracks(tracks: List<TrackSummary>, context: QueueContext, startTrackId: String?, shuffle: Boolean?, repeat: RepeatChoice?) {
         if (tracks.isEmpty()) return
         scope.launch {
             val shuffleOn = shuffle ?: settings.musicShuffle.first()
-            val repeat = settings.musicRepeat.first()
+            val mode = repeat ?: settings.musicRepeat.first()
             val items = tracks.map { trackMediaItem(it, context, covers = covers) }
             val start = startTrackId?.let { id -> tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
                 ?: if (shuffleOn) tracks.indices.random() else 0
+            // An asked-for repeat is saved now: the engine only saves a mode change while a song is loaded.
+            if (repeat != null) settings.setMusicModes(shuffleOn, mode)
             withController { c ->
-                c.shuffleModeEnabled = shuffleOn
-                c.repeatMode = when (repeat) { RepeatChoice.All -> Player.REPEAT_MODE_ALL; RepeatChoice.One -> Player.REPEAT_MODE_ONE; RepeatChoice.Off -> Player.REPEAT_MODE_OFF }
-                c.setPlaybackParameters(PlaybackParameters(1f))
+                // Items first: the service marks the queue as replaced there, so a late session restore cannot undo the modes.
                 c.setMediaItems(items, start, 0)
+                c.shuffleModeEnabled = shuffleOn
+                c.repeatMode = when (mode) { RepeatChoice.All -> Player.REPEAT_MODE_ALL; RepeatChoice.One -> Player.REPEAT_MODE_ONE; RepeatChoice.Off -> Player.REPEAT_MODE_OFF }
+                c.setPlaybackParameters(PlaybackParameters(1f))
                 c.prepare()
                 c.play()
             }

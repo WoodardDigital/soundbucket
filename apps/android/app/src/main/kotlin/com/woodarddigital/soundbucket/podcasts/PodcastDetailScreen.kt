@@ -173,6 +173,7 @@ fun PodcastDetailContent(
                     val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
                     val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
                     val shareDuration = ep.durationMs ?: ep.progress?.durationMs
+                    val nfcUi = com.woodarddigital.soundbucket.nfc.LocalNfcUi.current
                     EpisodeSheet(
                         sheet, now, onDismiss = onCloseEpisode,
                         onPlay = { onCloseEpisode(); player.playEpisode(ep.id) },
@@ -185,6 +186,16 @@ fun PodcastDetailContent(
                                     com.woodarddigital.soundbucket.shares.ShareTarget(
                                         com.woodarddigital.soundbucket.shares.ShareKind.Episode, ep.id, ep.title, ep.podcastTitle.ifBlank { state.show.title },
                                         shareDuration ?: 0L, ep.podcastId, ep.coverHash,
+                                    ),
+                                )
+                            }
+                        } else null,
+                        onNfc = if (nfcUi.available) {
+                            {
+                                onCloseEpisode()
+                                nfcUi.open(
+                                    com.woodarddigital.soundbucket.nfc.NfcTarget(
+                                        com.woodarddigital.soundbucket.nfc.TagKind.Episode, ep.id, ep.title, ep.podcastTitle.ifBlank { state.show.title }, ep.podcastId, ep.coverHash,
                                     ),
                                 )
                             }
@@ -474,10 +485,11 @@ fun EpisodeSheet(
     onTogglePlayed: (() -> Unit)? = null,
     pin: PinAction? = null,
     onShare: (() -> Unit)? = null,
+    onNfc: (() -> Unit)? = null,
 ) {
     val c = SbTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface2, contentColor = c.text) {
-        EpisodeSheetContent(sheet, now, onPlay, played = played, onTogglePlayed = onTogglePlayed, pin = pin, onShare = onShare)
+        EpisodeSheetContent(sheet, now, onPlay, played = played, onTogglePlayed = onTogglePlayed, pin = pin, onShare = onShare, onNfc = onNfc)
     }
 }
 
@@ -496,6 +508,8 @@ fun EpisodeSheetContent(
     pin: PinAction? = null,
     /** "Share a clip"; null (sharing off, or no known length) hides it. */
     onShare: (() -> Unit)? = null,
+    /** "Write to NFC tag"; null (no NFC on the phone) hides it. */
+    onNfc: (() -> Unit)? = null,
 ) {
     val c = SbTheme.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("episode_sheet")) {
@@ -547,6 +561,17 @@ fun EpisodeSheetContent(
                     .testTag("sheet_share"),
                 contentAlignment = Alignment.Center,
             ) { Text(com.woodarddigital.soundbucket.shares.ShareActionLabel, color = c.accentText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        }
+        if (onNfc != null) {
+            Box(
+                Modifier
+                    .padding(top = 4.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onNfc)
+                    .testTag("sheet_nfc"),
+                contentAlignment = Alignment.Center,
+            ) { Text(com.woodarddigital.soundbucket.nfc.NfcText.ActionLabel, color = c.accentText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         }
         if (pin != null) {
             Box(

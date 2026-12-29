@@ -181,7 +181,11 @@ fun AlbumContent(
     val c = SbTheme.colors
     SbScreenScaffold(
         "Album", modifier, onBack = onBack,
-        actions = { (state.load as? DetailState.Ready)?.data?.let { PinToHomeMoreButton(Pin.album(it.id), it.title) } },
+        actions = {
+            (state.load as? DetailState.Ready)?.data?.let {
+                PinToHomeMoreButton(Pin.album(it.id), it.title, extra = com.woodarddigital.soundbucket.nfc.nfcTagEntries(com.woodarddigital.soundbucket.nfc.albumNfcTarget(it)))
+            }
+        },
         onRefresh = onRefresh, refreshing = state.refreshing,
     ) {
         when (val load = state.load) {

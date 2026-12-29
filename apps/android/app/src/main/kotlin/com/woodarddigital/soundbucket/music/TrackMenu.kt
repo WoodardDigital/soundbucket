@@ -117,6 +117,7 @@ fun trackMenuEntries(
     val offline = ui.collectOffline()
     val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
     val sharing = com.woodarddigital.soundbucket.shares.shareEnabled()
+    val nfcEntries = com.woodarddigital.soundbucket.nfc.nfcTagEntries(com.woodarddigital.soundbucket.nfc.trackNfcTarget(track))
     return buildList {
         if (playlist != null) {
             add(MenuEntry("Remove from playlist", SbIcon.Trash, destructive = true, tag = "menu_remove", onClick = playlist.onRemove))
@@ -145,6 +146,7 @@ fun trackMenuEntries(
                 add(MenuEntry(com.woodarddigital.soundbucket.shares.ShareActionLabel, SbIcon.Share, tag = "menu_share") { shareUi.open(target) })
             }
         }
+        addAll(nfcEntries)
         if (track.canDownload) {
             add(MenuEntry("Download album", SbIcon.Download, tag = "menu_download") { downloads.start(DownloadKind.ALBUM, track.albumId) })
         }

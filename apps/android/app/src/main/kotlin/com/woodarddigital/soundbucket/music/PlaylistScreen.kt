@@ -355,6 +355,7 @@ private fun PlaylistMenu(d: PlaylistDetail, onBack: () -> Unit) {
     val sharePlaylist = com.woodarddigital.soundbucket.shares.playlistShareEnabled()
     val shareUi = com.woodarddigital.soundbucket.shares.LocalShareUi.current
     val pin = pinToHomeEntries(Pin.playlist(d.id))
+    val nfc = com.woodarddigital.soundbucket.nfc.nfcTagEntries(com.woodarddigital.soundbucket.nfc.playlistNfcTarget(d.id, d.name, d.coverAlbumId, d.coverHash))
     val rules = remember(d.rules) { d.rules?.let { runCatching { SoundBucketJson.decodeFromJsonElement(SmartRules.serializer(), it) }.getOrNull() } }
     Box(
         Modifier.size(44.dp).clickable(role = Role.Button) { menu = true }.semantics { contentDescription = "More options" }.testTag(PlaylistPageTags.More),
@@ -401,6 +402,7 @@ private fun PlaylistMenu(d: PlaylistDetail, onBack: () -> Unit) {
                         add(MenuEntry(com.woodarddigital.soundbucket.shares.SharePlaylistLabel, SbIcon.Share, tag = "pl_share") { shareUi.open(target) })
                     }
                 }
+                addAll(nfc)
                 addAll(pin)
                 add(MenuEntry("Delete playlist", SbIcon.Trash, destructive = true, closes = false, tag = "pl_delete") { menu = false; deleting = true })
             },

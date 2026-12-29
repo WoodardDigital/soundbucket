@@ -127,6 +127,9 @@ interface MusicRepository {
     suspend fun refreshTracks(query: TrackListQuery, force: Boolean = false): RefreshResult
     suspend fun loadMoreTracks(query: TrackListQuery): RefreshResult
 
+    /** One song from the saved copy (the server has no route for a single song); null when it was never loaded here. */
+    suspend fun track(id: String): TrackSummary? = null
+
     // --- liked songs ---
     fun observeLiked(query: LikedQuery = LikedQuery()): Flow<LikedList>
     fun observeLikedPaging(query: LikedQuery = LikedQuery()): Flow<PageInfo>
@@ -354,6 +357,8 @@ class RoomMusicRepository @Inject internal constructor(
     override fun observeTracks(query: TrackListQuery): Flow<List<TrackSummary>> =
         tracks.observeList(query.libraryId, query.query, query.sort, query.descending)
             .map { rows -> rows.map { it.toModel() } }
+
+    override suspend fun track(id: String): TrackSummary? = tracks.getById(id)?.toModel()
 
     override fun observeTracksPaging(query: TrackListQuery) = gate.observeInfo(tracksKey(query))
 

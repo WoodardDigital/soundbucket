@@ -335,6 +335,7 @@ private fun Info(detail: ItemDetail, view: BookProgressView, actions: BookDetail
     com.woodarddigital.soundbucket.shares.ShareClipAction(
         com.woodarddigital.soundbucket.shares.bookShareTarget(detail), Modifier.padding(top = 4.dp),
     )
+    com.woodarddigital.soundbucket.nfc.NfcTagAction(com.woodarddigital.soundbucket.nfc.bookNfcTarget(detail), Modifier.padding(top = 4.dp))
 }
 
 @Composable
