@@ -1,5 +1,6 @@
 package com.woodarddigital.soundbucket.core.data
 
+import kotlinx.coroutines.CancellationException
 import com.woodarddigital.soundbucket.core.database.dao.AlbumDao
 import com.woodarddigital.soundbucket.core.database.dao.DownloadDao
 import com.woodarddigital.soundbucket.core.database.dao.AlbumSort
@@ -127,8 +128,23 @@ interface MusicRepository {
     suspend fun refreshTracks(query: TrackListQuery, force: Boolean = false): RefreshResult
     suspend fun loadMoreTracks(query: TrackListQuery): RefreshResult
 
-    /** One song from the saved copy (the server has no route for a single song); null when it was never loaded here. */
+    /** One song from the saved copy; null when it was never loaded on this phone. */
     suspend fun track(id: String): TrackSummary? = null
+
+    /** Asks the server for one song (`GET /api/tracks/:id`) and saves it with the rows the lists use. An older server answers 404. */
+    suspend fun refreshTrack(id: String, force: Boolean = false): RefreshResult = RefreshResult.Ok(false)
+
+    /**
+     * A playlist someone else owns, as a tag plays it for this member (`GET /api/playlists/:id/tag-play`). The songs are
+     * saved with the rows the lists use; no playlist row is made, since the playlist is not this account's.
+     */
+    suspend fun tagPlaylist(id: String): TagPlaylist = TagPlaylist.Failed
+
+    /** The owner's current "members can play this from a tag" setting, or null when it cannot be read (offline, an older server). */
+    suspend fun tagPlayAllowed(id: String): Boolean? = null
+
+    /** Owner only: switches tag play for a playlist on or off. False when the server could not do it (offline, an older server). */
+    suspend fun setTagPlay(id: String, on: Boolean): Boolean = false
 
     // --- liked songs ---
     fun observeLiked(query: LikedQuery = LikedQuery()): Flow<LikedList>
@@ -148,6 +164,16 @@ interface MusicRepository {
 
     /** Cached albums with at least one downloaded track. */
     fun observeDownloadedAlbums(): Flow<List<AlbumSummary>> = kotlinx.coroutines.flow.flowOf(emptyList())
+}
+
+/** What asking for a tag playlist found. */
+sealed interface TagPlaylist {
+    data class Found(val name: String, val tracks: List<TrackSummary>) : TagPlaylist
+
+    /** 404 or 403: not allowed, unknown, or a server without the route. */
+    data object NotFound : TagPlaylist
+    data object Offline : TagPlaylist
+    data object Failed : TagPlaylist
 }
 
 @Serializable
@@ -359,6 +385,43 @@ class RoomMusicRepository @Inject internal constructor(
             .map { rows -> rows.map { it.toModel() } }
 
     override suspend fun track(id: String): TrackSummary? = tracks.getById(id)?.toModel()
+
+    override suspend fun tagPlaylist(id: String): TagPlaylist = try {
+        val r = api.playlistTagPlay(id)
+        storeTracks(r.tracks)
+        TagPlaylist.Found(r.name, r.tracks)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        when (val r = e.toRefreshResult()) {
+            RefreshResult.Offline -> TagPlaylist.Offline
+            is RefreshResult.Error -> if (r.status == 404 || r.status == 403) TagPlaylist.NotFound else TagPlaylist.Failed
+            else -> TagPlaylist.Failed
+        }
+    }
+
+    override suspend fun tagPlayAllowed(id: String): Boolean? = try {
+        api.playlist(id).tagPlay
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    override suspend fun setTagPlay(id: String, on: Boolean): Boolean = try {
+        if (on) api.allowTagPlay(id) else api.denyTagPlay(id)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    override suspend fun refreshTrack(id: String, force: Boolean): RefreshResult =
+        gate.refresh("track:$id", Ttl.DETAIL_MS, force) {
+            storeTracks(listOf(api.track(id)))
+            null
+        }
 
     override fun observeTracksPaging(query: TrackListQuery) = gate.observeInfo(tracksKey(query))
 

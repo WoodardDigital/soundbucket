@@ -304,6 +304,20 @@ Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link
   Try again before holding a tag again. The player service ignores a saved-session restore that is overtaken by something started
   meanwhile (`PlaybackEngine.restoreLast`).
 
+- **Songs on any phone**: a song tag asks the server for the song (`GET /api/tracks/:id`) and saves it with the rows the lists use, so it
+  plays on a phone that never showed it. A server without that route answers 404; the saved copy then serves, and only without one is
+  the song "not in your library".
+- **Playlist tags for other accounts**: the write sheet for a playlist has "Other accounts can use this tag". It is a setting of the playlist,
+  not of one tag (`PUT`/`DELETE /api/playlists/:id/tag-play`, owner only; turning it off stops every tag for that playlist working for
+  other accounts). The switch starts as the server has it: on for a playlist that was never switched, and off for one the owner turned
+  off (writing a tag does not turn it back on). When a tag has been written and the switch is on but the server does not have it yet, the app
+  turns it on then (a tag that failed to write changes nothing). Changes are sent one at a time; a change that fails puts the switch back
+  and shows a note, and if the setting can't be set (offline, an older server) the tag is still written and works for your account only.
+  When a tag is tapped, the member's own playlist plays as before; if that is not found, the phone asks `GET /api/playlists/:id/tag-play`
+  and plays the songs that member can see, with the tag's repeat and shuffle. That queue has no playlist context (no play history entry,
+  no "go to playlist"), because the server only takes a playlist as a play context from its owner. Liked Songs has no such switch: a Liked
+  Songs tag plays the tapper's own.
+
 ## RELEASING
 
 1. **Keystore (once)**: `keytool -genkeypair -v -keystore release.jks -alias soundbucket -keyalg RSA -keysize 4096 -validity 36500`.

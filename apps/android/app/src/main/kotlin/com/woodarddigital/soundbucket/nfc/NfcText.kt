@@ -12,6 +12,10 @@ object NfcText {
     const val TrackRepeat = "Repeat this song"
     const val Repeat = "Repeat"
     const val Shuffle = "Shuffle"
+    const val OthersCanUse = "Other accounts can use this tag"
+    const val OthersHelp = "This is a setting of the playlist, not of one tag. Turning it off stops every tag for this playlist working for other accounts."
+    const val OthersOnFailed = "Couldn't turn this on. The tag will work for your account only."
+    const val OthersOffFailed = "Couldn't turn this off. Try again."
     const val ResumeNote = "Playback picks up from where you left off."
 
     // Writing a tag.

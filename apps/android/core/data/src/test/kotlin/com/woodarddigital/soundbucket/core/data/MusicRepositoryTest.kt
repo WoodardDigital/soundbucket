@@ -28,6 +28,57 @@ class MusicRepositoryTest : SyncTestBase() {
             """"artists":[{"id":"ar1","name":"Art"}],"albumArtist":{"id":"ar1","name":"Art"},"durationMs":1000,"size":10,""" +
             """"mime":"audio/mpeg","canDownload":true,"genres":[{"id":"g1","name":"Rock"}]}"""
 
+    // --- one song ---
+
+    @Test
+    fun oneSongIsAskedForAndSavedWithTheListRows() = runBlocking {
+        routes["/api/tracks/t9"] = { json(track("t9", "al9")) }
+        val r = repo()
+        assertNull(r.track("t9"))
+        assertEquals(RefreshResult.Ok(true), r.refreshTrack("t9"))
+        assertEquals("al9", r.track("t9")?.albumId)
+        assertEquals("/api/tracks/t9", requests.single().requestUrl!!.encodedPath)
+    }
+
+    @Test
+    fun anOlderServerAnswers404AndTheSongStaysUnknown() = runBlocking {
+        routes["/api/tracks/t9"] = { error(404, "not_found") }
+        val r = repo()
+        val res = r.refreshTrack("t9")
+        assertTrue(res is RefreshResult.Error && res.status == 404)
+        assertNull(r.track("t9"))
+    }
+
+    // --- tag play ---
+
+    @Test
+    fun aTagPlaylistSavesItsSongsAndMakesNoPlaylistRow() = runBlocking {
+        routes["/api/playlists/p9/tag-play"] = { json("""{"id":"p9","name":"Road trip","tracks":[${track("t1")},${track("t2")}]}""") }
+        val r = repo()
+        val res = r.tagPlaylist("p9") as TagPlaylist.Found
+        assertEquals("Road trip", res.name)
+        assertEquals(listOf("t1", "t2"), res.tracks.map { it.id })
+        assertNotNull(r.track("t1"))
+        assertNull(db.playlistDao().getById("p9"))
+    }
+
+    @Test
+    fun aTagPlaylistThatIsOffOrOnAnOlderServerIsNotFound() = runBlocking {
+        routes["/api/playlists/p9/tag-play"] = { error(404, "not_found") }
+        assertEquals(TagPlaylist.NotFound, repo().tagPlaylist("p9"))
+    }
+
+    @Test
+    fun theOwnersSwitchCallsPutAndDeleteAndReportsFailure() = runBlocking {
+        routes["/api/playlists/p9/tag-play"] = { okhttp3.mockwebserver.MockResponse().setResponseCode(204) }
+        val r = repo()
+        assertTrue(r.setTagPlay("p9", true))
+        assertTrue(r.setTagPlay("p9", false))
+        assertEquals(listOf("PUT", "DELETE"), requests.map { it.method })
+        routes["/api/playlists/p9/tag-play"] = { error(404, "not_found") }
+        assertEquals(false, r.setTagPlay("p9", true))
+    }
+
     // --- downloads (A3) ---
 
     @Test

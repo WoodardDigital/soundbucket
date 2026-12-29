@@ -5,6 +5,7 @@ import com.woodarddigital.soundbucket.core.data.MusicRepository
 import com.woodarddigital.soundbucket.core.data.PodcastsRepository
 import com.woodarddigital.soundbucket.core.data.RefreshResult
 import com.woodarddigital.soundbucket.core.data.SermonsRepository
+import com.woodarddigital.soundbucket.core.data.TagPlaylist
 import com.woodarddigital.soundbucket.core.data.refreshBookOrSermon
 import com.woodarddigital.soundbucket.core.model.TrackSummary
 import com.woodarddigital.soundbucket.core.player.QueueContext
@@ -44,9 +45,15 @@ class RoomTagItems @Inject constructor(
     private val sermons: SermonsRepository,
     private val podcasts: PodcastsRepository,
 ) : TagItems {
-    /** A song comes from the saved copy: the server has no route for one song's details. */
-    override suspend fun track(id: String): TagLookup<TrackSummary> =
-        music.track(id)?.let { TagLookup.Found(it) } ?: TagLookup.NotFound
+    /**
+     * A song is asked for by id and saved with the rows the lists use, so a tag works on a phone that never showed it. An older
+     * server has no such route and answers 404: then the saved copy serves, and only without one is the song "not found".
+     */
+    override suspend fun track(id: String): TagLookup<TrackSummary> = load(
+        { music.refreshTrack(id) },
+        { music.track(id) },
+        notFoundIsFinal = { it.status == 403 },
+    )
 
     override suspend fun album(id: String): TagLookup<TagQueue> = load(
         { music.refreshAlbum(id) },
@@ -54,10 +61,19 @@ class RoomTagItems @Inject constructor(
         usable = { it.tracks.isNotEmpty() },
     )
 
-    override suspend fun playlist(id: String): TagLookup<TagQueue> = load(
-        { music.refreshPlaylist(id) },
-        { music.observePlaylist(id).first()?.let { TagQueue(QueueContext("playlist", it.id, it.name), it.tracks) } },
-        usable = { it.tracks.isNotEmpty() },
+    /**
+     * The member's own playlist first, exactly as before. When that is not found, the playlist may be someone else's with tag
+     * play switched on: ask for what it plays for this member. A server without that route answers 404 too: not found.
+     */
+    override suspend fun playlist(id: String): TagLookup<TagQueue> = playlistLookup(
+        own = {
+            load(
+                { music.refreshPlaylist(id) },
+                { music.observePlaylist(id).first()?.let { TagQueue(QueueContext("playlist", it.id, it.name), it.tracks) } },
+                usable = { it.tracks.isNotEmpty() },
+            )
+        },
+        shared = { music.tagPlaylist(id) },
     )
 
     override suspend fun liked(): TagLookup<TagQueue> = load(
@@ -95,6 +111,23 @@ class RoomTagItems @Inject constructor(
 }
 
 /**
+ * The member's own playlist first, exactly as before. When that is not found, the playlist may be someone else's with tag play
+ * switched on: ask for what it plays for this member. A server without that route answers 404 too: not found.
+ */
+internal suspend fun playlistLookup(own: suspend () -> TagLookup<TagQueue>, shared: suspend () -> TagPlaylist): TagLookup<TagQueue> {
+    val mine = own()
+    if (mine != TagLookup.NotFound) return mine
+    return when (val r = shared()) {
+        // No history context and no "go to playlist": the playlist is not this account's, and the server only accepts a
+        // playlist as a play context for its owner.
+        is TagPlaylist.Found -> TagLookup.Found(TagQueue(QueueContext("tracks", null, r.name), r.tracks))
+        TagPlaylist.NotFound -> TagLookup.NotFound
+        TagPlaylist.Offline -> TagLookup.Offline
+        TagPlaylist.Failed -> TagLookup.Failed
+    }
+}
+
+/**
  * Refreshes, then reads what is saved. A saved copy with something in it serves when the server is out of reach; a 403 or 404 means the item is not
  * there for this account whatever is saved. Nothing found after a good refresh is [TagLookup.NotFound].
  */
@@ -102,14 +135,17 @@ internal suspend fun <T : Any> load(
     refresh: suspend () -> RefreshResult,
     saved: suspend () -> T?,
     usable: (T) -> Boolean = { true },
+    /** Which errors say the item is not there whatever is saved. A song's 404 does not: an older server has no such route. */
+    notFoundIsFinal: (RefreshResult.Error) -> Boolean = { it.status == 404 || it.status == 403 },
 ): TagLookup<T> {
     val result = refresh()
-    if (result is RefreshResult.Error && (result.status == 404 || result.status == 403)) return TagLookup.NotFound
+    if (result is RefreshResult.Error && notFoundIsFinal(result)) return TagLookup.NotFound
     val data = saved()
     return when {
         // After a good refresh whatever is saved is the truth (an empty album is empty); otherwise it must hold something.
         data != null && (result is RefreshResult.Ok || usable(data)) -> TagLookup.Found(data)
         result is RefreshResult.Ok -> TagLookup.NotFound
+        result is RefreshResult.Error && result.status == 404 -> TagLookup.NotFound
         result is RefreshResult.Offline -> TagLookup.Offline
         else -> TagLookup.Failed
     }

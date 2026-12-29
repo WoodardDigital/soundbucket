@@ -85,6 +85,8 @@ interface PlaylistRow {
   kind: "manual" | "smart";
   rules_json: string | null;
   cover_album_id: string | null;
+  /** Null: never set. 0: turned off. 1: on. */
+  tag_play: number | null;
   /** Set by the list queries (LEFT JOIN); absent on single-row reads, which look it up. */
   cover_hash?: string | null;
   created_at: number;
@@ -92,11 +94,15 @@ interface PlaylistRow {
 }
 
 const COLS = sql.raw(
-  "p.id, p.name, p.kind, p.rules_json, p.cover_album_id, p.created_at, p.updated_at",
+  "p.id, p.name, p.kind, p.rules_json, p.cover_album_id, p.tag_play, p.created_at, p.updated_at",
 );
 
 /** What `rules_json` stores: the rules plus the seed of the `random` sort. */
 const StoredRules = SmartRulesSchema.extend({ seed: z.number().int().default(0) });
+
+/** `tagPlay` for the owner's detail: left out until the owner has set it once. */
+const tagPlayOf = (row: PlaylistRow) =>
+  row.tag_play === null ? {} : { tagPlay: row.tag_play === 1 };
 
 const SMART_PREVIEW_TRACKS = 50;
 const smartRefused = () =>
@@ -285,6 +291,7 @@ export function createPlaylistService(deps: {
         updatedAt: row.updated_at,
         ...coverFields(scope, row),
         createdAt: row.created_at,
+        ...tagPlayOf(row),
         unavailableCount: 0,
         unavailableIds: [],
         rules: rulesOf(stored),
@@ -305,6 +312,7 @@ export function createPlaylistService(deps: {
       updatedAt: row.updated_at,
       ...coverFields(scope, row),
       createdAt: row.created_at,
+      ...tagPlayOf(row),
       unavailableCount: unavailableIds.length,
       unavailableIds,
       tracks,
@@ -630,6 +638,41 @@ export function createPlaylistService(deps: {
         .filter((r) => r.name.toLowerCase().includes(needle))
         .slice(0, limit)
         .map((r) => summary(r, userId, scope));
+    },
+
+    /** Owner only: allows (or stops) other members playing this playlist from a tag. Idempotent. `false`: not the caller's playlist. */
+    setTagPlay(userId: string, id: string, on: boolean): boolean {
+      if (!owned(userId, id)) return false;
+      db.run(
+        sql`UPDATE playlists SET tag_play = ${on ? 1 : 0} WHERE id = ${id} AND user_id = ${userId}`,
+      );
+      return true;
+    },
+
+    /**
+     * The songs of a playlist for a tag tap, from the CALLER's point of view: the owner always, anyone else only while the
+     * owner has allowed it. Songs the caller cannot see (a library without their grant, hidden, missing) are left out with
+     * no count. A smart playlist is evaluated with the owner's rules and the owner's own data (plays, likes) but only over
+     * what the caller can see. Null for an unknown playlist, or one the caller may not use (the two look the same).
+     */
+    tagTracks(
+      callerId: string,
+      scope: MusicScope,
+      id: string,
+    ): { id: string; name: string; tracks: TrackSummary[] } | null {
+      const row = db.get<PlaylistRow & { user_id: string }>(
+        sql`SELECT ${COLS}, p.user_id FROM playlists p WHERE p.id = ${id}`,
+      );
+      if (!row || (row.user_id !== callerId && row.tag_play !== 1)) return null;
+      if (row.kind === "smart") {
+        const stored = storedOf(row);
+        return {
+          id: row.id,
+          name: row.name,
+          tracks: runSmart(row.user_id, scope, rulesOf(stored), stored.seed).tracks,
+        };
+      }
+      return { id: row.id, name: row.name, tracks: music.tracksByIds(scope, entryIds(row.id)) };
     },
 
     /** Playlists the caller owns (ids), for validating play contexts. */

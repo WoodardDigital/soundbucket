@@ -92,6 +92,31 @@ export function playlistRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): 
     return p;
   });
 
+  // Tag play: the owner switches it; any member may read once it is on (the owner always can).
+  app.get<{ Params: { id: string } }>("/api/playlists/:id/tag-play", async (req) => {
+    const { user } = requireUser(req);
+    const r = m.playlists.tagTracks(
+      user.id,
+      musicScope(app, h, req),
+      parse(idParam, req.params.id),
+    );
+    if (!r) throw notFound("playlist");
+    return r;
+  });
+
+  for (const [method, on] of [
+    ["put", true],
+    ["delete", false],
+  ] as const) {
+    app[method]<{ Params: { id: string } }>("/api/playlists/:id/tag-play", async (req, reply) => {
+      const { user } = requireUser(req);
+      const id = parse(idParam, req.params.id);
+      writeLimit(req);
+      if (!m.playlists.setTagPlay(user.id, id, on)) throw notFound("playlist");
+      return reply.code(204).send();
+    });
+  }
+
   app.patch<{ Params: { id: string } }>("/api/playlists/:id", async (req) => {
     const { user } = requireUser(req);
     const id = parse(idParam, req.params.id);

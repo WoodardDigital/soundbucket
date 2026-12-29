@@ -126,4 +126,41 @@ class NfcSheetUiTest : ScreenshotTest() {
         }
         c.onNodeWithText(NfcText.ActionLabel).assertDoesNotExist()
     }
+
+    private val playlist = NfcTarget(TagKind.Playlist, "p1", "Road Trip", "", "al1")
+
+    @Test fun `a playlist has the switch for other accounts with its help line`() {
+        val seen = mutableListOf<Boolean>()
+        shown(NfcSheetState(playlist), actions = NfcSheetActions(onOthers = { seen += it }))
+        c.onNodeWithText(NfcText.OthersCanUse).assertIsDisplayed()
+        c.onNodeWithText(NfcText.OthersHelp).assertIsDisplayed()
+        c.onNode(hasContentDescription(NfcText.OthersCanUse)).performClick()
+        assertEquals(listOf(false), seen)
+    }
+
+    @Test fun `the note shows when the setting could not be changed`() {
+        shown(NfcSheetState(playlist, othersNote = NfcText.OthersOnFailed))
+        c.onNodeWithText(NfcText.OthersOnFailed).assertIsDisplayed()
+    }
+
+    @Test fun `after the tag is written the note is still shown`() {
+        shown(NfcSheetState(playlist, phase = NfcPhase.Done, result = WriteResult.Written, othersNote = NfcText.OthersOnFailed))
+        c.onNodeWithText(NfcText.Written).assertIsDisplayed()
+        c.onNodeWithText(NfcText.OthersOnFailed).assertIsDisplayed()
+    }
+
+    @Test fun `a song has no switch for other accounts`() {
+        shown(NfcSheetState(song))
+        c.onNodeWithText(NfcText.OthersCanUse).assertDoesNotExist()
+    }
+
+    @Test fun `an album has no switch for other accounts`() {
+        shown(NfcSheetState(album))
+        c.onNodeWithText(NfcText.OthersCanUse).assertDoesNotExist()
+    }
+
+    @Test fun `Liked Songs has no switch for other accounts`() {
+        shown(NfcSheetState(NfcTarget(TagKind.Playlist, LikedTagId, "Liked Songs")))
+        c.onNodeWithText(NfcText.OthersCanUse).assertDoesNotExist()
+    }
 }

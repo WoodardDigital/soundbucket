@@ -34,6 +34,8 @@ import com.woodarddigital.soundbucket.core.model.LikesResponse
 import com.woodarddigital.soundbucket.core.model.MusicHomeResponse
 import com.woodarddigital.soundbucket.core.model.MusicSearchResponse
 import com.woodarddigital.soundbucket.core.model.PlaylistDetail
+import com.woodarddigital.soundbucket.core.model.PlaylistTagPlay
+import com.woodarddigital.soundbucket.core.model.TrackSummary
 import com.woodarddigital.soundbucket.core.model.PlaylistSummary
 import com.woodarddigital.soundbucket.core.model.PlaylistsResponse
 import com.woodarddigital.soundbucket.core.model.PodcastDetail
@@ -221,6 +223,10 @@ interface MusicApi {
         @Query("offset") offset: Int? = null,
     ): TracksResponse
 
+    /** One song, as a row of [tracks]. An older server has no such route and answers 404. */
+    @GET("api/tracks/{id}")
+    suspend fun track(@Path("id") id: String): TrackSummary
+
     @GET("api/music/search")
     suspend fun search(@Query("q") q: String, @Query("limit") limit: Int? = null): MusicSearchResponse
 
@@ -266,6 +272,18 @@ interface MusicApi {
     /** [body] holds `name`, `rules` and/or `coverAlbumId` (an explicit `null` clears the cover). */
     @PATCH("api/playlists/{id}")
     suspend fun patchPlaylist(@Path("id") id: String, @Body body: JsonObject): PlaylistSummary
+
+    /** What a tag tap plays, for any member once the owner allows it (404 otherwise, and from an older server). */
+    @GET("api/playlists/{id}/tag-play")
+    suspend fun playlistTagPlay(@Path("id") id: String): PlaylistTagPlay
+
+    /** Owner only (204). */
+    @PUT("api/playlists/{id}/tag-play")
+    suspend fun allowTagPlay(@Path("id") id: String)
+
+    /** Owner only (204). */
+    @DELETE("api/playlists/{id}/tag-play")
+    suspend fun denyTagPlay(@Path("id") id: String)
 
     /** 204, also for an unknown id. */
     @DELETE("api/playlists/{id}")

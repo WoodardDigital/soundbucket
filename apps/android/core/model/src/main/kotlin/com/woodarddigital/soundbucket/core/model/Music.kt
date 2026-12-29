@@ -121,6 +121,10 @@ data class PlaylistSummary(
     val coverHash: String? = null,
 )
 
+/** `GET /api/playlists/:id/tag-play`: the songs a tag tap plays for this member (only the ones they can see). */
+@Serializable
+data class PlaylistTagPlay(val id: String, val name: String, val tracks: List<TrackSummary> = emptyList())
+
 /** Smart-playlist [rules] stay a raw [JsonObject]: A1 only reads them. */
 @Serializable
 data class PlaylistDetail(
@@ -138,6 +142,8 @@ data class PlaylistDetail(
     val unavailableIds: List<String> = emptyList(),
     val rules: JsonObject? = null,
     val contentHash: String? = null,
+    /** Owner reads only: members may play this playlist from an NFC tag. Null from a server that has no such setting. */
+    val tagPlay: Boolean? = null,
     val tracks: List<TrackSummary> = emptyList(),
     /** Only on a create response: requested tracks that were left out (hidden, unknown or repeated). */
     val skipped: Int = 0,

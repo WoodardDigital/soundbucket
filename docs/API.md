@@ -1347,7 +1347,7 @@ ArtistSummary { "id": "...", "libraryId": "...", "name": "...", "albumCount": 0,
 ArtistDetail  { "artist": ArtistSummary, "albums": [AlbumSummary], "appearsOn": [AlbumSummary] }
 PlaylistSummary { "id": "...", "name": "...", "kind": "manual" | "smart" | "liked", "trackCount": 0, "durationMs": 0, "updatedAt": 0, "containsTrack"?: boolean,
                   "coverAlbumId"?: string | null, "coverHash"?: string | null }
-PlaylistDetail  PlaylistSummary + { "createdAt": 0, "unavailableCount": 0, "unavailableIds": ["..."], "tracks": [TrackSummary], "rules"?: SmartRules, "contentHash"?: "..." }
+PlaylistDetail  PlaylistSummary + { "createdAt": 0, "unavailableCount": 0, "unavailableIds": ["..."], "tracks": [TrackSummary], "rules"?: SmartRules, "contentHash"?: "...", "tagPlay"?: boolean }
 ```
 
 - `type` is `album`, `compilation`, `single`, `ep` or `other`. A scan sets `compilation` or leaves it as `album`;
@@ -1427,6 +1427,15 @@ The Songs list.
 - Response: `{ "tracks": [TrackSummary], "total": number }`. The default sort is `title`. `total` is on every page;
   the server reuses it between pages while nothing in the database has changed (at most 60 s).
 - Errors: `400 invalid_request`, `404 not_found` (library).
+
+### GET /api/tracks/:id
+
+One song, as a row of the Songs list.
+
+- Access: any signed-in member; the song must be in a library the member can see.
+- Response: a `TrackSummary`, the same object a row of `GET /api/tracks` has.
+- Errors: `404 not_found`. A song that is unknown, hidden, missing from its bucket or in a library the member has no
+  grant for all answer the same way.
 
 ### GET /api/music/search
 
@@ -1515,6 +1524,29 @@ even when a track disappears from a library: such entries are left out of respon
   (equal hash = same list, for the offline "update available" check). `updatedAt` stays the time the rules were last
   edited, so it does not move when the library changes.
 - Errors: `404 not_found`.
+
+#### PUT /api/playlists/:id/tag-play
+
+#### DELETE /api/playlists/:id/tag-play
+
+The owner lets other members play this playlist from an NFC tag (`PUT`), or stops that (`DELETE`). Off by default. It is
+a setting of the playlist, not of a tag.
+
+- Owner only. Idempotent. Counts against the per-session write limit like the other playlist writes.
+- Response: `204`. `DELETE` stores "off", which is not the same as never having set it. The owner's `GET /api/playlists/:id` shows the setting as `tagPlay` (`true` or `false`), and leaves it out until the owner has set it once.
+- Errors: `404 not_found` (not the caller's playlist, or unknown: the same answer).
+
+#### GET /api/playlists/:id/tag-play
+
+The songs a tag tap plays, for the caller.
+
+- Access: the owner always; any other signed-in member only while the owner has switched tag play on.
+- Response: `{ "id": "...", "name": "...", "tracks": [TrackSummary] }`. The tracks are in the playlist's order
+  (a smart playlist: its rules evaluated with the owner's own plays and likes), and only the ones the caller can see
+  in the libraries they may reach. Nothing says how many were left out, and the owner is not named. A caller who can
+  see none gets `"tracks": []`.
+- Errors: `404 not_found` for an unknown or deleted playlist, and for one the caller may not use: the two look the same.
+- Liked Songs is not covered: it stays per account.
 
 #### PATCH /api/playlists/:id
 

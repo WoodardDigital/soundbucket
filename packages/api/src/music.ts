@@ -129,9 +129,19 @@ export const PlaylistDetail = PlaylistSummary.extend({
   /** Phase 8, smart playlists only: the rules and a hash of the ordered track ids. */
   rules: z.lazy(() => SmartRules).optional(),
   contentHash: z.string().optional(),
+  /** The owner lets other members play this playlist from an NFC tag: true (on) or false (turned off). Left out until the owner sets it once. Owner reads only. */
+  tagPlay: z.boolean().optional(),
   tracks: z.array(TrackSummary),
 });
 export type PlaylistDetail = z.infer<typeof PlaylistDetail>;
+
+/** `GET /api/playlists/:id/tag-play`: the songs a tag tap plays for this caller. No owner, no count of what was left out. */
+export const PlaylistTagPlay = z.object({
+  id: z.string(),
+  name: z.string(),
+  tracks: z.array(TrackSummary),
+});
+export type PlaylistTagPlay = z.infer<typeof PlaylistTagPlay>;
 
 /** `POST /api/playlists` answers with the detail plus how many requested tracks were skipped. */
 export const PlaylistCreateResponse = PlaylistDetail.extend({ skipped: z.number() });

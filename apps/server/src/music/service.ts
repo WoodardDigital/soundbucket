@@ -499,6 +499,11 @@ export function createMusicService(deps: { db: Db; now?: () => number }) {
       return ids.map((id) => byId.get(id)).filter((t): t is TrackSummary => t !== undefined);
     },
 
+    /** One visible, reachable track as a Songs list row; null when it is unknown, hidden or in a library the scope does not reach. */
+    getTrack(scope: MusicScope, id: string): TrackSummary | null {
+      return this.tracksByIds(scope, [id])[0] ?? null;
+    },
+
     /** One visible, reachable track with what streaming and downloading need (server-internal). */
     trackFile(libraryIds: string[], id: string) {
       if (libraryIds.length === 0) return null;

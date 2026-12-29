@@ -88,6 +88,14 @@ export function musicRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): voi
     return m.music.listTracks(scope, q);
   });
 
+  // One song, in the shape of a Songs list row (a tag or a link that names a song needs it without paging the list).
+  app.get<{ Params: { id: string } }>("/api/tracks/:id", async (req) => {
+    requireUser(req);
+    const track = m.music.getTrack(musicScope(app, h, req), parse(idParam, req.params.id));
+    if (!track) throw notFound("track");
+    return track;
+  });
+
   app.get("/api/music/search", async (req) => {
     const { user } = requireUser(req);
     const q = parse(searchQuery, req.query);

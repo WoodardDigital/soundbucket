@@ -6,6 +6,7 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.woodarddigital.soundbucket.core.data.MusicRepository
 import com.woodarddigital.soundbucket.core.data.SermonsRepository
 import com.woodarddigital.soundbucket.core.player.PlayKind
 import com.woodarddigital.soundbucket.core.player.PlayerState
@@ -15,11 +16,31 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** The owner's per-playlist setting "other accounts can use this tag". */
+interface TagPlayControl {
+    /** The setting as the server has it: true on, false turned off, null never set (or it can't be read). */
+    suspend fun current(playlistId: String): Boolean?
+
+    /** True when the server took the change. */
+    suspend fun set(playlistId: String, on: Boolean): Boolean
+}
+
+object NoTagPlayControl : TagPlayControl {
+    override suspend fun current(playlistId: String): Boolean? = null
+    override suspend fun set(playlistId: String, on: Boolean) = false
+}
+
+class RoomTagPlayControl @Inject constructor(private val music: MusicRepository) : TagPlayControl {
+    override suspend fun current(playlistId: String) = music.tagPlayAllowed(playlistId)
+    override suspend fun set(playlistId: String, on: Boolean) = music.setTagPlay(playlistId, on)
+}
 
 /** Where the sheet is: waiting for a tag, writing to one, done, or failed (a tag is taken again only after Try again). */
 enum class NfcPhase { Waiting, Writing, Done, Failed }
@@ -30,6 +51,15 @@ data class NfcSheetState(
     val shuffle: Boolean = false,
     val phase: NfcPhase = NfcPhase.Waiting,
     val result: WriteResult? = null,
+    /**
+     * Playlists only: other accounts may use the tag (the switch). On for a playlist never switched, and as the server has it
+     * otherwise: an owner who turned it off keeps it off.
+     */
+    val othersCanUse: Boolean = true,
+    /** What the server has: true, false, or null (never set, or not known: offline, an older server). */
+    val othersServer: Boolean? = null,
+    /** A short line under the switch when the setting could not be changed. */
+    val othersNote: String? = null,
     /** Which opening of the sheet this is, so a result that arrives after it was closed and opened again is dropped. */
     val session: Long = 0,
 ) {
@@ -41,6 +71,9 @@ data class NfcSheetState(
 
     /** True while the options can be changed. */
     val editable: Boolean get() = phase == NfcPhase.Waiting || phase == NfcPhase.Failed
+
+    /** True for a tag the owner can share with other accounts: a playlist, but not Liked Songs (always the tapper's own). */
+    val canShareWithOthers: Boolean get() = target.kind == TagKind.Playlist && target.id != LikedTagId
 }
 
 /**
@@ -58,9 +91,11 @@ class NfcWriteViewModel internal constructor(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Called with a tag that was written, so the system does not treat it as a tap when the sheet closes. */
     private val afterWritten: (Tag) -> Unit = {},
+    private val tagPlay: TagPlayControl = NoTagPlayControl,
 ) : ViewModel(), NfcUi {
-    @Inject constructor(@ApplicationContext context: Context, sermons: SermonsRepository) : this(
+    @Inject constructor(@ApplicationContext context: Context, sermons: SermonsRepository, tagPlay: RoomTagPlayControl) : this(
         NfcAdapter.getDefaultAdapter(context) != null, context.packageName, { sermons.isSermon(it) },
+        tagPlay = tagPlay,
         afterWritten = { tag -> runCatching { NfcAdapter.getDefaultAdapter(context)?.ignore(tag, IGNORE_MS, null, null) } },
     )
 
@@ -71,7 +106,61 @@ class NfcWriteViewModel internal constructor(
 
     override fun open(target: NfcTarget) {
         if (!available || !PlayLink.validId(target.id)) return
-        _state.value = NfcSheetState(target, session = ++sessions)
+        othersJob?.cancel()
+        val opened = NfcSheetState(target, session = ++sessions)
+        _state.value = opened
+        if (opened.canShareWithOthers) {
+            viewModelScope.launch {
+                val server = tagPlay.current(target.id)
+                _state.update { now ->
+                    // Only if the person has not touched the switch yet; a turned-off setting stays off.
+                    if (now?.session != opened.session || now.othersCanUse != opened.othersCanUse || now.othersServer != null) now
+                    else now.copy(othersServer = server, othersCanUse = server ?: true)
+                }
+            }
+        }
+    }
+
+    /** The "Other accounts can use this tag" switch. The server is told in the background, one call at a time. */
+    fun setOthersCanUse(on: Boolean) {
+        val s = _state.value ?: return
+        if (!s.canShareWithOthers || !s.editable) return
+        _state.update { if (it?.session == s.session) it.copy(othersCanUse = on, othersNote = null) else it }
+        syncOthers(s.session, s.target.id)
+    }
+
+    private var othersJob: Job? = null
+
+    /**
+     * Makes the server match the switch: one call at a time, and after each one again if the switch moved meanwhile. A call
+     * that fails puts the switch back to what the server has and says so. A result for a sheet that was closed is dropped.
+     */
+    private fun syncOthers(session: Long, playlistId: String) {
+        if (othersJob?.isActive == true) return
+        othersJob = viewModelScope.launch {
+            while (true) {
+                val before = _state.value ?: return@launch
+                if (before.session != session) return@launch
+                val wanted = before.othersCanUse
+                if (before.othersServer == wanted) return@launch
+                val ok = tagPlay.set(playlistId, wanted)
+                var again = false
+                _state.update { now ->
+                    if (now == null || now.session != session) return@update now
+                    if (ok) {
+                        again = now.othersCanUse != wanted
+                        now.copy(othersServer = wanted, othersNote = null)
+                    } else {
+                        // Back to what the server has; with nothing set on the server the default (on) shows.
+                        now.copy(
+                            othersCanUse = now.othersServer ?: true,
+                            othersNote = if (wanted) NfcText.OthersOnFailed else NfcText.OthersOffFailed,
+                        )
+                    }
+                }
+                if (!again) return@launch
+            }
+        }
     }
 
     override fun openLoaded(state: PlayerState) {
@@ -93,6 +182,7 @@ class NfcWriteViewModel internal constructor(
     }
 
     fun close() {
+        othersJob?.cancel()
         _state.value = null
     }
 
@@ -129,6 +219,11 @@ class NfcWriteViewModel internal constructor(
                 if (now == null || now.session != s.session) now
                 else now.copy(phase = if (result == WriteResult.Written) NfcPhase.Done else NfcPhase.Failed, result = result)
             }
+            // Only a tag that was written turns sharing on (and only if the switch is on and the server does not have it yet).
+            val after = _state.value
+            if (result == WriteResult.Written && after != null && after.session == s.session && after.canShareWithOthers &&
+                after.othersCanUse && after.othersServer != true
+            ) syncOthers(s.session, s.target.id)
         }
     }
 

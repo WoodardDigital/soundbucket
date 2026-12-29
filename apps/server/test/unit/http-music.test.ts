@@ -20,6 +20,7 @@ import {
   SyncResponse,
   TrackStreamResponse,
   TrackStreamsResponse,
+  TrackSummary,
   TracksResponse,
 } from "@soundbucket/api";
 import { afterEach, describe, expect, it } from "vitest";
@@ -499,6 +500,41 @@ describe("music browse", () => {
     ).toBe(0);
     expect((await get("/api/tracks?q=%22*%22", s.cookie)).statusCode).toBe(400);
     expect((await get(`/api/tracks?library=${s.m2.id}`, s.cookie)).statusCode).toBe(404);
+  });
+
+  it("returns one track exactly as the Songs list does, and nothing the list would not show", async () => {
+    const s = await setup();
+    const list = TracksResponse.parse((await get("/api/tracks?limit=200", s.cookie)).json());
+    const row = list.tracks.find((t) => t.title === "Duet");
+    expect(row).toBeDefined();
+    const one = await get(`/api/tracks/${row?.id}`, s.cookie);
+    expect(one.statusCode).toBe(200);
+    expect(TrackSummary.parse(one.json())).toEqual(row);
+    // Every row the list has is served the same way.
+    for (const t of list.tracks) {
+      expect((await get(`/api/tracks/${t.id}`, s.cookie)).json()).toEqual(t);
+    }
+    expect((await get("/api/tracks/no-such-track", s.cookie)).statusCode).toBe(404);
+    // A library the member has no grant for looks like a missing track.
+    expect((await get(`/api/tracks/${s.secret.trackIds[0]}`, s.cookie)).statusCode).toBe(404);
+    expect((await get(`/api/tracks/${s.abbey.trackIds[0]}`, s.outsiderCookie)).statusCode).toBe(
+      404,
+    );
+    // Missing and failed files are left out of the list, so they are not served either.
+    for (const id of s.ghost.trackIds)
+      expect((await get(`/api/tracks/${id}`, s.cookie)).statusCode).toBe(404);
+    expect((await get(`/api/tracks/${s.abbey.trackIds[3]}`, s.cookie)).statusCode).toBe(404);
+    expect((await e().api.get(`/api/tracks/${row?.id}`)).statusCode).toBe(401);
+  });
+
+  it("keeps the track routes apart", async () => {
+    const s = await setup();
+    const id = s.abbey.trackIds[0];
+    expect((await get(`/api/tracks/${id}/stream`, s.cookie)).statusCode).toBe(200);
+    expect(
+      (await e().api.post("/api/tracks/streams", { trackIds: [id] }, { cookie: s.cookie }))
+        .statusCode,
+    ).toBe(200);
   });
 
   it("searches everything at once and rejects empty text", async () => {
@@ -1826,6 +1862,7 @@ describe("caching of the music routes", () => {
       ["GET", "/api/artists", "/api/artists"],
       ["GET", "/api/artists/:id", `/api/artists/${s.dbl.artistIds.get("Solo Person")}`],
       ["GET", "/api/tracks", "/api/tracks"],
+      ["GET", "/api/tracks/:id", `/api/tracks/${s.abbey.trackIds[0]}`],
       ["GET", "/api/music/genres", "/api/music/genres"],
       ["GET", "/api/music/genres/:id", `/api/music/genres/${s.genreIds.Rock}`],
       ["GET", "/api/music/genres/:id/track-ids", `/api/music/genres/${s.genreIds.Rock}/track-ids`],
@@ -1837,6 +1874,9 @@ describe("caching of the music routes", () => {
       ["POST", "/api/playlists", "/api/playlists", { name: "Swept" }],
       ["GET", "/api/playlists/:id", `/api/playlists/${p.id}`],
       ["PATCH", "/api/playlists/:id", `/api/playlists/${p.id}`, { name: "Swept 2" }],
+      ["GET", "/api/playlists/:id/tag-play", `/api/playlists/${p.id}/tag-play`],
+      ["PUT", "/api/playlists/:id/tag-play", `/api/playlists/${p.id}/tag-play`, {}],
+      ["DELETE", "/api/playlists/:id/tag-play", `/api/playlists/${p.id}/tag-play`],
       [
         "POST",
         "/api/playlists/:id/tracks",

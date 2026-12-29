@@ -65,7 +65,7 @@ fun NfcSheetHost(vm: NfcWriteViewModel) {
     ReaderModeEffect(active = nfcOn, onTag = vm::onTag)
     NfcSheet(
         sheet, nfcOn,
-        NfcSheetActions(onClose = vm::close, onRepeat = vm::setRepeat, onShuffle = vm::setShuffle, onTryAgain = vm::tryAgain),
+        NfcSheetActions(onClose = vm::close, onRepeat = vm::setRepeat, onShuffle = vm::setShuffle, onTryAgain = vm::tryAgain, onOthers = vm::setOthersCanUse),
     )
 }
 
@@ -75,6 +75,7 @@ class NfcSheetActions(
     val onShuffle: (Boolean) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onTryAgain: () -> Unit = {},
+    val onOthers: (Boolean) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,7 +84,7 @@ fun NfcSheet(sheet: NfcSheetState, nfcOn: Boolean, actions: NfcSheetActions) {
     val c = SbTheme.colors
     val context = LocalContext.current
     val withSettings = remember(actions, context) {
-        NfcSheetActions(actions.onClose, actions.onRepeat, actions.onShuffle, { context.openNfcSettings() }, actions.onTryAgain)
+        NfcSheetActions(actions.onClose, actions.onRepeat, actions.onShuffle, { context.openNfcSettings() }, actions.onTryAgain, actions.onOthers)
     }
     ModalBottomSheet(
         onDismissRequest = actions.onClose,
@@ -113,6 +114,10 @@ fun NfcSheetContent(sheet: NfcSheetState, nfcOn: Boolean, actions: NfcSheetActio
             }
         }
         if (sheet.editable) Options(sheet, actions)
+        // Shown whatever the phase: its note may arrive while the tag is being written.
+        if (sheet.canShareWithOthers) {
+            if (sheet.phase != NfcPhase.Done) Others(sheet, actions) else OthersNote(sheet)
+        }
         when {
             sheet.phase == NfcPhase.Done -> Done(actions)
             !nfcOn -> NfcOff(actions)
@@ -152,6 +157,22 @@ private fun Options(sheet: NfcSheetState, a: NfcSheetActions) {
         )
     }
     if (TagOptions.hasShuffle(kind)) KitSwitchRow(NfcText.Shuffle, null, sheet.shuffle, a.onShuffle, tag = NfcTags.Shuffle)
+}
+
+@Composable
+private fun Others(sheet: NfcSheetState, a: NfcSheetActions) {
+    val c = SbTheme.colors
+    KitSwitchRow(NfcText.OthersCanUse, NfcText.OthersHelp, sheet.othersCanUse, a.onOthers, enabled = sheet.editable, tag = NfcTags.Others)
+    OthersNote(sheet)
+}
+
+/** The line that says the setting could not be changed; shown while editing and after the tag is written. */
+@Composable
+private fun OthersNote(sheet: NfcSheetState) {
+    val c = SbTheme.colors
+    sheet.othersNote?.let {
+        Text(it, color = c.dangerText, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(NfcTags.OthersNote))
+    }
 }
 
 private fun RepeatChoice.label() = when (this) { RepeatChoice.Off -> "Off"; RepeatChoice.All -> "All"; RepeatChoice.One -> "One" }

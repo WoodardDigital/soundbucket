@@ -949,6 +949,11 @@ export const playlists = sqliteTable(
     rulesJson: text("rules_json"),
     /** The album whose art is the cover. No foreign key: a rescan or purge must not touch user data. */
     coverAlbumId: text("cover_album_id"),
+    /**
+     * The owner allows other members to play this playlist from an NFC tag (they still only get songs they can see).
+     * Null: never set. False: the owner turned it off. True: on.
+     */
+    tagPlay: integer("tag_play", { mode: "boolean" }),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

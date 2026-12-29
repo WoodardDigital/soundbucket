@@ -72,6 +72,8 @@ object NfcTags {
     const val TrackRepeat = "nfc_track_repeat"
     const val Repeat = "nfc_repeat"
     const val Shuffle = "nfc_shuffle"
+    const val Others = "nfc_others"
+    const val OthersNote = "nfc_others_note"
 }
 
 /** The id the server uses for Liked Songs. */
