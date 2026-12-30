@@ -75,11 +75,11 @@ export function musicScope(
 
 /** `musicScope` for a user id (the MCP tools have no request to read the user from). */
 export function musicScopeFor(
-  libraries: Pick<LibrariesService, "listAccessible">,
+  libraries: Pick<LibrariesService, "listVisible">,
   userId: string,
   library?: string,
 ): MusicScope {
-  const acc = libraries.listAccessible(userId).filter((a) => a.library.kind === "music");
+  const acc = libraries.listVisible(userId).filter((a) => a.library.kind === "music");
   let ids = acc.map((a) => a.library.id);
   if (library !== undefined) {
     if (!ids.includes(library)) throw notFound("library");
@@ -100,11 +100,11 @@ export function podcastScope(h: HttpContext, req: FastifyRequest, library?: stri
 
 /** `podcastScope` for a user id. */
 export function podcastScopeFor(
-  libraries: Pick<LibrariesService, "listAccessible">,
+  libraries: Pick<LibrariesService, "listVisible">,
   userId: string,
   library?: string,
 ): PodcastScope {
-  const acc = libraries.listAccessible(userId).filter((a) => a.library.kind === "podcast");
+  const acc = libraries.listVisible(userId).filter((a) => a.library.kind === "podcast");
   let ids = acc.map((a) => a.library.id);
   if (library !== undefined) {
     if (!ids.includes(library)) throw notFound("library");
@@ -116,9 +116,12 @@ export function podcastScopeFor(
   };
 }
 
-/** Ids of the libraries the caller can reach (all of them for an active server admin). */
+/**
+ * Ids of the libraries the caller listens to: those they can reach (all of them for an active server
+ * admin) minus the ones they hid for their own account.
+ */
 export const accessibleIds = (app: HttpApp, req: FastifyRequest): string[] =>
-  app.authorizer.accessibleLibraryIds(requireUser(req).user.id);
+  app.authorizer.visibleLibraryIds(requireUser(req).user.id);
 
 /**
  * The object operations the media routes use. A store with `directUrl` presigns; one without (Drive)

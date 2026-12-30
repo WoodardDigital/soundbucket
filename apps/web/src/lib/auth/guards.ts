@@ -36,9 +36,13 @@ export function hasChrome(path: string, signedIn = true): boolean {
 
 /** An admin with no libraries still has to create the first one (first-run flow). */
 export function needsFirstLibrary(
-  me: { isAdmin: boolean; libraries: readonly unknown[] } | null,
+  me: {
+    isAdmin: boolean;
+    libraries: readonly unknown[];
+    hiddenLibraries?: readonly unknown[];
+  } | null,
 ): boolean {
-  return !!me && me.isAdmin && me.libraries.length === 0;
+  return !!me && me.isAdmin && me.libraries.length === 0 && (me.hiddenLibraries ?? []).length === 0;
 }
 
 /** Where the Enrol page goes when it finishes. */

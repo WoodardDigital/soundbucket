@@ -170,7 +170,7 @@ export function podcastRoutes(
     const { user } = requireUser(req);
     const body = parse(PodcastCreate, req.body);
     // Any user with access to the library may add a feed; storage rules are in the service.
-    app.authorizer.requireLibraryRole(req, body.libraryId, "listener");
+    app.authorizer.requireLibraryListen(req, body.libraryId);
     if (body.storageMode === "preserve" || (body.backfill ?? 0) > 0 || body.source !== undefined) {
       requireDriveOwnerForWrites(h, user, body.libraryId);
     }

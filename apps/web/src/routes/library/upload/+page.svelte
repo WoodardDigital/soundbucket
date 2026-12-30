@@ -185,7 +185,7 @@ let open = $state<UploadSession[]>([]);
 let resumeNote = $state<Record<string, string>>({});
 
 function libOf(id: string) {
-  return (session.me?.libraries ?? []).find((l) => l.id === id);
+  return session.reachableLibraries.find((l) => l.id === id);
 }
 function sessionLabel(s: UploadSession): string {
   const l = libOf(s.libraryId);

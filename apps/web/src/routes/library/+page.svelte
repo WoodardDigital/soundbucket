@@ -20,7 +20,7 @@ const standalone = isStandalone();
 
 const role = $derived.by<"admin" | "library_admin" | "listener">(() => {
   if (session.me?.isAdmin) return "admin";
-  if (session.me?.libraries.some((l) => l.role === "library_admin")) return "library_admin";
+  if (session.reachableLibraries.some((l) => l.role === "library_admin")) return "library_admin";
   return "listener";
 });
 const ROLE_LABEL = { admin: "Admin", library_admin: "Library admin", listener: "Listener" };

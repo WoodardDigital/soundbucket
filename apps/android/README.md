@@ -279,6 +279,20 @@ Tests: `app/src/test/.../a5` (view models over a MockWebServer, logic, deep-link
 - **Needs the server**: creating, listing and revoking are online only; nothing goes through the outbox.
 - `/s/...` links are not app links: they open in the browser, so a friend without the app hears the clip.
 
+## Libraries shown
+
+- **What it does**: Account has a "Libraries shown" section with a switch for each library the account can reach. Turning one off
+  hides it from this account's own views (its tab, Home, search, lists, playback) on every device. It only affects this account: access,
+  grants and what other members see do not change. The motivating case is an admin who does not want the Sermons tab.
+- **How**: `account/AccountViewModel.setLibraryShown` sends the whole `hiddenLibraries` list in `PATCH /api/me/preferences` (a whole-list
+  replace), then `AccountRepository` refreshes `me`. The server's `libraries` is already without the hidden ones, so the tabs
+  (`ShellViewModel` follows the cached `me`), Home and the lists drop them with no further change; `hiddenLibraries` (the reachable
+  ones that are hidden) feeds the switches. A failed save leaves the switch where the server last had it, with the error shown.
+- **Management is not affected**: upload targets, Drive and the Library role use `MeSnapshot.reachableLibraries` (shown plus hidden).
+- **Downloads and cached rows**: a hidden library leaves `me.libraries` exactly as a lost grant does. Nothing is deleted: downloaded files
+  and cached rows stay on the phone, only the section that listed them is gone, and anything that must ask the server by id gets a 404.
+  (Android and web older than this feature need no update: they read the shorter `libraries` list.)
+
 ## NFC play tags
 
 - **What it does**: an NFC sticker or card that opens SoundBucket and plays one thing, with the options you chose (one song on repeat,

@@ -134,7 +134,7 @@ export function episodeRoutes(
     const id = parse(idParam, req.params.id);
     const row = q.playbackRow(podcastScope(h, req).libraryIds, id);
     if (!row) throw notFound("episode");
-    app.authorizer.requireLibraryRole(req, row.libraryId, "listener");
+    app.authorizer.requireLibraryListen(req, row.libraryId);
     requireCopyIfYoutube(row);
     return chooseStream(p.env, row, m.config.stream.urlTtlSeconds);
   });
@@ -148,7 +148,7 @@ export function episodeRoutes(
     const scope = podcastScope(h, req);
     const row = q.playbackRow(scope.libraryIds, id);
     if (!row) throw notFound("episode");
-    app.authorizer.requireLibraryRole(req, row.libraryId, "listener");
+    app.authorizer.requireLibraryListen(req, row.libraryId);
     requireCopyIfYoutube(row);
     const download = query.dl || query.bg || query.audio;
     const background = query.bg;
@@ -275,7 +275,7 @@ export function episodeRoutes(
     const scope = podcastScope(h, req);
     const row = q.playbackRow(scope.libraryIds, id);
     if (!row) throw notFound("episode");
-    app.authorizer.requireLibraryRole(req, row.libraryId, "listener");
+    app.authorizer.requireLibraryListen(req, row.libraryId);
     if (!scope.grants.get(row.libraryId)?.canDownload) {
       throw forbidden("downloads are not allowed on this library", "download_forbidden");
     }

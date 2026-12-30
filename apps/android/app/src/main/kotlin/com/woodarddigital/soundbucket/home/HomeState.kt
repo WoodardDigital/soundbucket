@@ -39,7 +39,8 @@ fun resolveFilter(me: MeSnapshot, chosen: HomeFilter?): HomeFilter {
 }
 
 /** What the screen is showing, in the web's precedence order. */
-enum class HomePhase { Loading, NoLibraries, Error, Scanning, OfflineEmpty, Content }
+/** [AllHidden]: the account has libraries but switched them all off (Account > Libraries shown). */
+enum class HomePhase { Loading, NoLibraries, AllHidden, Error, Scanning, OfflineEmpty, Content }
 
 /** One card of the "Continue listening" strip. A book opens its detail, an episode opens its podcast. */
 data class ContinueCard(
@@ -290,6 +291,7 @@ fun homeRemovedText(count: Int): String = if (count == 1) "Removed from Home" el
 
 const val HOME_ROWS_EMPTY = "Nothing to show yet. Use Customize to add rows to Home."
 const val HOME_ERROR = "Couldn't load your library."
+const val HOME_ALL_HIDDEN = "All your libraries are hidden. Turn some back on under Account, Libraries shown."
 const val HOME_NO_LIBRARIES = "Ask an admin to share a library with you."
 const val HOME_SCANNING = "Your library is being scanned."
 const val HOME_OFFLINE_EMPTY = "You're offline and nothing is saved on this phone yet."

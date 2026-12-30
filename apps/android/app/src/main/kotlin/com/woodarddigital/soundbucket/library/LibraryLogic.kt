@@ -13,7 +13,7 @@ enum class LibraryRole(val label: String, val note: String) {
 
 fun roleOf(me: MeSnapshot): LibraryRole = when {
     me.user?.isAdmin == true -> LibraryRole.Admin
-    me.libraries.any { it.role == "library_admin" } -> LibraryRole.LibraryAdmin
+    me.reachableLibraries.any { it.role == "library_admin" } -> LibraryRole.LibraryAdmin
     else -> LibraryRole.Listener
 }
 
@@ -26,7 +26,7 @@ sealed interface UploadRow {
 
 /** Libraries a person can upload to: not podcasts; every library for an admin, else the ones with `canUpload`. */
 fun uploadLibraries(me: MeSnapshot): List<MeLibrary> =
-    me.libraries.filter { it.kind != LibraryKind.PODCAST && (me.user?.isAdmin == true || it.canUpload == true) }
+    me.reachableLibraries.filter { it.kind != LibraryKind.PODCAST && (me.user?.isAdmin == true || it.canUpload == true) }
 
 fun uploadRowOf(me: MeSnapshot): UploadRow {
     val uploads = me.uploads ?: return UploadRow.Hidden

@@ -59,6 +59,43 @@ async function saveAutoplay(el: HTMLInputElement): Promise<void> {
   }
 }
 
+// Libraries shown: a switch per reachable library. Hiding only affects this account. The whole list
+// is sent each time; the switch goes back when the save fails.
+const reachable = $derived(
+  [...(session.me?.libraries ?? []), ...(session.me?.hiddenLibraries ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  ),
+);
+// Saves are one at a time (the switches are disabled while one is in flight). `shownOverride` holds the
+// optimistic hidden set during a save, so the list sent is always built from the latest choice.
+let shownOverride = $state<Set<string> | null>(null);
+const hiddenIds = $derived(
+  shownOverride ?? new Set((session.me?.hiddenLibraries ?? []).map((l) => l.id)),
+);
+async function saveShown(id: string, el: HTMLInputElement): Promise<void> {
+  if (shownOverride) {
+    el.checked = !hiddenIds.has(id);
+    return;
+  }
+  const next = new Set(hiddenIds);
+  if (el.checked) next.delete(id);
+  else next.add(id);
+  shownOverride = next;
+  try {
+    const res = await api.updatePreferences({ hiddenLibraries: [...next] });
+    await session.applyPreferences(res.preferences);
+    toast.show("Saved.");
+  } catch (err) {
+    el.checked = !next.has(id);
+    shownOverride = null;
+    toast.show(errorMessage(err));
+    return;
+  }
+  shownOverride = null;
+  // Refresh the rest of /api/me (quota, flags); the saved list is already applied if this fails.
+  await session.refreshMe();
+}
+
 // Theme (saved per account, followed by every device). Applies at once; goes back if the save fails.
 const SCHEMES: { value: SchemeChoice; label: string }[] = [
   { value: "light", label: "Light" },
@@ -379,6 +416,21 @@ onMount(() => {
       </select></div>
   {/if}
 </div>
+
+{#if reachable.length > 0}
+  <h2 class="section-title sec">Libraries shown</h2>
+  <div class="card" data-testid="libraries-shown">
+    <p class="s">Hiding a library only affects this account. It does not change who has access.</p>
+    {#each reachable as l (l.id)}
+      <label class="check">
+        <input type="checkbox" role="switch" disabled={session.offline || shownOverride !== null}
+          checked={!hiddenIds.has(l.id)}
+          onchange={(e) => saveShown(l.id, e.currentTarget)} />
+        {l.name}
+      </label>
+    {/each}
+  </div>
+{/if}
 
 {#if session.musicLibraries.length > 0}
   <h2 class="section-title sec">Playback</h2>

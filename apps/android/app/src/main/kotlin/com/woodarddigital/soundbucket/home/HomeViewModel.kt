@@ -59,7 +59,7 @@ sealed interface HomeRefresh {
 
 /** The phase in the web's precedence: no libraries, error, scanning, offline and empty, loading, then content. */
 fun homePhase(me: MeSnapshot, home: HomeData?, feed: HomeFeed, refresh: HomeRefresh): HomePhase = when {
-    me.loaded && me.libraries.isEmpty() -> HomePhase.NoLibraries
+    me.loaded && me.libraries.isEmpty() -> if (me.hiddenLibraries.isNotEmpty()) HomePhase.AllHidden else HomePhase.NoLibraries
     home == null -> when (refresh) {
         is HomeRefresh.Failed -> HomePhase.Error
         HomeRefresh.Offline -> HomePhase.OfflineEmpty

@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ShellViewModel @Inject constructor(
     private val auth: AuthRepository,
+    private val meRepo: com.woodarddigital.soundbucket.core.data.MeRepository,
     private val cleaner: com.woodarddigital.soundbucket.core.data.LocalDataCleaner,
     network: NetworkMonitor,
 ) : ViewModel() {
@@ -40,6 +41,12 @@ class ShellViewModel @Inject constructor(
 
     init {
         load()
+        // The tabs follow the cached account, so hiding or showing a library (Account > Libraries shown) updates them.
+        viewModelScope.launch {
+            meRepo.snapshot.collect { snap ->
+                if (snap.loaded) _state.update { if (it.ready) it.copy(libraries = snap.libraries) else it }
+            }
+        }
         viewModelScope.launch {
             network.online.filter { it }.collect { if (!loaded) load() }
         }
@@ -52,6 +59,9 @@ class ShellViewModel @Inject constructor(
                 val me = auth.me()
                 auth.rememberTheme(me)
                 auth.rememberAccount(me)
+                // `auth.me()` goes to the network only. Write the same answer to the cached account (Room) first, so
+                // the collector in `init` never copies an older cached library list over this fresh one.
+                runCatching { meRepo.refresh(force = true) }
                 loaded = true
                 _state.update {
                     ShellState(ready = true, isAdmin = me.isAdmin, libraries = me.libraries, needsEnrolment = me.mfaSetupRequired)

@@ -262,7 +262,7 @@ function resolvePins(
   }
   const wantedLibraries = new Set(idsOf("library"));
   if (wantedLibraries.size > 0) {
-    for (const a of h.svc.libraries.listAccessible(userId)) {
+    for (const a of h.svc.libraries.listVisible(userId)) {
       if (!wantedLibraries.has(a.library.id)) continue;
       put(`library:${a.library.id}`, {
         type: "library",

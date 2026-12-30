@@ -47,6 +47,8 @@ data class MeUser(
 data class MeSnapshot(
     val user: MeUser? = null,
     val libraries: List<MeLibrary> = emptyList(),
+    /** Libraries the account can reach but hid for itself. They are not in [libraries]; management screens still need them. */
+    val hiddenLibraries: List<MeLibrary> = emptyList(),
     val preferences: UserPreferences = UserPreferences(),
     val quota: QuotaView? = null,
     val uploads: UploadsAvailability? = null,
@@ -62,6 +64,9 @@ data class MeSnapshot(
     val passkeys: MePasskeys? = null,
 ) {
     val loaded: Boolean get() = user != null
+
+    /** Every library the account can reach: the ones it listens to and the ones it hid. For management, not browsing. */
+    val reachableLibraries: List<MeLibrary> get() = libraries + hiddenLibraries
 
     fun libraries(kind: String): List<MeLibrary> = libraries.filter { it.kind == kind }
 
@@ -179,6 +184,7 @@ class RoomMeRepository @Inject internal constructor(
         return MeSnapshot(
             user = MeUser(me.id, me.username, me.displayName, me.isAdmin, me.totpEnabled, me.mfaSetupRequired),
             libraries = libs,
+            hiddenLibraries = me.hiddenLibraries,
             preferences = me.preferences ?: UserPreferences(),
             quota = me.quota,
             uploads = me.uploads,

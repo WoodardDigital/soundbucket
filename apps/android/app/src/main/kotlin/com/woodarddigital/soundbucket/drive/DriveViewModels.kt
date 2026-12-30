@@ -98,7 +98,7 @@ class DriveHomeViewModel @Inject constructor(
                 } else {
                     val connections = drive.connections()
                     me.refresh(force = true)
-                    val libs = me.current().libraries.filter { it.storageType == "gdrive" && it.owned != false }
+                    val libs = me.current().reachableLibraries.filter { it.storageType == "gdrive" && it.owned != false }
                     _state.update { it.copy(loading = false, disabled = false, status = status, connections = connections, libraries = libs) }
                 }
             } catch (e: CancellationException) {
@@ -493,7 +493,7 @@ class DriveLibraryViewModel internal constructor(
     fun load() {
         viewModelScope.launch {
             try {
-                val lib = me.current().libraries.firstOrNull { it.id == id }
+                val lib = me.current().reachableLibraries.firstOrNull { it.id == id }
                 val owner = lib?.owned != false
                 val status = drive.library(id)
                 val conns = runCatching { drive.connections() }.getOrDefault(emptyList())

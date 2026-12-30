@@ -140,6 +140,22 @@ export interface AccessibleLibrary {
   canUpload: boolean;
 }
 
+/**
+ * The library ids a member switched off for their own account: the `hiddenLibraries` list of their
+ * stored preferences JSON. Unreadable JSON, or anything that is not a list of strings, hides nothing.
+ */
+export function parseHiddenLibraries(raw: string | null | undefined): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const stored = JSON.parse(raw) as { hiddenLibraries?: unknown } | null;
+    const list = stored?.hiddenLibraries;
+    if (!Array.isArray(list)) return new Set();
+    return new Set(list.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
 export interface LibraryBucketRules {
   /** The media bucket name: libraries with a null `bucket` live there. */
   mediaBucket: string;
@@ -220,10 +236,38 @@ export function createLibraries({
   };
   const activeUser = (id: string) =>
     db
-      .select({ isAdmin: users.isAdmin, disabledAt: users.disabledAt })
+      .select({
+        isAdmin: users.isAdmin,
+        disabledAt: users.disabledAt,
+        preferences: users.preferences,
+      })
       .from(users)
       .where(eq(users.id, id))
       .get();
+
+  const accessibleOf = (isAdmin: boolean, userId: string): AccessibleLibrary[] => {
+    if (isAdmin) {
+      return svc.list().map((library) => ({
+        library,
+        role: "library_admin" as const,
+        canDownload: true,
+        canUpload: true,
+      }));
+    }
+    return db
+      .select({
+        library: libraries,
+        role: libraryGrants.role,
+        canDownload: libraryGrants.canDownload,
+        canUpload: libraryGrants.canUpload,
+      })
+      .from(libraryGrants)
+      .innerJoin(libraries, eq(libraries.id, libraryGrants.libraryId))
+      .where(eq(libraryGrants.userId, userId))
+      .orderBy(asc(libraries.name))
+      .all()
+      .map((r) => ({ ...r, canUpload: r.canUpload || r.role === "library_admin" }));
+  };
 
   const svc = {
     create(input: {
@@ -523,31 +567,56 @@ export function createLibraries({
 
     // --- authorization ----------------------------------------------------------------------
 
-    /** Libraries the user may see: all for an active server admin, else granted ones. */
+    /**
+     * Libraries the user has a RIGHT to: all for an active server admin, else granted ones. This is
+     * for management (settings, uploads, Drive, scans, admin pages) and for validating what a member
+     * may hide. Listening views use `listVisible`, which also drops the libraries the member hid.
+     */
     listAccessible(userId: string): AccessibleLibrary[] {
       const u = activeUser(userId);
       if (!u || u.disabledAt !== null) return [];
-      if (u.isAdmin) {
-        return svc.list().map((library) => ({
-          library,
-          role: "library_admin" as const,
-          canDownload: true,
-          canUpload: true,
-        }));
-      }
-      return db
-        .select({
-          library: libraries,
-          role: libraryGrants.role,
-          canDownload: libraryGrants.canDownload,
-          canUpload: libraryGrants.canUpload,
-        })
-        .from(libraryGrants)
-        .innerJoin(libraries, eq(libraries.id, libraryGrants.libraryId))
-        .where(eq(libraryGrants.userId, userId))
-        .orderBy(asc(libraries.name))
-        .all()
-        .map((r) => ({ ...r, canUpload: r.canUpload || r.role === "library_admin" }));
+      return accessibleOf(u.isAdmin, userId);
+    },
+
+    /**
+     * `listAccessible` minus the libraries this member switched off for their own account (the
+     * stored `hiddenLibraries` preference). Every listening view and playback by id uses this.
+     */
+    listVisible(userId: string): AccessibleLibrary[] {
+      const u = activeUser(userId);
+      if (!u || u.disabledAt !== null) return [];
+      const hidden = parseHiddenLibraries(u.preferences);
+      const all = accessibleOf(u.isAdmin, userId);
+      return hidden.size === 0 ? all : all.filter((a) => !hidden.has(a.library.id));
+    },
+
+    visibleLibraryIds(userId: string): string[] {
+      return svc.listVisible(userId).map((a) => a.library.id);
+    },
+
+    /** Whether the member's own `hiddenLibraries` preference (read off the row in hand) hides it. */
+    isHiddenFor(user: Pick<User, "preferences">, libraryId: string): boolean {
+      return parseHiddenLibraries(user.preferences).has(libraryId);
+    },
+
+    /**
+     * `roleForUser` for listening: null when there is no right to the library OR the member hid it
+     * (callers answer 404 either way).
+     */
+    visibleRoleForUser(
+      user: Pick<User, "id" | "isAdmin" | "disabledAt" | "preferences">,
+      libraryId: string,
+    ): LibraryRole | null {
+      if (svc.isHiddenFor(user, libraryId)) return null;
+      return svc.roleForUser(user, libraryId);
+    },
+
+    /** `hasRole(…, "listener")` for listening: false when that member hid the library. */
+    canListen(userId: string, libraryId: string): boolean {
+      const u = activeUser(userId);
+      if (!u || u.disabledAt !== null) return false;
+      if (parseHiddenLibraries(u.preferences).has(libraryId)) return false;
+      return svc.roleForUser({ id: userId, ...u }, libraryId) !== null;
     },
 
     accessibleLibraryIds(userId: string): string[] {

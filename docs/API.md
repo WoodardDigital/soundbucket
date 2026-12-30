@@ -740,7 +740,19 @@ They last 24 hours and work once. This route does not sign the user in.
 
 - `preferences` holds the account's default views (see `PATCH /api/me/preferences`). It is `{}` until
   the user chooses something. A saved library that is gone, of the wrong kind or no longer accessible
-  comes back as `null` (All libraries).
+  comes back as `null` (All libraries). So does one the member has hidden (below).
+- `libraries` lists the libraries the member listens to: the ones they can reach, minus the ones they hid
+  for their own account. `hiddenLibraries` (same item shape as `libraries`, absent on older servers) lists the
+  hidden ones they can still reach, for the "Libraries shown" settings and so the upload and Drive screens
+  keep working for them. Hiding changes no access right,
+  grant or ownership, and nothing other members see. A hidden library is gone from this account's
+  listening views (Home, the Books, Music, Sermons and Podcasts sections, search, playlists, streaming and
+  download by id, the member MCP tools) and answers `404` there; the library settings, uploads, Drive,
+  scans and the Admin pages still reach it (`GET /api/libraries` still lists it). Two things are
+  deliberately not covered: podcast feed management (adding a feed, and the show routes that change,
+  refresh, pin, hold or delete one, plus the YouTube routes) goes through the listening scope, so it is not
+  reachable for a library the caller hid, because feeds are managed from the Podcasts section; and album
+  requests (Lidarr) ignore the hide.
 - `libraries` is empty while `mfaSetupRequired` is true.
 - `kind` is `book`, `sermon`, `music` or `podcast`. A sermons library is `kind: "sermon"` (it was a `book` library with
   `bookLayout: "sermons"` in earlier releases). `bookLayout` is still sent, and is `folders` for every library, so older
@@ -762,10 +774,17 @@ sent change. Cookie sessions need the usual CSRF headers.
   - `theme`: `modern` (default) or `classic`. The look the account uses on every device.
   - `classicScheme`: `light`, `dark` or `system` (default). Only used by the `classic` theme.
   - `musicAutoplay`: `true` (default when absent) or `false`. Start similar music (radio) when an album or playlist ends. The server only stores it; the app acts on it (phase 8b).
+  - `hiddenLibraries`: library ids (at most 200) this member hid for their own account; absent or `[]`
+    means none. A whole-list replace (send the full list; leave an id out to show it again), duplicates
+    are dropped. Ids the member cannot reach (gone, or no longer granted) are dropped silently, so a stale
+    screen never makes a save fail; server admins can hide any library. On read, ids
+    that are gone or no longer reachable are dropped, and a `booksLibrary` / `musicLibrary` default
+    pointing at a hidden library reads as `null`.
 - Response: `200 {"preferences": {...}}`, the full stored set as `GET /api/me` would return it.
 - Errors:
   - `400 invalid_request`: unknown key or bad value.
-  - `400 invalid_library`: the library does not exist or the user cannot access it.
+  - `400 invalid_library`: the library does not exist or the user cannot access it (not for ids in
+    `hiddenLibraries`, which are dropped).
   - `400 invalid_library_kind`: for example a music library given as `booksLibrary`.
   - `401 unauthorized`
 - Podcasts have no library switcher, so there is no `podcastsLibrary`.

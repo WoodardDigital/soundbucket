@@ -438,7 +438,11 @@ async function play(b: ItemSummary | SermonHomeCard): Promise<void> {
   </header>
 
   {#if noLibraries}
-    <p class="empty">Ask an admin to share a library with you.</p>
+    {#if (session.me?.hiddenLibraries ?? []).length > 0}
+      <p class="empty">All your libraries are hidden. Turn some back on under Account, Libraries shown.</p>
+    {:else}
+      <p class="empty">Ask an admin to share a library with you.</p>
+    {/if}
   {:else if error}
     <div class="alert" role="alert"><Icon name="alert" size={20} />{error}</div>
     <button class="btn-secondary retry" onclick={() => load()}>Try again</button>

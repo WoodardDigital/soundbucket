@@ -49,7 +49,7 @@ export function itemRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): void
     const { user } = requireUser(req);
     const id = parse(idParam, req.params.id);
     const canDownload = new Map(
-      svc.libraries.listAccessible(user.id).map((a) => [a.library.id, a.canDownload]),
+      svc.libraries.listVisible(user.id).map((a) => [a.library.id, a.canDownload]),
     );
     const detail = m.items.get(
       user.id,

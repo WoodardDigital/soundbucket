@@ -40,7 +40,7 @@ let disconnectOpen = $state(false);
 let alsoRemove = $state(false);
 let deleteOpen = $state(false);
 
-const lib = $derived((session.me?.libraries ?? []).find((l) => l.id === libId));
+const lib = $derived(session.reachableLibraries.find((l) => l.id === libId));
 const isOwner = $derived(lib?.owned !== false);
 
 async function load() {

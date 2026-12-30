@@ -65,6 +65,7 @@ object AccountTags {
     const val Regenerate = "account_regenerate"
     const val SignOut = "account_sign_out"
     const val MyShares = "account_my_shares"
+    fun libraryShown(id: String) = "account_library_shown_$id"
     const val AddPasskey = "account_add_passkey"
     const val PasskeyInstead = "account_passkey_instead"
     fun revoke(id: String) = "account_revoke_$id"
@@ -75,6 +76,8 @@ object AccountTags {
 class AccountActions(
     val onBack: () -> Unit = {},
     val onSetPreference: (Array<out Pair<String, Any?>>) -> Unit = {},
+    /** Switch a library on (true) or off (false) for this account only. */
+    val onSetLibraryShown: (String, Boolean) -> Unit = { _, _ -> },
     val onChangePassword: (String, String, String) -> Unit = { _, _, _ -> },
     val onOpenSheet: (TotpSheet?) -> Unit = {},
     val onBeginTotp: (String) -> Unit = {},
@@ -103,7 +106,7 @@ fun AccountScreen(onBack: () -> Unit, onSignOut: () -> Unit, onMyShares: () -> U
     val state by vm.state.collectAsStateWithLifecycle()
     val actions = remember(vm, onBack, onSignOut, onMyShares) {
         AccountActions(
-            onBack, { vm.setPreferences(*it) }, vm::changePassword, vm::openSheet, vm::beginTotp, vm::confirmTotp,
+            onBack, { vm.setPreferences(*it) }, vm::setLibraryShown, vm::changePassword, vm::openSheet, vm::beginTotp, vm::confirmTotp,
             vm::disableTotp, vm::regenerateCodes, vm::revokeSession, onSignOut, vm::messageShown, onMyShares,
             onAddPasskey = vm::addPasskey, onRenamePasskey = vm::renamePasskey, onRemovePasskey = vm::removePasskey,
             onAddedPasskeyShown = vm::addedPasskeyShown, onStepUpAnswer = vm::answerStepUp, onStepUpPasskey = vm::useStepUpPasskey,
@@ -135,6 +138,7 @@ fun AccountContent(state: AccountUiState, actions: AccountActions, modifier: Mod
             ServerNewerBanner(about)
             ThemeSection(state, actions)
             DefaultViewsSection(state, actions)
+            LibrariesShownSection(state, actions)
             if (me.musicLibraries.isNotEmpty()) {
                 KitSection("Playback") {
                     KitSwitchRow(
@@ -185,6 +189,24 @@ private fun ThemeSection(state: AccountUiState, actions: AccountActions) {
                 enabled = !state.offline, tag = AccountTags.SchemeChoice,
             )
         }
+    }
+}
+
+/**
+ * "Libraries shown": a switch per library the account can reach. Off hides it from this account's own views only (the
+ * server keeps access, grants and everything other members see); the switch follows what the server says, so a failed
+ * save leaves it where it was.
+ */
+@Composable
+private fun LibrariesShownSection(state: AccountUiState, actions: AccountActions) {
+    val shown = state.me.libraries.map { it to true } + state.me.hiddenLibraries.map { it to false }
+    if (shown.isEmpty()) return
+    KitSection("Libraries shown") {
+        Text("Hiding a library only affects this account. It does not change who has access.", color = SbTheme.colors.muted, fontSize = 13.sp)
+        shown.sortedBy { it.first.name.lowercase() }.forEach { (lib, on) ->
+            KitSwitchRow(lib.name, null, on, { actions.onSetLibraryShown(lib.id, it) }, enabled = !state.offline && !state.busy, tag = AccountTags.libraryShown(lib.id))
+        }
+        if (state.shownError != null) SbErrorBanner(state.shownError)
     }
 }
 

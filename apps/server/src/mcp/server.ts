@@ -224,7 +224,7 @@ export function buildMcpServer(rt: McpRuntime, auth: McpAuth, ip: string | null)
       podcastScope: () => podcastScopeFor(svc.libraries, user.id),
       libraryIds: (kind) =>
         svc.libraries
-          .listAccessible(user.id)
+          .listVisible(user.id)
           .filter((a) => a.library.kind === kind)
           .map((a) => a.library.id),
       lidarr() {

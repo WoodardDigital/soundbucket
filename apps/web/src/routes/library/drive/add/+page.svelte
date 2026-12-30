@@ -36,7 +36,7 @@ let done = $state(false);
 let usedRoots = $state<Set<string>>(new Set());
 
 const block = $derived(conn ? addFoldersBlock(conn) : null);
-const takenNames = $derived(new Set((session.me?.libraries ?? []).map((l) => l.name)));
+const takenNames = $derived(new Set(session.reachableLibraries.map((l) => l.name)));
 const kinds = $derived(conn ? rowKindOptions(conn, status?.readOnly === true) : []);
 const picked = $derived(selectedRows(rows));
 const problems = $derived(nameProblems(rows, takenNames));

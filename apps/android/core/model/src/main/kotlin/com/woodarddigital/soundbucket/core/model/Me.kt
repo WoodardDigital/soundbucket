@@ -45,6 +45,8 @@ data class UserPreferences(
     val theme: String? = null,
     val classicScheme: String? = null,
     val musicAutoplay: Boolean? = null,
+    /** Libraries this account switched off for itself (absent = none). Only affects this account's own views. */
+    val hiddenLibraries: List<String>? = null,
 )
 
 /** The caller's upload allowance. [maxLibraries] and [maxStorageBytes] are null when unlimited. */
@@ -81,7 +83,10 @@ data class MeResponse(
     val isAdmin: Boolean = false,
     val totpEnabled: Boolean = false,
     val mfaSetupRequired: Boolean = false,
+    /** The libraries this account listens to: reachable and not hidden. */
     val libraries: List<MeLibrary> = emptyList(),
+    /** Reachable libraries the account hid for itself; absent on servers older than the hide switch. */
+    val hiddenLibraries: List<MeLibrary> = emptyList(),
     val preferences: UserPreferences? = null,
     val quota: QuotaView? = null,
     val uploads: UploadsAvailability? = null,

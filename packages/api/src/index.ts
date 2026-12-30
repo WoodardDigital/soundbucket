@@ -99,6 +99,12 @@ export const UserPreferences = z.strictObject({
   classicScheme: z.enum(["light", "dark", "system"]).optional(),
   /** Phase 8: start similar music when an album or playlist ends (absent = on). */
   musicAutoplay: z.boolean().optional(),
+  /**
+   * Libraries this member switched off for their own account (absent = none hidden). Whole-list
+   * replace in `PATCH /api/me/preferences`. Hiding only removes the library from this account's
+   * listening views; it changes no access right and nothing other members see.
+   */
+  hiddenLibraries: z.array(z.string().min(1).max(64)).max(200).optional(),
 });
 export type UserPreferences = z.infer<typeof UserPreferences>;
 /** `PATCH /api/me/preferences`: a partial update; unknown keys are rejected. */
@@ -126,7 +132,14 @@ export const MeResponse = SessionUser.extend({
   /** Default views; libraries that are gone or no longer accessible are already read as `null`. */
   preferences: z.preprocess(normalizeLegacyPreferences, UserPreferences).optional(),
   mfaSetupRequired: z.boolean(),
+  /** The libraries this member listens to: reachable and not hidden (`hiddenLibraries`). */
   libraries: z.array(MeLibrary),
+  /**
+   * Libraries the caller can still reach but hid for their own account. Same shape as `libraries`
+   * (at least id, name and kind) so the settings screen can list them and the management screens
+   * (uploads, Drive) keep working for a hidden library. Absent on older servers.
+   */
+  hiddenLibraries: z.array(MeLibrary).optional(),
   /**
    * `SB_PLAY_MIN_SECONDS`: a play counts after `min(playMinSeconds, half the track)` of listening.
    * The server always sends it; optional so older fixtures still parse.

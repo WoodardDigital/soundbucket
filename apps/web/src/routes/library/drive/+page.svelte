@@ -34,7 +34,7 @@ const MODE_NAME: Record<string, string> = {
 
 /** Drive libraries the user owns (grantees see shared ones in the normal list). */
 const myDriveLibs = $derived(
-  (session.me?.libraries ?? []).filter((l) => l.storageType === "gdrive" && l.owned !== false),
+  session.reachableLibraries.filter((l) => l.storageType === "gdrive" && l.owned !== false),
 );
 const isAdmin = $derived(session.me?.isAdmin ?? false);
 const mine = $derived(isAdmin ? conns.filter((c) => c.owner.id === session.me?.id) : conns);

@@ -45,7 +45,7 @@ export function sermonRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): vo
     const { user } = requireUser(req);
     const id = parse(idParam, req.params.id);
     const canDownload = new Map(
-      svc.libraries.listAccessible(user.id).map((a) => [a.library.id, a.canDownload]),
+      svc.libraries.listVisible(user.id).map((a) => [a.library.id, a.canDownload]),
     );
     const detail = m.sermons.get(user.id, libs(req), id, (lib) => canDownload.get(lib) ?? false);
     if (!detail) throw notFound("sermon");

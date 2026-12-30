@@ -139,6 +139,27 @@ class MeRepositoryTest : SyncTestBase() {
     }
 
     @Test
+    fun hiddenLibrariesStayOutOfTheListeningListsButRemainReachable() = runBlocking {
+        val hidden = ""","hiddenLibraries":[${lib("s", "sermon", ""","canUpload":true""")}]"""
+        routes["/api/me"] = {
+            json(me(listOf(lib("b", "book")), """{"hiddenLibraries":["s"]}""", extra = hidden))
+        }
+        val r = repo()
+        r.refresh()
+        val s = r.current()
+        assertEquals(listOf("b"), s.libraries.map { it.id })
+        assertTrue(s.sermonLibraries.isEmpty()) // the Sermons tab keys off this
+        assertEquals(listOf("s"), s.hiddenLibraries.map { it.id })
+        assertEquals(listOf("b", "s"), s.reachableLibraries.map { it.id }) // uploads, Drive and library settings
+        assertEquals(listOf("s"), s.preferences.hiddenLibraries)
+        // Un-hiding puts it back in the listening lists (and the Room table, which the tabs read).
+        routes["/api/me"] = { json(me(listOf(lib("b", "book"), lib("s", "sermon")))) }
+        r.refresh(force = true)
+        assertEquals(listOf("s"), r.current().sermonLibraries.map { it.id })
+        assertTrue(r.current().hiddenLibraries.isEmpty())
+    }
+
+    @Test
     fun sermonsLayoutSurvivesTheLibraryTable() = runBlocking {
         // The Sermons tab and the Books filter read the cached table, not the response: the layout must round-trip.
         routes["/api/me"] = {

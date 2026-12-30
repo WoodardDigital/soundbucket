@@ -141,6 +141,13 @@ class HomeViewModelTest {
         assertEquals(HomePhase.NoLibraries, vm.state.value.phase)
     }
 
+    @Test fun `an account whose libraries are all hidden is told so, not to ask an admin`() = runTest {
+        me.flow.value = snapshot(libraries = emptyList()).copy(hiddenLibraries = listOf(library("ls", "sermon")))
+        books.home.value = HomeData()
+        val vm = vm().also { watch(it) }
+        assertEquals(HomePhase.AllHidden, vm.state.value.phase)
+    }
+
     @Test fun `an empty home with no podcast library is scanning but not with one`() = runTest {
         books.home.value = HomeData()
         me.flow.value = snapshot(libraries = listOf(library("lb", "book")))

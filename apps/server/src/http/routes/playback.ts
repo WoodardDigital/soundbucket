@@ -16,7 +16,7 @@ export function playbackRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): 
     const id = parse(idParam, req.params.id);
     const item = m.items.streamFiles(accessibleIds(app, req), id);
     if (!item) throw notFound("item");
-    app.authorizer.requireLibraryRole(req, item.libraryId, "listener");
+    app.authorizer.requireLibraryListen(req, item.libraryId);
     const ttl = m.config.stream.urlTtlSeconds;
     const store = storeForLibraryId(h, m, item.libraryId);
     // Drive has no presigned URLs: the player gets same-origin proxy URLs (session cookie, Range).

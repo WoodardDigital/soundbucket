@@ -73,7 +73,7 @@ function playlistTracks(
   const can = (libraryId: string) => {
     let ok = allowed.get(libraryId);
     if (ok === undefined) {
-      ok = h.svc.libraries.hasRole(userId, libraryId, "listener");
+      ok = h.svc.libraries.canListen(userId, libraryId);
       allowed.set(libraryId, ok);
     }
     return ok;
@@ -172,7 +172,7 @@ export function shareRoutes(
       libraryIds = m.podcasts ? podcastScope(h, req).libraryIds : [];
     else libraryIds = accessibleIds(app, req);
     const target = sh.targets.resolve(body.kind, parse(idParam, body.id), libraryIds);
-    if (!target || !h.svc.libraries.hasRole(user.id, target.libraryId, "listener")) {
+    if (!target || !h.svc.libraries.canListen(user.id, target.libraryId)) {
       throw notFound(body.kind);
     }
 

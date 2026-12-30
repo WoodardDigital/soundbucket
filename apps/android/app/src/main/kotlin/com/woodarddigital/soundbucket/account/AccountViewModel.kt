@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The two-factor sheets. [Setup] holds the secret from `POST /api/me/totp/begin`; [Codes] shows recovery codes once. */
 sealed interface TotpSheet {
@@ -54,6 +56,8 @@ data class AccountUiState(
     /** The server replied `totp_required`: it makes two-factor mandatory, so it can't be turned off. */
     val totpRequired: Boolean = false,
     val passwordChanged: Boolean = false,
+    /** A failed "Libraries shown" save: shown next to those switches, not in the password form. */
+    val shownError: String? = null,
     /** This phone can use passkeys (Android 14+). False hides the whole Passkeys section and every passkey option. */
     val passkeysOnDevice: Boolean = false,
     /** `GET /api/me/passkeys`: null until loaded (or on servers older than passkeys). */
@@ -215,6 +219,33 @@ class AccountViewModel @Inject constructor(
         if (local.value.busy) return
         run(ErrorContext.Generic, onOk = { local.update { s -> s.copy(message = "Saved.") } }) {
             account.updatePreferences(preferencesPatch(*changes))
+        }
+    }
+
+    /**
+     * Switch [libraryId] on or off for this account. The whole hidden list is sent (it replaces the stored one), built
+     * from what the server last said; a failed save leaves the switch where it was, with the error shown.
+     */
+    fun setLibraryShown(libraryId: String, shown: Boolean) {
+        val hidden = state.value.me.hiddenLibraries.map { it.id }.toMutableList()
+        if (shown) hidden.remove(libraryId) else if (libraryId !in hidden) hidden.add(libraryId)
+        if (local.value.busy) return
+        viewModelScope.launch {
+            if (!network.online.first()) {
+                local.update { it.copy(shownError = "You're offline. Account changes need a connection.") }
+                return@launch
+            }
+            local.update { it.copy(busy = true, shownError = null) }
+            try {
+                account.updatePreferences(preferencesPatch("hiddenLibraries" to JsonArray(hidden.map { JsonPrimitive(it) })))
+                local.update { it.copy(message = "Saved.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                local.update { it.copy(shownError = e.managementMessage(ErrorContext.Generic)) }
+            } finally {
+                local.update { it.copy(busy = false) }
+            }
         }
     }
 

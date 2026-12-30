@@ -120,7 +120,7 @@ export function musicRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): voi
     const scope = musicScope(app, h, req);
     const track = m.music.trackFile(scope.libraryIds, id);
     if (!track) throw notFound("track");
-    app.authorizer.requireLibraryRole(req, track.libraryId, "listener");
+    app.authorizer.requireLibraryListen(req, track.libraryId);
     const ttl = m.config.stream.urlTtlSeconds;
     const store = storeForLibraryId(h, m, track.libraryId);
     let url: string;
@@ -148,7 +148,7 @@ export function musicRoutes(app: HttpApp, h: HttpContext, m: MediaHttpDeps): voi
     const unavailable: string[] = [];
     for (const id of body.trackIds) {
       const track = m.music.trackFile(scope.libraryIds, id);
-      if (!track || !h.svc.libraries.hasRole(user.id, track.libraryId, "listener")) {
+      if (!track || !h.svc.libraries.canListen(user.id, track.libraryId)) {
         unavailable.push(id);
         continue;
       }

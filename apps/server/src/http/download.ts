@@ -47,10 +47,8 @@ export async function serveDownload(
   } = {},
 ) {
   const { user } = requireUser(req);
-  app.authorizer.requireLibraryRole(req, file.libraryId, "listener");
-  const grant = h.svc.libraries
-    .listAccessible(user.id)
-    .find((a) => a.library.id === file.libraryId);
+  app.authorizer.requireLibraryListen(req, file.libraryId);
+  const grant = h.svc.libraries.listVisible(user.id).find((a) => a.library.id === file.libraryId);
   if (opts.requireDownload !== false && !grant?.canDownload)
     throw forbidden("downloads are not allowed on this library", "download_forbidden");
 

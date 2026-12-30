@@ -145,7 +145,7 @@ class UploadViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val sessions = api.uploads("all", 20).uploads.filter { it.isOpen && it.files.any { f -> f.needsBytes } }
-                val libs = me.current().libraries
+                val libs = me.current().reachableLibraries
                 val unfinished = sessions.map { s ->
                     val needs = s.files.filter { it.needsBytes }
                     UnfinishedUpload(
@@ -214,7 +214,7 @@ class UploadViewModel @Inject constructor(
     fun resumeWith(session: UploadSession, uris: List<String>) {
         viewModelScope.launch {
             val files = withContext(Dispatchers.IO) { uris.mapNotNull { source.describe(it) } }
-            val label = me.current().libraries.firstOrNull { it.id == session.libraryId }?.name ?: "Upload"
+            val label = me.current().reachableLibraries.firstOrNull { it.id == session.libraryId }?.name ?: "Upload"
             val match = manager.resumeWith(session, label, files)
             val text = when {
                 match.matched.isEmpty() -> "None of those files match this upload. Choose the same files again."

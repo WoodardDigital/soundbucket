@@ -222,6 +222,7 @@ fun HomeContent(
         when (state.phase) {
             HomePhase.Loading -> Scrolling { SbLoading(Modifier.padding(top = 96.dp)) }
             HomePhase.NoLibraries -> Scrolling { SbEmptyState(HOME_NO_LIBRARIES, modifier = Modifier.padding(top = 64.dp)) }
+            HomePhase.AllHidden -> Scrolling { SbEmptyState(HOME_ALL_HIDDEN, modifier = Modifier.padding(top = 64.dp)) }
             HomePhase.Scanning -> Scrolling { SbEmptyState(HOME_SCANNING, modifier = Modifier.padding(top = 64.dp)) }
             HomePhase.OfflineEmpty -> Scrolling { SbEmptyState(HOME_OFFLINE_EMPTY, modifier = Modifier.padding(top = 64.dp)) }
             HomePhase.Error -> Scrolling { SbErrorState(HOME_ERROR, actions.onRetry, Modifier.padding(top = 64.dp)) }

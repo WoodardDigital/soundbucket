@@ -177,7 +177,7 @@ const whoami = defineTool({
     scopes: z.array(z.string()),
   }),
   run(_a, ctx) {
-    const libs = ctx.env.h.svc.libraries.listAccessible(ctx.user.id).map((a) => ({
+    const libs = ctx.env.h.svc.libraries.listVisible(ctx.user.id).map((a) => ({
       id: a.library.id,
       name: a.library.name,
       kind: a.library.kind,
@@ -1424,7 +1424,7 @@ const markFinished = defineTool({
   available: hasMedia,
   run(a, ctx) {
     const m = ctx.media();
-    const libs = ctx.env.h.svc.libraries.accessibleLibraryIds(ctx.user.id);
+    const libs = ctx.env.h.svc.libraries.visibleLibraryIds(ctx.user.id);
     let durationMs: number;
     if (a.kind === "book" || a.kind === "sermon") {
       const item = m.items.visibleItem(libs, a.id);

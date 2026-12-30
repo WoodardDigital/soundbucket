@@ -2,6 +2,7 @@ import { PasskeyProof, type UserPreferences, UserPreferencesPatch } from "@sound
 import { z } from "zod";
 import { requireUser } from "../../auth/authorize.js";
 import { DecryptError } from "../../auth/crypto.js";
+import { type AccessibleLibrary, parseHiddenLibraries } from "../../auth/libraries.js";
 import { MAX_PASSKEYS } from "../../auth/passkeys.js";
 import { hashPassword, validatePassword } from "../../auth/password.js";
 import {
@@ -35,7 +36,8 @@ const LIBRARY_PREF_KIND = { booksLibrary: "book", musicLibrary: "music" } as con
 
 /**
  * The stored default views as the client sees them. A library that is gone, of the wrong kind or no
- * longer accessible reads as `null` (All libraries); unparseable JSON reads as nothing chosen.
+ * longer accessible reads as `null` (All libraries), and so does one the member hid; unparseable JSON
+ * reads as nothing chosen. `hiddenLibraries` keeps only ids the member can still reach.
  */
 export function readPreferences(
   raw: string | null,
@@ -51,12 +53,15 @@ export function readPreferences(
   const parsed = UserPreferencesPatch.safeParse(stored);
   if (!parsed.success) return {};
   const out: UserPreferences = parsed.data;
+  // Hidden ids that are gone or no longer reachable are dropped (they would hide nothing).
+  const hidden = new Set((out.hiddenLibraries ?? []).filter((id) => accessible.has(id)));
+  if (out.hiddenLibraries !== undefined) out.hiddenLibraries = [...hidden];
   for (const [key, kind] of Object.entries(LIBRARY_PREF_KIND) as [
     keyof typeof LIBRARY_PREF_KIND,
     string,
   ][]) {
     const id = out[key];
-    if (typeof id === "string" && accessible.get(id) !== kind) out[key] = null;
+    if (typeof id === "string" && (accessible.get(id) !== kind || hidden.has(id))) out[key] = null;
   }
   return out;
 }
@@ -108,8 +113,21 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
     return guard;
   }
 
+  const kindsOf = (list: { library: { id: string; kind: string } }[]): Map<string, string> =>
+    new Map(list.map((a) => [a.library.id, a.library.kind]));
   const accessibleKinds = (user: User): Map<string, string> =>
-    new Map(svc.libraries.listAccessible(user.id).map((a) => [a.library.id, a.library.kind]));
+    kindsOf(svc.libraries.listAccessible(user.id));
+
+  const libraryView = (a: AccessibleLibrary, user: User) => ({
+    id: a.library.id,
+    name: a.library.name,
+    kind: a.library.kind,
+    bookLayout: a.library.bookLayout,
+    role: a.role,
+    canDownload: a.canDownload,
+    canUpload: a.canUpload,
+    owned: a.library.ownerUserId === user.id,
+  });
 
   app.get("/api/me", async (req) => {
     const { user, session } = requireUser(req);
@@ -117,6 +135,12 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
       user.totpEnabledAt === null &&
       (session.mfaPending || totpRequired(user, config.auth.requireTotp));
     const up = h.deps.uploads;
+    const reachable = mfaSetupRequired ? [] : svc.libraries.listAccessible(user.id);
+    const hiddenIds = parseHiddenLibraries(user.preferences);
+    const visible = reachable.filter((a) => !hiddenIds.has(a.library.id));
+    const hiddenViews = reachable
+      .filter((a) => hiddenIds.has(a.library.id))
+      .map((a) => libraryView(a, user));
     return {
       id: user.id,
       username: user.username,
@@ -127,21 +151,13 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
       // The server's play threshold (SB_PLAY_MIN_SECONDS), so clients skip plays it would refuse.
       playMinSeconds: config.plays.minSeconds,
       // A restricted session sees no libraries until TOTP is set up.
-      libraries: mfaSetupRequired
-        ? []
-        : svc.libraries.listAccessible(user.id).map((a) => ({
-            id: a.library.id,
-            name: a.library.name,
-            kind: a.library.kind,
-            bookLayout: a.library.bookLayout,
-            role: a.role,
-            canDownload: a.canDownload,
-            canUpload: a.canUpload,
-            owned: a.library.ownerUserId === user.id,
-          })),
+      // `libraries` is what the member listens to (reachable and not hidden), so clients that
+      // predate the hide switch drop the section with no update. `hiddenLibraries` lists the rest.
+      libraries: mfaSetupRequired ? [] : visible.map((a) => libraryView(a, user)),
+      hiddenLibraries: hiddenViews,
       preferences: readPreferences(
         user.preferences,
-        mfaSetupRequired ? new Map() : accessibleKinds(user),
+        mfaSetupRequired ? new Map() : kindsOf(reachable),
       ),
       ...(h.deps.drive ? { drive: h.deps.drive.meView(user) } : {}),
       ...(up
@@ -198,6 +214,11 @@ export function meRoutes(app: HttpApp, h: HttpContext): void {
       if (parsed.success) current = parsed.data;
     } catch {
       // unreadable: start over
+    }
+    // A whole-list replace. Ids the caller cannot reach (deleted or un-granted meanwhile) are dropped
+    // silently, so a stale account screen never makes a later toggle fail; the rest is deduped.
+    if (patch.hiddenLibraries !== undefined) {
+      patch.hiddenLibraries = [...new Set(patch.hiddenLibraries.filter((id) => kinds.has(id)))];
     }
     const next: UserPreferences = { ...current, ...patch };
     svc.users.setPreferences(user.id, JSON.stringify(next));

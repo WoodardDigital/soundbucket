@@ -32,8 +32,19 @@ export interface Authorizer {
    * for `library_admin` gets 403. Library admins can manage library content but never grants.
    */
   requireLibraryRole(request: FastifyRequest, libraryId: string, min: LibraryRole): LibraryAccess;
-  /** Ids of every library the user may see (all of them for an active server admin). */
+  /**
+   * `requireLibraryRole` for listening (stream, download, progress by id): the same checks, and a
+   * library the member hid for their own account is a 404 too. Never for management.
+   */
+  requireLibraryListen(
+    request: FastifyRequest,
+    libraryId: string,
+    min?: LibraryRole,
+  ): LibraryAccess;
+  /** Ids of every library the user has a right to (all of them for an active server admin). */
   accessibleLibraryIds(userId: string): string[];
+  /** The ids the user listens to: `accessibleLibraryIds` minus the libraries they hid. */
+  visibleLibraryIds(userId: string): string[];
 }
 
 export function createAuthorizer(libraries: LibrariesService): Authorizer {
@@ -48,7 +59,15 @@ export function createAuthorizer(libraries: LibrariesService): Authorizer {
       }
       return { auth, role };
     },
+    requireLibraryListen(request, libraryId, min = "listener") {
+      const auth = requireUser(request);
+      const role = libraries.visibleRoleForUser(auth.user, libraryId);
+      if (role === null) throw notFound("library", "library_not_found");
+      if (!roleAtLeast(role, min)) throw forbidden("insufficient library role");
+      return { auth, role };
+    },
     accessibleLibraryIds: (userId) => libraries.accessibleLibraryIds(userId),
+    visibleLibraryIds: (userId) => libraries.visibleLibraryIds(userId),
   };
 }
 

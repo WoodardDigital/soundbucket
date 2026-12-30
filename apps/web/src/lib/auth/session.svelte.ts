@@ -72,6 +72,14 @@ class SessionStore {
     const libs = kind === "book" ? this.bookLibraries : this.musicLibraries;
     return id && libs.some((l) => l.id === id) ? id : null;
   }
+  /**
+   * Every library the member can reach: the ones they listen to plus the ones they hid for their
+   * own account. Management screens (uploads, Drive, library settings) use this, so hiding a
+   * library never takes it out of reach of its owner or an admin.
+   */
+  get reachableLibraries() {
+    return [...(this.me?.libraries ?? []), ...(this.me?.hiddenLibraries ?? [])];
+  }
   /** Book libraries for the Books section: sermons libraries (kind `sermon`) have their own section. */
   get bookLibraries() {
     return (this.me?.libraries ?? []).filter((l) => l.kind === "book");
@@ -108,7 +116,7 @@ class SessionStore {
 
   /** Libraries the user may upload to (podcasts never take uploads). Admins may upload to any. */
   get uploadLibraries() {
-    return (this.me?.libraries ?? []).filter(
+    return this.reachableLibraries.filter(
       (l) => l.kind !== "podcast" && (this.isAdmin || l.canUpload === true),
     );
   }
@@ -137,7 +145,16 @@ class SessionStore {
   /** Take the server's answer to a preferences save and keep the offline snapshot current. */
   async applyPreferences(preferences: UserPreferences): Promise<void> {
     if (!this.me) return;
-    this.me = { ...this.me, preferences };
+    // The saved hidden list is the truth: move libraries between `libraries` and `hiddenLibraries`
+    // now, so a later toggle never starts from a stale set even if the /api/me refresh fails.
+    const hidden = new Set(preferences.hiddenLibraries ?? []);
+    const all = [...this.me.libraries, ...(this.me.hiddenLibraries ?? [])];
+    this.me = {
+      ...this.me,
+      preferences,
+      libraries: all.filter((l) => !hidden.has(l.id)),
+      hiddenLibraries: all.filter((l) => hidden.has(l.id)),
+    };
     try {
       await setMeta("lastUser", {
         id: this.me.id,
