@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Base image pinned by digest (the tag is for reading). Bump both together when taking a new Node 24 image.
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 WORKDIR /app
 # Toolchain only needed if better-sqlite3 has no prebuilt binary for the platform.
 RUN apt-get update \
@@ -33,7 +33,7 @@ RUN npm ci --omit=dev -w @soundbucket/server
 # the fallback: the server keeps an updatable copy on the /data volume (/data/tools/yt-dlp) because
 # the root filesystem is read-only, seeding it from this one. Bump version and both hashes together;
 # the hashes are the release's SHA2-256SUMS entries for yt-dlp_linux and yt-dlp_linux_aarch64.
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS ytdlp
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS ytdlp
 ARG TARGETARCH
 ARG YTDLP_VERSION=2026.12.06
 ARG YTDLP_SHA256_AMD64=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
@@ -51,7 +51,7 @@ RUN apt-get update \
  && echo "${sum}  /opt/yt-dlp/yt-dlp" | sha256sum -c - \
  && chmod 0755 /opt/yt-dlp/yt-dlp
 
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg tini \
  && rm -rf /var/lib/apt/lists/* \
